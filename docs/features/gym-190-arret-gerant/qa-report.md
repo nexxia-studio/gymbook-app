@@ -1,3 +1,97 @@
+## Recette réelle staging — 2026-12-03
+
+Recette B jouée **pour de vrai** sur le staging (`buovgpokubrkejunmauq`) : la fonction `admin-stop-subscription` répond réellement, Mollie en mode test. Contrairement à la QA du 25/11, aucune réponse n'est simulée.
+
+**Cadre.**
+- Dashboard de `develop` (`0ba5ce3`, PR #364), construit hors dépôt avec les variables du staging. Le build ne contient qu'un seul hôte Supabase, celui du staging, et aucune trace de la prod. Servi en local (`127.0.0.1:5199`), Chrome 158 sans tête piloté par playwright-core.
+- Migration `subscription_stopped_by_gym` et fonctions déployées le 26/11, rien redéployé.
+- Garde réseau posée avant la saisie des identifiants : seuls le serveur local et l'hôte Supabase du staging passent. 0 requête bloquée sur tout le parcours.
+- Compte gérant de test, salle « Dopamine (Staging Clone) ». Aucun déploiement, aucune migration, aucun SQL, aucun appel direct à Mollie.
+- Deux abonnements arrêtés, et seulement ceux-là : AM (compte de test `+r1`, étapes 1 à 8, 11 à 14) et MD (compte « member.dopamine », étape 9). L'utilisateur a annulé l'abonnement de MD dans le tableau de bord Mollie de test avant l'étape 9.
+- Joué le 02/12 vers 22:40 à 23:10 UTC (03/12 heure de Bruxelles). Membres désignés par leurs initiales. Les captures sont hors dépôt (elles montrent les adresses des comptes de test) : `/private/tmp/claude-502/s/066821876136/scratchpad/qa-190-reel/captures/`.
+
+**Ordre de jeu.** L'étape 14 a été jouée en deux temps : les étapes 2 et 3 en anglais et en 390 px **avant** l'arrêt d'AM, en aperçu seulement (`dry_run`), car la modale ne peut plus s'ouvrir sur un abonnement arrêté. Le badge en anglais a été vu après. Le second onglet de l'étape 11 a été ouvert avant l'arrêt. L'étape 7 (double clic) a été jouée sur AM, à la confirmation de l'étape 4.
+
+### Préparation (écrite en base par le dashboard)
+
+Aucun créneau n'existait après le 22/10/2026 : **deux créneaux simples ont été créés** (sans récurrence), écriture non prévue par la consigne mais nécessaire.
+
+| Élément | Détail | Identifiant |
+|---|---|---|
+| Créneau A, avant l'échéance | HIIT / Hyrox, mar. 15/12/2026 12:00 à 13:00 (Bruxelles), capacité 16 | `time_slots` `41cabdca-af16-47bf-a69a-0663ff8984ad` |
+| Réservation d'AM sur A | `admin-book-member` 200, `credit_debited: false` | `bookings` `637fb397-b511-4b85-9ffe-83cf68a72fa4` |
+| Créneau B, après l'échéance | HIIT / Hyrox, lun. 28/12/2026 12:00 à 13:00 (Bruxelles), capacité 16 puis 1 (ce créneau seulement) | `time_slots` `8dd82655-87db-42f4-b92b-aa6b5c730f5e` |
+| Réservation d'AM sur B | `admin-book-member` 200, `credit_debited: false` | `bookings` `64ee9b50-77f5-4588-8f26-1ec74977f712` |
+| Liste d'attente sur B | Membre de test `+qa5`, position 1, `waitlisted` (409 `FULL` d'abord, puis `allow_waitlist: true`, 200) | `bookings` `7070eeaf-c2b6-4d9b-b9f2-4a6bc228aaa8`, membre `e2e9878c-2b8b-4deb-8b93-608cd7529455` |
+| Réservation payée par crédit après l'échéance | Non faite : AM n'a aucun crédit (solde 0) | |
+
+Abonnements arrêtés :
+- AM : `member_subscriptions` `8485f508-d31f-43b2-bf04-94ede4f5e276`, membre `76f757d6-e97f-4899-ab58-6cda8bf0ee3b`, « Illimité 6 mois », échéance 22/12/2026. Motif « Recette QA GYM-190 (staging) : arrêt de test ».
+- MD : `member_subscriptions` `690e2f53-2707-468e-9400-e7fa35fc6278`, membre `c1000000-0000-0000-0000-000000000003`, « Illimité 3 mois », échéance 09/12/2026. Motif « Recette QA GYM-190 (staging) : étape 9, déjà annulé chez Mollie ».
+
+### Résultats par étape
+
+**Décompte : 10 PASS, 1 FAIL, 7 NON JOUÉ.**
+
+| # | Geste | Attendu | Obtenu | Résultat | Preuve |
+|---|---|---|---|---|---|
+| 1 | Membres, fiche d'AM ; fiches sans abonnement ou payées en une fois | Carte « Actif », bouton « Arrêter l'abonnement » ; pas de bouton ailleurs | AM : « Illimité 6 mois », Actif, 22 nov. 2026 → 22 mai 2027, bouton visible. Aucun bouton sur une fiche sans abonnement ni sur « Illimité 12 mois » payé en une fois, ni sur 9 autres fiches | PASS | `20-step1-fiche-AM-bouton.png`, `21-step1-fiche-sans-bouton-QA4.png` |
+| 2 | Clic sur « Arrêter l'abonnement » (FR) | Modale, date de fin = échéance dans le fuseau de la salle, nombre de réservations à partir de cette date, `POST` `dry_run` 200, rien changé | « Date de fin 22 décembre 2026 », « 1 réservation sera annulée. » (B ; A du 15/12 non comptée). `POST` `dry_run: true` 200, `ends_at` `2026-12-21T23:00:00Z` (= 22/12 00:00 Bruxelles). Fiche inchangée après l'aperçu | PASS | `41-FR-desktop-modale.png` |
+| 3 | Sans motif, avec espaces ; « Ne pas arrêter » | Confirmation désactivée ; fermeture sans envoi | Désactivée dans les deux cas ; « Ne pas arrêter » ferme, bouton toujours là, 0 `POST` | PASS | `42-FR-desktop-apres-keep.png` |
+| 4 | Motif, confirmation (sur AM, par double clic : voir 7) | « Arrêt en cours… », toast « Abonnement arrêté. Il se termine le {date}. », 200 `mollie: 'cancelled'`, `failed_bookings` vide | « Arrêt en cours… » vu à 120 ms. 200 `mollie: "cancelled"`, `cancelled_bookings` = [B], `failed_bookings` vide. Toast non capturé sur AM (capture trop tardive) ; texte vu sur MD à l'étape 9 : « Abonnement arrêté. Il se termine le 9 décembre 2026. » | PASS | `44-arret-en-cours.png`, `45-apres-arret-badge.png`, `p2-82-toast-*.png` |
+| 5a | Fiche sans recharger, puis après rechargement | Badge « Se termine le {date} », même jour que la fin des dates, bouton disparu ; « Vendre une formule » prévient | Badge « Se termine le 22 décembre 2026 », ligne « 22 nov. 2026 → 22 déc. 2026 », bouton disparu, avant et après rechargement. « Vendre une formule » : « Ce membre a déjà un abonnement en cours… La vente sera refusée. » | PASS | `45-apres-arret-badge.png`, `47-fiche-apres-rechargement.png`, `48-vendre-avertissement.png` |
+| 5b | Liste des membres, sans recharger | « Abonnement · jusqu'au {date} » avec la date de fin | Reste « Abonnement · jusqu'au 22/05 » (ancienne fin) tant que la page n'est pas rechargée. Après rechargement : « jusqu'au 22/12 » + « Résiliation » | **FAIL** | `46-liste-apres-rechargement.png` ; voir Échecs |
+| 6a | Planning et fiche : réservations d'avant et d'après | Après la fin : annulée ; avant : conservée ; « Annulée » sur la bonne ligne seulement | Fiche : 28 déc. « Annulée », 15 déc. « Confirmée ». Créneau B : 0/1 | PASS | `50-planning-creneau-B-apres-arret.png` |
+| 6b | Réservation payée par crédit après la fin | Conservée | AM sans crédit | NON JOUÉ | |
+| 6c | Liste d'attente du créneau libéré | Premier de la liste prévenu ou promu | Le dashboard montre toujours « Liste d'attente » pour `+qa5` et n'affiche ni notification ni délai de confirmation. Non vérifiable depuis le dashboard ; lecture directe de la base non faite | NON JOUÉ (à vérifier en base) | `51-fiche-qa5-liste-attente.png` |
+| 7 | Double clic rapide sur la confirmation (AM) | Un seul `POST` d'arrêt | Un seul `POST` sans `dry_run` | PASS | Journal réseau, tableau ci-dessous |
+| 8 | App et email du membre | Notification « Abonnement arrêté », email | Hors de portée du dashboard. Le dashboard montre la fiche à jour | NON JOUÉ (à vérifier en base) | |
+| 9 | MD, déjà annulé chez Mollie : arrêt depuis la fiche, un clic | Aperçu, arrêt, `mollie: 'already_gone'`, même écran qu'à l'étape 5 | Aperçu 200 (« Date de fin 9 décembre 2026 », « Aucune réservation ne sera annulée. »). Arrêt 200 `mollie: "already_gone"`. Toast, badge « Se termine le 9 décembre 2026 », bouton disparu, avant et après rechargement ; liste « jusqu'au 09/12 Résiliation » après rechargement | PASS | `p2-80` à `p2-84` |
+| 10 | Prélèvement en cours | Bandeau `PAYMENT_IN_FLIGHT` | Impossible à provoquer proprement en test | NON JOUÉ | |
+| 11 | Second onglet ouvert avant l'arrêt, clic après | Toast « Cet abonnement est déjà arrêté. La fiche a été mise à jour. », pas de modale, fiche au badge | Aperçu 200 `already: true`, toast exact, pas de modale, badge « Se termine le 22 décembre 2026 », bouton disparu | PASS | `60-onglet2-clic-apres-arret-t400.png`, `61-onglet2-apres-clic.png` |
+| 12 | Paiement payé après l'arrêt | Webhook 200, statut inchangé, alerte `payment_after_stop` | `admin-replay-mollie-webhook` n'accepte que `super_admin` (code lu) ; le gérant de test n'a pas ce rôle et le dashboard ne l'appelle pas. Rejouer un paiement déjà payé d'AM ne simulerait pas un nouveau paiement récurrent | NON JOUÉ | |
+| 13 | Abonnement `past_due` ou `suspended` | Pas de bouton | Aucun abonnement dans ces statuts sur le staging | NON JOUÉ | |
+| 14 | Étapes 2 à 5 en anglais et en 390×844 | Textes et date longue en anglais, modale entière | Avant l'arrêt : « Stop this subscription? », « End date 22 December 2026 », « 1 booking will be cancelled. », mêmes désactivations, « Keep subscription » ferme sans envoi, modale entière en 390 px. Après : « Ends on 22 December 2026 », entier en 390 px. La ligne de dates et « Dernières réservations » restent en français (antérieur) | PASS | `30`, `31`, `33`, `34`, `70`, `71` |
+| 15 | Vente au comptoir en échec `PAYMENT_NOT_RECORDED` | Texte de la vente | Aucun moyen de test sans écriture risquée | NON JOUÉ | |
+
+### Échecs détaillés
+
+- **5b. Liste des membres périmée après l'arrêt.** Ouvrir la fiche d'AM depuis Membres, arrêter l'abonnement, regarder la liste sans recharger : la ligne reste « Abonnement · jusqu'au 22/05 ». Attendu : « jusqu'au 22/12 ». Correct après rechargement. Cause probable : `MemberDrawer` ne prévient la liste que par `onUpdated` (identité du membre). Après l'arrêt, `handleStopConfirm` ne recharge que la fiche, rien ne rafraîchit la liste.
+
+### Défaut GYM-395 (identité du membre précédent)
+
+**Toujours visible.** À la réouverture d'une fiche 60 à 150 ms après la fermeture d'une autre, une image (environ 16 ms) montre le nom, le badge et le téléphone du membre précédent sous l'email du nouveau. 3 essais sur 3, dans les deux sens. Capture `gym395-delai60-frame4-t86ms.png`, image suivante correcte `gym395-delai60-frame5-t103ms.png`. Réouverture lente (plus d'une seconde) : la mauvaise identité est dans le DOM une image mais le tiroir est encore hors écran, rien de visible. Les crédits ne montrent plus le solde du précédent (« Chargement... »).
+
+### Réponses réseau de `admin-stop-subscription`
+
+Heure UTC de la réponse, le 02/12/2026. 8 appels, 2 sans `dry_run`. Aucun 4xx ni 5xx. Le CORS accepte l'origine locale.
+
+| Heure | Abonnement | `dry_run` | HTTP | Corps de la réponse |
+|---|---|---|---|---|
+| 22:40:13 | AM | oui (EN, bureau) | 200 | `{"ok":true,"dry_run":true,"ends_at":"2026-12-21T23:00:00.000Z","plan_name":"Illimité 6 mois","bookings":[{"id":"64ee9b50-77f5-4588-8f26-1ec74977f712","slot_id":"8dd82655-87db-42f4-b92b-aa6b5c730f5e","starts_at":"2026-12-28T11:00:00+00:00","activity_name":"HIIT / Hyrox","status":"confirmed"}]}` |
+| 22:42:51 | AM | oui (EN, 390 px) | 200 | idem |
+| 22:43:34 | AM | oui (FR) | 200 | idem |
+| 22:43:41 | AM | oui (FR, réouverture) | 200 | idem |
+| 22:44:06 | AM | **non** (double clic) | 200 | `{"ok":true,"ends_at":"2026-12-21T23:00:00.000Z","mollie":"cancelled","cancelled_bookings":["64ee9b50-77f5-4588-8f26-1ec74977f712"],"failed_bookings":[]}` |
+| 22:45:25 | AM | oui (second onglet) | 200 | `{"ok":true,"already":true,"ends_at":"2026-12-21T23:00:00+00:00"}` |
+| 23:09:36 | MD | oui | 200 | `{"ok":true,"dry_run":true,"ends_at":"2026-12-08T23:00:00.000Z","plan_name":"Illimité 3 mois","bookings":[]}` |
+| 23:09 | MD | **non** (un clic) | 200 | `{"ok":true,"ends_at":"2026-12-08T23:00:00.000Z","mollie":"already_gone","cancelled_bookings":[],"failed_bookings":[]}` |
+
+Corps de requête : `{ subscription_id, member_id, dry_run: true }` pour l'aperçu, `{ subscription_id, member_id, reason }` pour l'arrêt.
+
+### Hors spec mais observé
+
+- Seule erreur console du parcours : le 409 `FULL` d'`admin-book-member` pendant la préparation, flux normal « Ce cours est complet ».
+- Page Membres en 390 px : débordement horizontal, déjà connu (GYM-315). Le tiroir et la modale tiennent.
+- En anglais, la ligne de dates de la carte et les dates des « Dernières réservations » restent en français (formatage figé, antérieur).
+
+### À vérifier en base
+
+- AM `8485f508-…` : `canceling`, fin 22/12 ; une seule ligne `gym_admin_actions` `subscription_cancel` ; une seule notification et un seul email ; abonnement annulé chez Mollie.
+- MD `690e2f53-…` : idem, une ligne, une notification, un email.
+- Liste d'attente : `waitlist_notified_at`, `waitlist_confirmation_deadline`, `promoted_from_waitlist_at` de `7070eeaf-c2b6-4d9b-b9f2-4a6bc228aaa8`, et notifications du membre `e2e9878c-2b8b-4deb-8b93-608cd7529455`.
+- Nettoyage éventuel : créneaux `41cabdca-…` et `8dd82655-…` créés pour la recette.
+
 ## QA — GYM-190 arrêt d'un abonnement par le gérant — 2026-11-25
 
 Branche `nexxiastudio/gym-190-arret-gerant` (commit `751bddc`). Dashboard construit hors du dépôt (`tsc -b` vert, `vite build --outDir` vers le dossier de travail), variables Supabase du staging passées par l'environnement du processus, sans `VITE_SENTRY_DSN`. Servi par un serveur statique local. Navigateur : Google Chrome 158 sans tête, piloté par le protocole DevTools, clics souris réels. Compte : gérant de test du staging, salle « Dopamine (Staging Clone) », uniquement. Aucune donnée créée, modifiée ou supprimée. Aucun déploiement, aucune migration, aucun appel à l'API Mollie.
