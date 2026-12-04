@@ -64,7 +64,9 @@ Deno.serve(async (req) => {
         return user ? { id: user.id } : null
       },
       async readCaller(userId) {
-        const { data } = await admin.from('profiles').select('role, gym_id').eq('id', userId).single()
+        // Une panne de lecture lève (→ INTERNAL) : elle ne doit pas se lire « pas gérant ».
+        const { data, error } = await admin.from('profiles').select('role, gym_id').eq('id', userId).maybeSingle()
+        if (error) throw new Error('profiles read failed')
         return data ? { role: (data.role as string | null) ?? null, gym_id: (data.gym_id as string | null) ?? null } : null
       },
       // ⚠️ `member_gyms`, PAS `profiles.gym_id` (salle ACTIVE du membre) : un membre de la

@@ -212,8 +212,9 @@ export const KNOWN_EDGE_ERROR_CODES = [
   'NOT_PAID', 'NO_EMAIL', 'RESEND_NOT_CONFIGURED', 'EMAIL_SEND_FAILED', 'GYM_NOT_FOUND',
   // ── send-communication ──
   'ALREADY_SENT',
-  // ── code CLIENT (GYM-219) : pas de jeton push en base, donc aucun appel émis.
-  //    Ce n'est pas une erreur serveur mais un refus à expliquer au gérant. ──
+  // ── HÉRITÉ : rendu par admin-send-push AVANT GYM-408 (membre sans jeton). Depuis GYM-408,
+  //    la ligne s'écrit quand même et la réponse est `ok: true` avec `push_refus: 'no_token'`.
+  //    Gardé tant qu'une fonction antérieure peut être déployée. ──
   'NO_PUSH_TOKEN',
   // ── admin-send-push (GYM-408) : la ligne de la boîte n'a pas pu s'écrire. ⚠️ Le push a pu
   //    partir (notifier pousse AVANT d'écrire) : le texte le dit, un renvoi le doublerait. ──
