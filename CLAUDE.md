@@ -4,8 +4,8 @@
 <!-- Le détail vit dans docs/ et .claude/rules/ (chargés à la demande), pas ici. -->
 
 ## Contexte
-- SaaS multi-tenant de réservation de cours pour salles de sport : app mobile membres + dashboard gérant. Premier client : Move95 (gérant : Nico).
-- Produit Nexxia Labs.
+- SaaS multi-tenant de réservation de cours pour salles de sport : app mobile membres + dashboard gérant. Premier client : Dopamine Performance Club, Neupré (gérant : Nico). Ne jamais écrire Move95.
+- Produit Nexxia Studio.
 - Langue : code et identifiants en anglais ; noms de tests, docs, commits et réponses en français.
 - Interlocuteur : Antoine, fondateur, profil technique. Pas d'explications de base, pas de jargon corporate.
 
@@ -40,7 +40,7 @@
 ## Docs (lire avant d'agir, mettre à jour après)
 - État courant et file d'attente : @docs/handoff.md
 - Pièges connus : @docs/gotchas.md
-- Architecture : @docs/architecture.md · Décisions : docs/decisions/ · Specs : docs/features/, docs/specs/ · Recettes : docs/recettes/
+- Architecture : docs/architecture.md (gabarit à remplir) · Décisions : docs/decisions/ · Specs : docs/features/, docs/specs/ · Recettes : docs/recettes/
 - Règles par zone de code : `.claude/rules/` (supabase, frontend, tests), chargées selon le fichier touché.
 - Linear (équipe ViNiZ, GYM-xxx) : état et décisions. Les messages de commit citent le ticket.
 
