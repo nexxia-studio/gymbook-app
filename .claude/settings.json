@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push*origin main*)",
+      "Bash(git push*origin develop*)",
+      "Bash(git reset --hard*)",
+      "Bash(rm -rf *)",
+      "Bash(supabase db push*)",
+      "Bash(supabase db reset --linked*)",
+      "Bash(supabase migration repair*)",
+      "Bash(supabase functions deploy*fcjupgvmjkqztxtwymdb*)",
+      "Bash(eas build*--profile production*)",
+      "Bash(eas submit*)"
+    ]
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true
+  }
+}
