@@ -574,13 +574,20 @@
         "prior_lifts_other": "{{count}} lifts already granted to this member"
       }
     },
+    "push_modal": {
+      "title": "Message to {{name}}",
+      "label": "Your message",
+      "hint": "They'll find it in the app's Messages screen, even without notifications.",
+      "send": "Send",
+      "sending": "Sending…",
+      "cancel": "Cancel"
+    },
     "push_outcome": {
       "sent": "Message sent.",
       "no_token": "Message sent in the app. This member hasn't enabled notifications: they'll see it next time they open the app.",
       "plan_off": "Message sent in the app. Your plan doesn't include phone notifications.",
       "push_failed": "Message sent in the app. The notification couldn't be delivered."
     },
-    "push_default_message": "Message from {{gym}}",
     "add_member": "Add a member",
     "add": {
       "title": "New member",

@@ -574,13 +574,20 @@
         "prior_lifts_other": "{{count}} levées déjà accordées à ce membre"
       }
     },
+    "push_modal": {
+      "title": "Message à {{name}}",
+      "label": "Ton message",
+      "hint": "Il le retrouvera dans l'écran Messages de l'app, même sans notifications.",
+      "send": "Envoyer",
+      "sending": "Envoi…",
+      "cancel": "Annuler"
+    },
     "push_outcome": {
       "sent": "Message envoyé.",
       "no_token": "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
       "plan_off": "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
       "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir."
     },
-    "push_default_message": "Message de {{gym}}",
     "add_member": "Ajouter un membre",
     "add": {
       "title": "Nouveau membre",

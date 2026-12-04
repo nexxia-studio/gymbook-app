@@ -29,3 +29,16 @@ export function pushOutcome(data: unknown): PushOutcome {
 export function pushOutcomeKey(outcome: PushOutcome): string {
   return `members.push_outcome.${outcome}`
 }
+
+/** Longueur maximale du texte saisi : la même borne que `admin-send-push` (BODY_MAX). */
+export const ADMIN_PUSH_BODY_MAX = 1000
+
+/**
+ * Le corps à envoyer, à partir de la saisie de la modale : espaces de bordure rognés.
+ * null = rien d'envoyable (vide, espaces seuls, ou au-delà de la borne du serveur).
+ */
+export function pushMessageBody(saisie: string): string | null {
+  const texte = saisie.trim()
+  if (texte === '' || texte.length > ADMIN_PUSH_BODY_MAX) return null
+  return texte
+}
