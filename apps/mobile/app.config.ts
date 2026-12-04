@@ -325,7 +325,29 @@ const config = {
     // et conformément à tous les blocs précédents aucun n'est annoncé : seul le PLANCHER
     // l'est. ⚠️ Le plancher iOS a avancé de DEUX depuis le bloc 1.2.2 (27 et 28, tous deux
     // en 1.2.2) ; le plancher Android, lui, n'a pas bougé.
-    version: '1.2.3',
+    //
+    // 1.2.4 — PATCH, assumé. La 1.2.3 est publiée : son numéro est consommé, et 1.2.4 est
+    // le numéro déjà annoncé partout (Linear, handoff). Le train apporte un écran, mais
+    // reste un PATCH par décision, pas par déduction du contenu :
+    //
+    //  · GYM-391 — l'écran Messages et la cloche avec sa pastille de non-lus. En 1.2.3, la
+    //    cloche n'ouvre aucun écran.
+    //  · GYM-407 — le toucher d'un push ouvre le même écran que le même message touché dans
+    //    Messages. Fin de `/session/undefined` : un `slot_id` absent ou non uuid ouvre Mes
+    //    réservations, un type inconnu ouvre Messages. Aucune valeur de `data.type` changée
+    //    côté serveur. Le toucher relit aussi le compteur de la cloche.
+    //  · GYM-190 C — un abonnement 'past_due' donne accès dans l'app (déjà dans
+    //    lib/subscription.ts), cohérent avec l'arrêt par le gérant passé en prod le 03/12.
+    //
+    // 🔴 COMPTEURS DISTANTS LUS AVANT CE COMMIT (04/12), PAS DÉDUITS :
+    //     eas build:version:get --platform ios     --profile production → 32
+    //     eas build:version:get --platform android --profile production → 15
+    // Le prochain build doit donc porter buildNumber ≥ 33 (iOS) et versionCode ≥ 16
+    // (Android). `autoIncrement: true` s'en charge : ces nombres ne sont PAS déclarés ici,
+    // et comme dans tous les blocs précédents aucun n'est annoncé, seul le PLANCHER l'est.
+    // ⚠️ Les compteurs ont avancé depuis le bloc 1.2.3 (28 et 10 lus le 02/11) : plusieurs
+    // builds 1.2.3 sont partis entre-temps, sur les deux plateformes.
+    version: '1.2.4',
     orientation: 'portrait' as const,
     icon: './assets/icon-dopamine.png',
     userInterfaceStyle: 'automatic' as const,

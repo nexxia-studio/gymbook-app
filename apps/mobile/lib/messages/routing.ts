@@ -65,30 +65,67 @@ export function messageDestination(
 }
 
 /**
- * Route ouverte au toucher d'un PUSH, ou null s'il n'y a rien à ouvrir.
- * ⚠️ Table extraite À L'IDENTIQUE de `handleNotificationTap` et figée par
- * tests/messages.test.ts : `slot_id` n'est pas validé (absent, la route porte « undefined »)
- * et aucun type n'est ajouté. Corriger ces écarts est hors périmètre de GYM-391.
+ * GYM-407 — route ouverte au toucher d'un PUSH : le même écran qu'un toucher du même
+ * événement dans l'écran Messages. Toujours une route : un type inconnu ouvre Messages.
+ *
+ * ⚠️ `data` est NON FIABLE (charge du push) : seul un `type` chaîne présent dans les tables
+ * ci-dessous compte, et seul un `slot_id` uuid entre dans une route. Plus de /session/undefined.
+ * ⚠️ Les clés sont les `data.type` RÉELLEMENT envoyés (`pushType` de _shared/notify.ts, sinon
+ * le type de la ligne ; send-reminders, send-subscription-reminders, admin-* et
+ * send-communication posent le leur). Ne renommer aucune valeur côté serveur : les binaires
+ * en circulation lisent 'waitlist_promotion' et 'slot_cancelled'.
+ * 'gym_communication' (send-communication) et 'admin_message' (admin-send-push) ouvrent
+ * Messages par le cas par défaut. ⚠️ admin-send-push n'écrit aucune ligne dans la boîte :
+ * son message n'y figure pas (avant GYM-407, son toucher n'ouvrait rien).
+ * Corrigé côté serveur par GYM-408 : la ligne existe.
+ * Contrairement à la boîte, le push ne charge pas l'heure du cours : la fiche s'ouvre même
+ * pour un cours passé, elle sait l'afficher.
  */
-export type PushRoute = '/(tabs)/bookings' | '/(tabs)/profile' | '/(tabs)/schedule' | `/session/${string}`
+export type PushRoute =
+  | '/(tabs)/bookings'
+  | '/(tabs)/profile'
+  | '/(tabs)/schedule'
+  | '/profile/subscription'
+  | '/messages'
+  | `/session/${string}`
 
-export function pushRoute(data: Record<string, string>): PushRoute | null {
-  switch (data.type) {
-    case 'booking_confirmed':
-    case 'booking_cancelled':
-      return '/(tabs)/bookings'
-    case 'waitlist_promotion':
-      return `/session/${data.slot_id}`
-    case 'noshow_warning':
-    case 'noshow_suspension_48h':
-    case 'noshow_suspension_2w':
-      return '/(tabs)/profile'
-    case 'slot_cancelled':
-      return '/(tabs)/schedule'
-    case 'reminder_24h':
-    case 'reminder_2h':
-      return `/session/${data.slot_id}`
-    default:
-      return null
-  }
+const PUSH_SLOT_TYPES: ReadonlySet<string> = new Set([
+  'waitlist_promotion', // notify-waitlist
+  'reminder_24h',
+  'reminder_2h',
+  'session_updated_by_gym',
+  'slot_series_updated', // slot-series-op (pushType de 'session_updated_by_gym')
+])
+
+const PUSH_BOOKINGS_TYPES: ReadonlySet<string> = new Set([
+  'booking_confirmed',
+  'booking_cancelled',
+  'booking_reminder', // send-reminders : booking_id seul, aucun slot_id
+])
+
+const PUSH_SUBSCRIPTION_TYPES: ReadonlySet<string> = new Set([
+  ...SUBSCRIPTION_TYPES,
+  'subscription_ending', // send-subscription-reminders
+])
+
+const PUSH_PROFILE_TYPES: ReadonlySet<string> = new Set([
+  'no_show_suspension',
+  'noshow_penalty', // mark-attendance (pushType de 'no_show_suspension')
+  'noshow_warning',
+  'noshow_suspension_48h',
+  'noshow_suspension_2w',
+  'suspension_lifted', // admin-lift-suspension
+])
+
+export function pushRoute(data: unknown): PushRoute {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return '/messages'
+  const { type, slot_id: slotId } = data as Record<string, unknown>
+  if (typeof type !== 'string') return '/messages'
+  // Set.has ne lit pas la chaîne de prototypes : 'toString' ou 'constructor' n'y sont pas.
+  if (PUSH_SLOT_TYPES.has(type)) return isUuid(slotId) ? `/session/${slotId}` : '/(tabs)/bookings'
+  if (PUSH_BOOKINGS_TYPES.has(type)) return '/(tabs)/bookings'
+  if (type === 'slot_cancelled') return '/(tabs)/schedule'
+  if (PUSH_SUBSCRIPTION_TYPES.has(type)) return '/profile/subscription'
+  if (PUSH_PROFILE_TYPES.has(type)) return '/(tabs)/profile'
+  return '/messages'
 }
