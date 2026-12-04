@@ -7,7 +7,7 @@ import { useRouter } from 'expo-router'
 import * as Sentry from '@sentry/react-native'
 import { supabase } from '../lib/supabase'
 import i18n from '../lib/i18n'
-import { pushRoute } from '../lib/messages/routing'
+import { pushRoute, type PushRoute } from '../lib/messages/routing'
 
 // GYM-337 — L'IDENTIFIANT DU CANAL ANDROID, PARTAGÉ AVEC LE SERVEUR.
 // `send-notification` envoie `channelId: 'default'` dans le message Expo : les deux valeurs
@@ -163,8 +163,8 @@ export function usePushNotifications(userId: string | null) {
     try {
       responseSubscription.current = Notifications.addNotificationResponseReceivedListener(
         (response) => {
-          const data = response.notification.request.content.data as Record<string, string>
-          handleNotificationTap(data)
+          // `data` vient du push : non fiable, `pushRoute` le valide (GYM-407).
+          handleNotificationTap(response.notification.request.content.data)
         },
       )
     } catch {
@@ -179,16 +179,13 @@ export function usePushNotifications(userId: string | null) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function handleNotificationTap(data: Record<string, string>) {
+  function handleNotificationTap(data: unknown) {
     // La table type → route vit dans lib/messages/routing.ts (figée par tests/messages.test.ts).
+    // GYM-407 : toujours une route ; un type inconnu ouvre Messages.
     const route = pushRoute(data)
-    if (route === null) return
     // Les routes statiques restent vérifiées par `typedRoutes` ; seule la fiche du cours est
     // castée, comme avant l'extraction.
-    if (route === '/(tabs)/bookings' || route === '/(tabs)/profile' || route === '/(tabs)/schedule') {
-      router.push(route)
-    } else {
-      router.push(route as never)
-    }
+    if (route.startsWith('/session/')) router.push(route as never)
+    else router.push(route as Exclude<PushRoute, `/session/${string}`>)
   }
 }

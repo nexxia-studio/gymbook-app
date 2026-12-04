@@ -170,34 +170,52 @@ egal('undefined → aucune pastille', badgeLabel(undefined), null)
 egal('chaîne → aucune pastille', badgeLabel('3' as unknown as number), null)
 egal('décimal → aucune pastille', badgeLabel(2.5), null)
 
-console.log('Table de routage du push (figée : mêmes destinations qu’avant l’extraction)')
-const push = (data: Record<string, string>) => pushRoute(data)
+console.log('Table de routage du push (GYM-407 : même écran que le toucher dans Messages)')
+const push = (data: unknown) => pushRoute(data as Record<string, unknown>)
+// Cours : fiche du cours si slot_id est un uuid, sinon Mes réservations. Jamais /session/undefined.
+const PUSH_TYPES_COURS = ['waitlist_promotion', 'reminder_24h', 'reminder_2h', 'session_updated_by_gym', 'slot_series_updated']
+for (const type of PUSH_TYPES_COURS) {
+  egal(`${type}, slot_id uuid → fiche du cours`, push({ type, slot_id: SLOT }), `/session/${SLOT}`)
+  egal(`${type}, slot_id absent → Mes réservations`, push({ type }), '/(tabs)/bookings')
+  egal(`${type}, slot_id non uuid → Mes réservations`, push({ type, slot_id: '../(tabs)/profile' }), '/(tabs)/bookings')
+  egal(`${type}, slot_id « undefined » → Mes réservations`, push({ type, slot_id: 'undefined' }), '/(tabs)/bookings')
+  egal(`${type}, slot_id non chaîne → Mes réservations`, push({ type, slot_id: 42 }), '/(tabs)/bookings')
+}
+// Réservations : inchangé.
 egal('booking_confirmed', push({ type: 'booking_confirmed' }), '/(tabs)/bookings')
 egal('booking_confirmed, slot_id ignoré', push({ type: 'booking_confirmed', slot_id: SLOT }), '/(tabs)/bookings')
 egal('booking_cancelled', push({ type: 'booking_cancelled' }), '/(tabs)/bookings')
-egal('waitlist_promotion', push({ type: 'waitlist_promotion', slot_id: SLOT }), `/session/${SLOT}`)
-egal('noshow_warning', push({ type: 'noshow_warning' }), '/(tabs)/profile')
-egal('noshow_suspension_48h', push({ type: 'noshow_suspension_48h' }), '/(tabs)/profile')
-egal('noshow_suspension_2w', push({ type: 'noshow_suspension_2w' }), '/(tabs)/profile')
+egal('booking_reminder (send-reminders, sans slot_id) → Mes réservations', push({ type: 'booking_reminder', booking_id: SLOT }), '/(tabs)/bookings')
+// Cours annulé : inchangé (valeur lue par les binaires en circulation).
 egal('slot_cancelled', push({ type: 'slot_cancelled' }), '/(tabs)/schedule')
 egal('slot_cancelled, slot_id ignoré', push({ type: 'slot_cancelled', slot_id: SLOT }), '/(tabs)/schedule')
-egal('reminder_24h', push({ type: 'reminder_24h', slot_id: SLOT }), `/session/${SLOT}`)
-egal('reminder_2h', push({ type: 'reminder_2h', slot_id: SLOT }), `/session/${SLOT}`)
-// ⚠️ Comportement existant, figé tel quel : sans slot_id, la route porte « undefined ».
-// La correction est hors périmètre (spec, « Hors périmètre »).
-egal('waitlist_promotion sans slot_id', push({ type: 'waitlist_promotion' }), '/session/undefined')
-egal('reminder_24h sans slot_id', push({ type: 'reminder_24h' }), '/session/undefined')
-egal('reminder_2h sans slot_id', push({ type: 'reminder_2h' }), '/session/undefined')
-// Les types de la boîte que le push ne connaissait pas restent sans destination.
+// Abonnement.
 for (const type of [
-  'waitlist_promoted', 'session_cancelled_by_gym', 'session_updated_by_gym', 'subscription_activated',
-  'subscription_payment_failed', 'subscription_stopped_by_gym', 'credits_purchased', 'no_show_suspension',
-  'communication', 'inconnu', '',
+  'subscription_activated', 'subscription_payment_failed', 'subscription_stopped_by_gym', 'credits_purchased',
+  'subscription_ending',
 ]) {
-  egal(`« ${type} » → aucune navigation`, push({ type }), null)
+  egal(`${type} → abonnement`, push({ type }), '/profile/subscription')
 }
-egal('sans type → aucune navigation', push({}), null)
-egal('sans type, avec slot_id → aucune navigation', push({ slot_id: SLOT }), null)
+// Profil (no-show).
+for (const type of [
+  'no_show_suspension', 'noshow_penalty', 'noshow_warning', 'noshow_suspension_48h', 'noshow_suspension_2w',
+  'suspension_lifted',
+]) {
+  egal(`${type} → profil`, push({ type }), '/(tabs)/profile')
+}
+// Communication et tout le reste : écran Messages.
+for (const type of ['communication', 'gym_communication', 'admin_message', 'waitlist_promoted', 'session_cancelled_by_gym', 'inconnu', '']) {
+  egal(`« ${type} » → Messages`, push({ type }), '/messages')
+}
+egal('sans type → Messages', push({}), '/messages')
+egal('sans type, avec slot_id → Messages', push({ slot_id: SLOT }), '/messages')
+egal('type non chaîne → Messages', push({ type: 123 }), '/messages')
+egal('type hérité de l’objet (toString) → Messages', push({ type: 'toString' }), '/messages')
+egal('type « constructor » → Messages', push({ type: 'constructor' }), '/messages')
+egal('data null → Messages', push(null), '/messages')
+egal('data undefined → Messages', push(undefined), '/messages')
+egal('data tableau → Messages', push(['waitlist_promotion']), '/messages')
+egal('data chaîne → Messages', push('waitlist_promotion'), '/messages')
 
 console.log(failures === 0 ? '\n✅ messages : tout passe' : `\n🔴 messages : ${failures} échec(s)`)
 process.exit(failures === 0 ? 0 : 1)
