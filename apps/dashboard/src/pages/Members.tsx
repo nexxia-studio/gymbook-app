@@ -634,7 +634,7 @@ export default function Members() {
         confirmLabel={t('members.push_modal.send')}
         cancelLabel={t('members.push_modal.cancel')}
         confirmColor="primary"
-        icon={<Bell className="h-5 w-5" />}
+        icon={<Bell className="h-7 w-7 text-accent-dim" />}
         busy={pushSending}
         busyLabel={t('members.push_modal.sending')}
         confirmDisabled={pushMessageBody(pushText) === null}
@@ -646,7 +646,7 @@ export default function Members() {
             <label htmlFor="member-push-message" className="font-body text-sm font-medium text-dark">
               {t('members.push_modal.label')}
             </label>
-            <span className="font-body text-xs text-muted">{pushText.trim().length}/{ADMIN_PUSH_BODY_MAX}</span>
+            <span className="font-body text-xs text-muted">{pushText.length}/{ADMIN_PUSH_BODY_MAX}</span>
           </div>
           <textarea
             id="member-push-message"

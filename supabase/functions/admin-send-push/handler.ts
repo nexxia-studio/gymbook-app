@@ -28,8 +28,9 @@ export interface SendPushResult {
 const ROLES_ADMIN = ['gym_admin', 'super_admin']
 const refus = (status: number, code: string): SendPushResult => ({ status, body: { error: true, code } })
 const texte = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
-/** Bornes de la ligne écrite dans la boîte (le dashboard envoie le nom de la salle et un
- *  texte fixe) : un corps de plusieurs Mo serait refusé par Expo mais ÉCRIT quand même. */
+/** Bornes de la ligne écrite dans la boîte (le dashboard envoie le nom de la salle et le
+ *  texte saisi par le gérant, borné à 1000 dans sa modale) : un corps de plusieurs Mo
+ *  serait refusé par Expo mais ÉCRIT quand même. */
 export const TITLE_MAX = 150
 export const BODY_MAX = 1000
 
