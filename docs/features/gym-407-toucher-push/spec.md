@@ -1,0 +1,27 @@
+# Spec — GYM-407, toucher d'un push
+
+**Créée le** : 04/12/2026 · **Statut** : livrée sur `develop` après fusion de la PR #368 · **Train** : app 1.2.4 (avec GYM-391)
+
+## Objectif
+Le membre qui touche une notification arrive sur le même écran que s'il touchait le même message dans Messages, jamais sur `/session/undefined`.
+
+## Hors périmètre
+- Aucune valeur de `data.type` changée côté serveur (les binaires en circulation lisent `waitlist_promotion` et `slot_cancelled`).
+- Aucune Edge Function touchée. `admin-send-push` : GYM-408.
+
+## Critères d'acceptation
+- [x] Table type → route figée par `apps/mobile/tests/messages.test.ts` (dont `slot_id` absent ou non uuid, charge invalide).
+- [x] Type inconnu → Messages.
+- [ ] Le toucher d'un push relit le compteur de la cloche (scénario 2, non testable sous `tsx`).
+
+## Scénarios utilisateur (joués par /qa, recette 1.2.4)
+Build `preview-staging`, compte membre de test, gérant de staging pour émettre. Jamais la production. Ces scénarios s'ajoutent à la recette manuelle GYM-391 (`docs/features/gym-391-ecran-messages/qa-report.md`) ; ils remplacent son scénario 13, dont l'attendu « même destination qu'avant » ne vaut plus.
+
+1. **Démarrage à froid.** App tuée, toucher une notification de chaque famille : place libérée en liste d'attente (fiche du cours), cours annulé (Planning), formule (Ma formule), no-show (Profil), communication du gérant (Messages). Attendu : l'écran visé s'ouvre après le démarrage, pas l'accueil seul ; la pastille est juste.
+2. **App ouverte.** App au premier plan, push reçu, l'ouvrir depuis le centre de notifications. Attendu : l'écran visé s'ouvre et la pastille de la cloche se met à jour.
+3. **Déconnecté.** Se déconnecter, recevoir ou retrouver un push dans le centre de notifications, le toucher. Attendu : aucun plantage, aucun écran vide sans issue (connexion ou écran d'accueil atteignable).
+4. **Sans salle active** (variante Viniz, mode multi, aucune salle choisie). Toucher un push. Attendu : aucun plantage, aucun écran vide sans issue ; Messages ou la fiche reste quittable.
+5. **`slot_id` invalide.** Push de cours sans `slot_id` exploitable. Attendu : Mes réservations, jamais une fiche vide.
+
+## Données et sécurité
+- Aucune table touchée. Charge du push traitée comme non fiable : `type` en liste blanche, seul un uuid entre dans une route (audit security-auditor OK, 04/12).
