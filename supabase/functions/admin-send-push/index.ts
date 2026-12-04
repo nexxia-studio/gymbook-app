@@ -25,7 +25,7 @@
 // Le jeton ne quitte plus le serveur. Le dashboard envoie un IDENTIFIANT DE MEMBRE, ce qui
 // est vérifiable ; un jeton, lui, ne l'est pas.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { INTERNAL_SECRET_ENV, INTERNAL_SECRET_HEADER } from '../_shared/internal-auth.ts'
+import { notifier } from '../_shared/notify.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -50,7 +50,13 @@ Deno.serve(async (req) => {
       title?: string
       body?: string
     }
-    if (!memberId || !title || !body) return json({ error: true, code: 'BAD_REQUEST' }, 400)
+    // GYM-408 : le titre et le corps partent tels quels dans une ligne de la boîte : chaînes
+    // non vides exigées (un objet ou un nombre passait le simple test de vérité).
+    if (
+      typeof memberId !== 'string' || memberId === '' ||
+      typeof title !== 'string' || title.trim() === '' ||
+      typeof body !== 'string' || body.trim() === ''
+    ) return json({ error: true, code: 'BAD_REQUEST' }, 400)
 
     // ── 1. QUI APPELLE ? ───────────────────────────────────────────────────────────
     // ⚠️ L'IDENTITÉ VIENT DU JETON, JAMAIS DU CORPS. C'est la règle de `switch_active_gym`
@@ -97,42 +103,31 @@ Deno.serve(async (req) => {
       .maybeSingle()
     if (!lien) return json({ error: true, code: 'MEMBER_NOT_IN_GYM' }, 403)
 
-    // ── 4. LE JETON, RÉSOLU CÔTÉ SERVEUR ───────────────────────────────────────────
-    const { data: cible } = await admin
-      .from('profiles')
-      .select('push_token')
-      .eq('id', memberId)
-      .single()
-    // Pas de jeton = application jamais installée ou notifications refusées. Ce n'est pas
-    // une erreur serveur : c'est un code métier dédié, pour un message dédié.
-    if (!cible?.push_token) return json({ error: true, code: 'NO_PUSH_TOKEN' }, 200)
-
-    // ── 5. LE TUYAU, EN SERVEUR-À-SERVEUR ──────────────────────────────────────────
-    // ⚠️ `gym_id` TOUJOURS FOURNI (GYM-282) : c'est ce qui réactive la garde de plan de
-    // GYM-246, que l'appel du dashboard contournait en ne la renseignant pas.
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-notification`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${SERVICE_ROLE}`,
-        [INTERNAL_SECRET_HEADER]: Deno.env.get(INTERNAL_SECRET_ENV) ?? '',
-      },
-      body: JSON.stringify({
-        tokens: [cible.push_token],
-        title,
-        body,
-        data: { type: 'admin_message' },
-        gym_id: caller.gym_id,
-      }),
+    // ── 4. GYM-408 : LA LIGNE DE LA BOÎTE, PUIS LE PUSH, PAR L'AIDE PARTAGÉE ───────
+    // 🔴 L'APPARTENANCE (étape 3) EST LA SEULE BARRIÈRE : `notifier` écrit en service_role
+    // pour un membre désigné par le client. Elle doit rester AVANT cet appel.
+    //
+    // La boîte de réception est la vérité : la ligne 'communication' s'écrit toujours, avec
+    // ou sans jeton, et le push est un bonus dont le sort est rendu au gérant (`push_refus`).
+    // Le jeton reste résolu côté serveur (par `notifier`) et ne quitte jamais le serveur.
+    // ⚠️ `pushType` 'admin_message' : la valeur que les binaires en circulation reçoivent
+    // déjà ; l'app 1.2.4 ouvre Messages au toucher (GYM-407).
+    // ⚠️ Plus de `NO_PUSH_TOKEN` : un dashboard antérieur reçoit `ok: true` et affiche
+    // « envoyé », ce qui est vrai (le message est dans l'app). Ordre de déploiement libre.
+    const issue = await notifier(admin, {
+      gymId: caller.gym_id as string,
+      memberId,
+      type: 'communication',
+      title,
+      body,
+      pushType: 'admin_message',
     })
-    if (!resp.ok) {
-      // On relaie le CODE du tuyau sans le réinterpréter : c'est lui qui sait pourquoi il a
-      // refusé (plan insuffisant, salle irrésolue), et le dashboard sait déjà les afficher.
-      const detail = await resp.json().catch(() => ({}))
-      return json({ error: true, code: (detail as { code?: string }).code ?? 'PUSH_FAILED' }, 502)
-    }
 
-    return json({ ok: true })
+    if (!issue.inbox_written) {
+      console.error('[admin-send-push] inbox write failed, gym', caller.gym_id)
+      return json({ error: true, code: 'INBOX_WRITE_FAILED' }, 500)
+    }
+    return json({ ok: true, push_sent: issue.push_sent, push_refus: issue.push_refus })
   } catch (e) {
     console.error('[admin-send-push]', e instanceof Error ? e.message : 'unknown')
     return json({ error: true, code: 'INTERNAL' }, 500)
