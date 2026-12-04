@@ -24,7 +24,7 @@
 5. Une session = une feature. Specs et plans dans `docs/features/<nom>/` (spec.md, plan.md), pas dans `docs/superpowers/`.
 6. TDD (skill `test-driven-development`). Fini = `reviewer` OK + `/qa` OK sur le staging.
 7. Multi-tenant : toute table métier porte `gym_id NOT NULL` + RLS. Jamais de requête sans filtre tenant.
-8. Argent en entiers `_cents`, statuts en `text` + CHECK. Jamais de float monétaire.
+8. Montants : deux conventions coexistent. En EUROS (numeric) : `payments.amount`, `payments.nexxia_fee`, `payments.refunded_amount`, `member_subscriptions.amount`, `subscriptions.price`. En CENTIMES (integer `_cents`) : `gym_plans.price_cents`, `gym_transactions.*_cents`, `nexxia_invoices.*_cents`, `nexxia_subscriptions.amount_cents`, `nexxia_plan_limits.*_cents`. Toute nouvelle colonne en `_cents`. Ne jamais convertir une colonne existante sans migration dédiée et décision d'Antoine. Mollie attend une chaîne en euros `"12.50"` : conversion explicite à chaque frontière. Toujours vérifier l'unité dans `information_schema` avant de lire ou écrire un montant. Statuts en `text` + CHECK.
 9. Pas de nouvelle dépendance sans justification dans le plan.
 10. Secrets uniquement en variables d'environnement. Jamais dans le code, les docs ou les commits.
 

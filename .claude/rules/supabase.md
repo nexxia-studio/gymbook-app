@@ -8,7 +8,8 @@ paths:
 - Toute table métier : `id uuid default gen_random_uuid()`, `gym_id uuid NOT NULL REFERENCES gyms(id)`, `created_at timestamptz default now()`.
 - `ALTER TABLE … ENABLE ROW LEVEL SECURITY` dans la même migration que `CREATE TABLE`. Une policy par verbe (SELECT / INSERT / UPDATE / DELETE), jamais `FOR ALL`.
 - Policies : filtrer sur le `gym_id` du tenant via les fonctions d'aide existantes en base (les lire dans `pg_proc` avant d'en écrire une nouvelle). Jamais `user_metadata` (modifiable par l'utilisateur), jamais `USING (true)`.
-- Montants : `integer` suffixé `_cents`. Statuts : `text` + `CHECK (status IN (...))`, pas d'enum Postgres (migration pénible).
+- Montants : deux conventions coexistent. En EUROS (numeric) : `payments.amount`, `payments.nexxia_fee`, `payments.refunded_amount`, `member_subscriptions.amount`, `subscriptions.price`. En CENTIMES (integer `_cents`) : `gym_plans.price_cents`, `gym_transactions.*_cents`, `nexxia_invoices.*_cents`, `nexxia_subscriptions.amount_cents`, `nexxia_plan_limits.*_cents`. Toute nouvelle colonne en `_cents`. Ne jamais convertir une colonne existante sans migration dédiée et décision d'Antoine. Mollie attend une chaîne en euros `"12.50"` : conversion explicite à chaque frontière. Toujours vérifier l'unité dans `information_schema` avant de lire ou écrire un montant.
+- Statuts : `text` + `CHECK (status IN (...))`, pas d'enum Postgres (migration pénible).
 - Index : sur chaque FK, sur `(gym_id, <colonne filtrée>)` pour les listes. Unique partiel pour « un seul actif » : `CREATE UNIQUE INDEX … WHERE status = 'active'`.
 - Migrations : un fichier par changement, nommé `YYYYMMDDHHMMSS_<verbe>_<objet>.sql`, jamais modifié après application. Rollback = nouvelle migration.
 - Edge Functions (Deno) : valider le body avec zod, vérifier le JWT sauf endpoint public déclaré `--no-verify-jwt` et justifié dans un commentaire d'en-tête. Webhooks : vérifier la signature avant tout.
