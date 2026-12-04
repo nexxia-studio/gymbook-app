@@ -574,7 +574,6 @@
         "prior_lifts_other": "{{count}} levées déjà accordées à ce membre"
       }
     },
-    "toast_push_sent": "Notification envoyee",
     "push_outcome": {
       "sent": "Message envoyé.",
       "no_token": "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",

@@ -120,9 +120,6 @@ export function useGymAdminActions() {
     // gym_admin, que le membre appartient à SA salle, résout le jeton côté serveur, et
     // appelle le tuyau en SERVICE_ROLE avec le secret interne.
     //
-    // ⚠️ `NO_PUSH_TOKEN` REMONTE MAINTENANT DU SERVEUR, avec le même code : le message
-    // affiché au gérant ne change pas, seule la place de la décision change.
-    //
     // 🔴 GYM-408 — LA BOÎTE DE RÉCEPTION EST LA VÉRITÉ. `ok: true` veut dire que le message
     // est dans l'app du membre, avec ou sans push : c'est un succès, journalisé, et
     // `outcome` dit honnêtement le sort du push. `NO_PUSH_TOKEN` n'est plus rendu par le
@@ -132,7 +129,8 @@ export function useGymAdminActions() {
       { body: { member_id: memberId, title, body } },
     )
     if (error) return { ok: false, code: await extractErrorCode(error) }
-    if (data && data.ok !== true) return { ok: false, code: data.code ?? 'PUSH_FAILED' }
+    // Pas de `ok: true` explicite, pas de succès : un corps vide ne vaut pas « envoyé ».
+    if (data?.ok !== true) return { ok: false, code: data?.code ?? 'PUSH_FAILED' }
 
     // Journalisé APRÈS le succès seulement : le journal ne doit pas affirmer un envoi
     // qui n'a pas eu lieu.

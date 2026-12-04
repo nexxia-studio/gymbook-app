@@ -574,7 +574,6 @@
         "prior_lifts_other": "{{count}} lifts already granted to this member"
       }
     },
-    "toast_push_sent": "Notification sent",
     "push_outcome": {
       "sent": "Message sent.",
       "no_token": "Message sent in the app. This member hasn't enabled notifications: they'll see it next time they open the app.",
