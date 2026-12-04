@@ -9,7 +9,6 @@
 ## Où on en est
 - Prod = `main` du 03/12 (PR #366). `develop` = `main`.
 - GYM-190 C (arrêt d'abonnement par le gérant) en PROD le 03/12 (migration + PR #366 + 8 fonctions), embarque GYM-315. Recette : `docs/features/gym-190-arret-gerant/qa-report.md`. Finitions non bloquantes : GYM-403, GYM-395.
-- GYM-190 est dans la corbeille Linear : à restaurer par Antoine, puis commenter la mise en prod (texte dans GYM-403).
 - GYM-190 option B (gel = annuler puis recréer l'abonnement Mollie) : étude `docs/specs/gym-190-gel-abonnement.md`, attend les 6 réponses de Nico (questions du 25/11).
 - Communications : l'envoi fonctionne, mais en 1.2.3 la cloche n'ouvre aucun écran. L'écran Messages (sur `develop`) part avec la 1.2.4. Suite : GYM-404.
 - KB Move à 10 places partout depuis le 02/12 ; la capacité de l'activité ne change pas les créneaux existants → GYM-405.
@@ -53,6 +52,7 @@
 
 ## Où trouver quoi
 - Linear (équipe ViNiZ, GYM-xxx) : état et décisions ; chaque mise en prod y est commentée.
+- Projet claude.ai : ne garde que ses instructions et VINIZ-COCKPIT.md ; la passation vit ici.
 - Dépôt : `docs/features/<feature>/` (spec, plan, qa-report), `docs/specs/` (études), `docs/recettes/`.
 - Comptes staging (admin, membre) : dans le gestionnaire d'Antoine. Les mails `staging.test` n'arrivent nulle part.
 - Dashboard staging : dernier déploiement Vercel de `develop` (projet gymbook-app).
@@ -62,4 +62,4 @@
 
 ## Attention
 - Tests rouges : eslint du dashboard (79 erreurs existantes, hors périmètre).
-- Questions ouvertes pour Antoine : restaurer GYM-190 dans Linear ; ce qui reste dans le Projet claude.ai.
+- Questions ouvertes pour Antoine : —
