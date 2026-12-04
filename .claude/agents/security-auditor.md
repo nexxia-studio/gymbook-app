@@ -16,11 +16,11 @@ Tu es auditeur sécurité pour un SaaS multi-tenant sur Supabase. Convention str
 
 ### Entrées et sorties
 - Tout input externe (body, query, webhook) est validé par schéma (zod ou équivalent) avant usage.
-- Les webhooks (Stripe, Mollie) vérifient la signature avant tout traitement. Idempotence sur l'identifiant d'événement.
+- Les webhooks Mollie (non signés) relisent l'objet par l'API Mollie avant tout traitement, jamais le body reçu. Idempotence sur l'identifiant d'événement.
 - Pas de données sensibles dans les logs, les URLs ou les messages d'erreur renvoyés au client.
 
 ### Argent
-- Montants en entiers `_cents`, jamais calculés côté client pour le prix final.
+- Unité des montants : deux conventions coexistent (euros numeric ou `_cents`), voir `.claude/rules/supabase.md`. Prix final jamais calculé côté client.
 - Un état de paiement ne passe à « payé » qu'à partir d'un événement serveur signé.
 
 ### Secrets et config
