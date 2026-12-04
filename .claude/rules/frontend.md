@@ -5,17 +5,17 @@ paths:
 ---
 # Règles frontend
 
-<!-- Générique du kit : vaut pour apps/dashboard (React + Vite). Pour apps/mobile (Expo), suivre les composants RN existants à la place de shadcn/Tailwind. Ne pas créer un fichier cité ici s'il n'existe pas : suivre l'existant. -->
+<!-- Stack réelle de apps/dashboard (lue dans son package.json). apps/mobile (Expo) : suivre les composants et clients existants du mobile. Ne pas créer un fichier ou une lib cités nulle part : suivre l'existant. -->
 
-- Composants : fonction nommée, props typées explicitement, un composant par fichier, nom de fichier = nom du composant en PascalCase.
-- Données serveur : TanStack Query uniquement (`useQuery` / `useMutation`), clés de query cohérentes avec l'existant. Pas de `useEffect` + `fetch`.
-- Supabase côté client : via `apps/dashboard/src/lib/supabase.ts` (dashboard) ou le client existant du mobile, jamais instancié ailleurs. Types générés depuis `apps/dashboard/src/types/database.ts`, pas de `any`.
-- UI : shadcn/ui + Tailwind. Couleurs, polices, espacements : tokens définis dans DESIGN.md et déclarés dans `@theme` (Tailwind v4), jamais de valeur arbitraire en dur (`#36f1a6`, `mt-[13px]`).
-- Formulaires : react-hook-form + zod, le même schéma zod que côté serveur quand il existe.
-- Montants : stocker en cents, formater à l'affichage avec l'aide de formatage existante, locale `fr-BE`.
+- Stack dashboard : React 19, react-router 7 (`react-router-dom`), Tailwind v4, lucide-react (icônes), Sentry (`@sentry/react`).
+- Données serveur : TanStack Query (`useQuery` / `useMutation`). État client : zustand. Pas de `useEffect` + `fetch`.
+- Supabase côté client : via `apps/dashboard/src/lib/supabase.ts` (dashboard) ou le client existant du mobile, jamais instancié ailleurs. Types depuis `apps/dashboard/src/types/database.ts`, pas de `any`.
+- Textes UI : i18next (`react-i18next`), aucun texte UI en dur.
+- Dates : `date-fns-tz`, toujours dans le fuseau de la salle (`nexxia_gyms.timezone`), jamais celui du navigateur.
+- Montants : vérifier l'unité de la colonne (euros numeric ou `_cents`, voir `.claude/rules/supabase.md`), formater à l'affichage en locale `fr-BE`.
+- Composants : fonction nommée, props typées explicitement.
 - États : chaque écran de liste gère vide / chargement / erreur. Chaque action asynchrone désactive son bouton pendant l'appel.
-- Mobile d'abord : vérifier à 390 px avant 1440 px. Zones tactiles ≥ 44 px.
-- Tests : Vitest + Testing Library, un fichier `*.test.tsx` à côté du composant pour toute logique conditionnelle. Pas de test de snapshot.
+- Tests : un script `npm run test:<nom>` dans `apps/dashboard/package.json` qui lance `npx tsx src/tests/<nom>.test.ts`, sur le modèle des tests existants. Pas de nouvelle lib de formulaire ni de test sans justification dans le plan.
 
 ## Pièges ViNiZ
 
