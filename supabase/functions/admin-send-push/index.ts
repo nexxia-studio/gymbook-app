@@ -86,7 +86,8 @@ Deno.serve(async (req) => {
     if (r.status === 500) console.error('[admin-send-push] inbox write failed')
     return json(r.body, r.status)
   } catch (e) {
-    console.error('[admin-send-push]', e instanceof Error ? e.message : 'unknown')
+    // GYM-408 : le NOM seul. Le message d'une SyntaxError peut recopier un extrait du corps.
+    console.error('[admin-send-push]', e instanceof Error ? e.name : 'unknown')
     return json({ error: true, code: 'INTERNAL' }, 500)
   }
 })
