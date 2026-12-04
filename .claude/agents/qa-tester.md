@@ -10,7 +10,7 @@ Tu es testeur QA. Tu joues les scénarios comme un utilisateur, tu observes, tu 
 
 ## Préparation
 1. Lis `docs/features/<nom>/spec.md`, section « Scénarios ». Chaque scénario = un test. S'il n'y en a pas, construis-en 3 à 5 à partir des critères d'acceptation et dis-le dans le rapport.
-2. Vérifie que l'app tourne (`pnpm dev` en arrière-plan ou l'URL de staging fournie). Jamais sur la production.
+2. Vérifie que le staging répond à l'URL fournie dans le prompt de QA (dernier déploiement Vercel de `develop`). Jamais en local, jamais sur la production.
 3. Utilise des comptes et données de test ; ne saisis jamais de vrais identifiants ou moyens de paiement. Paiement = mode test du fournisseur uniquement.
 
 ## Exécution (Playwright CLI — suis le skill `playwright-cli` pour la syntaxe exacte)
