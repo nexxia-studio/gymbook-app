@@ -222,7 +222,10 @@ const DELAI_PUSH_MS = 10_000
 export function notifier(admin: SupabaseClient, n: Notification): Promise<IssueNotification> {
   return notifierAvec(n, {
     async lireJeton(memberId) {
-      const { data } = await admin.from('profiles').select('push_token').eq('id', memberId).maybeSingle()
+      const { data, error } = await admin.from('profiles').select('push_token').eq('id', memberId).maybeSingle()
+      // GYM-408 — une lecture en panne n'est pas « aucun jeton » : elle lève, et l'issue
+      // porte `push_refus = 'error'` au lieu de 'no_token' (le push reste écarté).
+      if (error) throw new Error('profiles read failed')
       return (data?.push_token as string | null | undefined) ?? null
     },
     async envoyer(charge) {

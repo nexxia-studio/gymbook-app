@@ -26,6 +26,7 @@
 // est vérifiable ; un jeton, lui, ne l'est pas.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { notifier } from '../_shared/notify.ts'
+import { sendPushWith } from './handler.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -45,89 +46,43 @@ Deno.serve(async (req) => {
   const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
   try {
-    const { member_id: memberId, title, body } = await req.json() as {
-      member_id?: string
-      title?: string
-      body?: string
-    }
-    // GYM-408 : le titre et le corps partent tels quels dans une ligne de la boîte : chaînes
-    // non vides exigées (un objet ou un nombre passait le simple test de vérité).
-    if (
-      typeof memberId !== 'string' || memberId === '' ||
-      typeof title !== 'string' || title.trim() === '' ||
-      typeof body !== 'string' || body.trim() === ''
-    ) return json({ error: true, code: 'BAD_REQUEST' }, 400)
+    // Un corps non JSON lève ici et finit en INTERNAL, comme avant GYM-408.
+    const corps = await req.json()
 
-    // ── 1. QUI APPELLE ? ───────────────────────────────────────────────────────────
-    // ⚠️ L'IDENTITÉ VIENT DU JETON, JAMAIS DU CORPS. C'est la règle de `switch_active_gym`
-    // (GYM-283) et elle vaut ici pour la même raison : accepter un `admin_id` en paramètre
-    // permettrait à n'importe qui d'agir au nom d'un gérant.
+    // ⚠️ L'IDENTITÉ VIENT DU JETON, JAMAIS DU CORPS (règle de `switch_active_gym`, GYM-283).
     const authHeader = req.headers.get('Authorization') ?? ''
     const asCaller = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: authHeader } },
     })
-    const { data: { user } } = await asCaller.auth.getUser()
-    if (!user) return json({ error: true, code: 'UNAUTHENTICATED' }, 401)
-
-    // ── 2. EST-IL GÉRANT, ET DE QUELLE SALLE ? ─────────────────────────────────────
     // Lu en SERVICE_ROLE : la RLS de `profiles` ne laisserait pas l'appelant lire la ligne
-    // d'un AUTRE membre à l'étape 3, et on veut les deux lectures sous le même régime pour
-    // que la comparaison de salle porte sur la même vérité.
+    // d'un AUTRE membre, et on veut les lectures sous le même régime.
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE)
-    const { data: caller } = await admin
-      .from('profiles')
-      .select('role, gym_id')
-      .eq('id', user.id)
-      .single()
 
-    const ROLES_ADMIN = ['gym_admin', 'super_admin']
-    if (!caller || !caller.role || !ROLES_ADMIN.includes(caller.role)) {
-      return json({ error: true, code: 'FORBIDDEN' }, 403)
-    }
-    if (!caller.gym_id) return json({ error: true, code: 'NO_GYM' }, 403)
-
-    // ── 3. LE MEMBRE VISÉ EST-IL DE SA SALLE ? ─────────────────────────────────────
-    // 🔴 C'EST LA VÉRIFICATION QUI MANQUAIT, et elle ne peut se faire qu'ici : le tuyau ne
-    // reçoit qu'un jeton Expo, qui ne dit rien de la salle à laquelle il appartient.
-    //
-    // ⚠️ ON COMPARE À `member_gyms`, PAS À `profiles.gym_id`. Cette dernière est la salle
-    // ACTIVE du membre : un membre de la salle du gérant qui consulte une AUTRE de ses
-    // salles porterait un `gym_id` différent, et le gérant ne pourrait plus le joindre —
-    // alors qu'il en est bien le gérant. L'appartenance est dans `member_gyms`, c'est la
-    // table de vérité depuis GYM-283.
-    const { data: lien } = await admin
-      .from('member_gyms')
-      .select('member_id')
-      .eq('member_id', memberId)
-      .eq('gym_id', caller.gym_id)
-      .maybeSingle()
-    if (!lien) return json({ error: true, code: 'MEMBER_NOT_IN_GYM' }, 403)
-
-    // ── 4. GYM-408 : LA LIGNE DE LA BOÎTE, PUIS LE PUSH, PAR L'AIDE PARTAGÉE ───────
-    // 🔴 L'APPARTENANCE (étape 3) EST LA SEULE BARRIÈRE : `notifier` écrit en service_role
-    // pour un membre désigné par le client. Elle doit rester AVANT cet appel.
-    //
-    // La boîte de réception est la vérité : la ligne 'communication' s'écrit toujours, avec
-    // ou sans jeton, et le push est un bonus dont le sort est rendu au gérant (`push_refus`).
-    // Le jeton reste résolu côté serveur (par `notifier`) et ne quitte jamais le serveur.
-    // ⚠️ `pushType` 'admin_message' : la valeur que les binaires en circulation reçoivent
-    // déjà ; l'app 1.2.4 ouvre Messages au toucher (GYM-407).
-    // ⚠️ Plus de `NO_PUSH_TOKEN` : un dashboard antérieur reçoit `ok: true` et affiche
-    // « envoyé », ce qui est vrai (le message est dans l'app). Ordre de déploiement libre.
-    const issue = await notifier(admin, {
-      gymId: caller.gym_id as string,
-      memberId,
-      type: 'communication',
-      title,
-      body,
-      pushType: 'admin_message',
+    const r = await sendPushWith(corps, {
+      async getUser() {
+        const { data: { user } } = await asCaller.auth.getUser()
+        return user ? { id: user.id } : null
+      },
+      async readCaller(userId) {
+        const { data } = await admin.from('profiles').select('role, gym_id').eq('id', userId).single()
+        return data ? { role: (data.role as string | null) ?? null, gym_id: (data.gym_id as string | null) ?? null } : null
+      },
+      // ⚠️ `member_gyms`, PAS `profiles.gym_id` (salle ACTIVE du membre) : un membre de la
+      // salle du gérant qui consulte une autre de ses salles doit rester joignable.
+      async isMember(memberId, gymId) {
+        const { data, error } = await admin
+          .from('member_gyms')
+          .select('member_id')
+          .eq('member_id', memberId)
+          .eq('gym_id', gymId)
+          .maybeSingle()
+        if (error) throw new Error('member_gyms read failed')
+        return data !== null
+      },
+      notify: (n) => notifier(admin, n),
     })
-
-    if (!issue.inbox_written) {
-      console.error('[admin-send-push] inbox write failed, gym', caller.gym_id)
-      return json({ error: true, code: 'INBOX_WRITE_FAILED' }, 500)
-    }
-    return json({ ok: true, push_sent: issue.push_sent, push_refus: issue.push_refus })
+    if (r.status === 500) console.error('[admin-send-push] inbox write failed')
+    return json(r.body, r.status)
   } catch (e) {
     console.error('[admin-send-push]', e instanceof Error ? e.message : 'unknown')
     return json({ error: true, code: 'INTERNAL' }, 500)
