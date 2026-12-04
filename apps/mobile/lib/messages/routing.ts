@@ -74,6 +74,9 @@ export function messageDestination(
  * le type de la ligne ; send-reminders, send-subscription-reminders, admin-* et
  * send-communication posent le leur). Ne renommer aucune valeur côté serveur : les binaires
  * en circulation lisent 'waitlist_promotion' et 'slot_cancelled'.
+ * 'gym_communication' (send-communication) et 'admin_message' (admin-send-push) ouvrent
+ * Messages par le cas par défaut. ⚠️ admin-send-push n'écrit aucune ligne dans la boîte :
+ * son message n'y figure pas (avant GYM-407, son toucher n'ouvrait rien).
  * Contrairement à la boîte, le push ne charge pas l'heure du cours : la fiche s'ouvre même
  * pour un cours passé, elle sait l'afficher.
  */

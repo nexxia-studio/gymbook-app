@@ -171,7 +171,7 @@ egal('chaîne → aucune pastille', badgeLabel('3' as unknown as number), null)
 egal('décimal → aucune pastille', badgeLabel(2.5), null)
 
 console.log('Table de routage du push (GYM-407 : même écran que le toucher dans Messages)')
-const push = (data: unknown) => pushRoute(data as Record<string, unknown>)
+const push = (data: unknown) => pushRoute(data)
 // Cours : fiche du cours si slot_id est un uuid, sinon Mes réservations. Jamais /session/undefined.
 const PUSH_TYPES_COURS = ['waitlist_promotion', 'reminder_24h', 'reminder_2h', 'session_updated_by_gym', 'slot_series_updated']
 for (const type of PUSH_TYPES_COURS) {
