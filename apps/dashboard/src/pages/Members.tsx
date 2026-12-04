@@ -19,6 +19,7 @@ import { displayEmail, hasPhone } from '@/lib/memberContact'
 import { useGymAdminActions } from '@/hooks/useGymAdminActions'
 import { useGymStore } from '@/stores/useGymStore'
 import { useToastStore } from '@/hooks/useToast'
+import { pushOutcomeKey } from '@/lib/adminPush'
 
 function nameToColor(name: string): string {
   const colors = ['#4ECDC4', '#FF6B6B', '#6C5CE7', '#FF8E53', '#A8E6CF', '#B8B8FF']
@@ -447,7 +448,9 @@ export default function Members() {
       addToast(edgeErrorMessage(res.code, t, { name: member.firstName }), 'error')
       return
     }
-    addToast(t('members.toast_push_sent'))
+    // GYM-408 — toute issue `ok` est un succès : le message est dans l'app du membre. Le
+    // toast dit seulement le sort du push.
+    addToast(t(pushOutcomeKey(res.outcome)))
   }
 
   // GYM-147 — « Actif » a disparu : il ne lisait que la suspension, et annonçait donc

@@ -1,0 +1,66 @@
+// GYM-408 — message du gérant à un membre : ce que dit le dashboard, sans navigateur.
+//
+//     npm --prefix apps/dashboard run test:admin-push
+//
+// Script à corps de module, comme `stop-subscription.test.ts`. Les textes sont lus dans les
+// VRAIS fr.json / en.json : une clé manquante ou un tiret long fait échouer ce banc.
+import i18next, { type TFunction } from 'i18next'
+import fr from '../locales/fr.json'
+import en from '../locales/en.json'
+import { edgeErrorMessage } from '../lib/edgeErrors'
+import { PUSH_OUTCOMES, pushOutcome, pushOutcomeKey } from '../lib/adminPush'
+
+let failures = 0
+function check(label: string, cond: boolean, detail = ''): void {
+  if (cond) console.log(`  ✓ ${label}`)
+  else { failures++; console.log(`  ✗ ${label}${detail ? ` (${detail})` : ''}`) }
+}
+function eq(label: string, got: unknown, want: unknown): void {
+  check(label, got === want, `reçu ${JSON.stringify(got)}, attendu ${JSON.stringify(want)}`)
+}
+async function translator(lng: 'fr' | 'en'): Promise<TFunction> {
+  const instance = i18next.createInstance()
+  await instance.init({
+    lng, fallbackLng: false,
+    resources: { fr: { translation: fr }, en: { translation: en } },
+    interpolation: { escapeValue: false },
+  })
+  return instance.t
+}
+const tFr = await translator('fr')
+const tEn = await translator('en')
+console.warn = () => {}
+
+console.log('\nCAS 1 : le sort du push, lu dans la réponse de admin-send-push')
+eq('push parti', pushOutcome({ ok: true, push_sent: true, push_refus: null }), 'sent')
+eq('membre sans jeton', pushOutcome({ ok: true, push_sent: false, push_refus: 'no_token' }), 'no_token')
+eq('offre sans notifications', pushOutcome({ ok: true, push_sent: false, push_refus: 'notifications_disabled' }), 'plan_off')
+eq('ticket Expo refusé', pushOutcome({ ok: true, push_sent: false, push_refus: 'DeviceNotRegistered' }), 'push_failed')
+eq('résolution du plan en panne', pushOutcome({ ok: true, push_sent: false, push_refus: 'PLAN_RESOLUTION_FAILED' }), 'push_failed')
+eq('refus absent mais push non parti', pushOutcome({ ok: true, push_sent: false }), 'push_failed')
+eq('push_sent non booléen', pushOutcome({ ok: true, push_sent: 'yes', push_refus: null }), 'push_failed')
+// Fonction antérieure à GYM-408 : `{ ok: true }` seul n'était rendu qu'après un push accepté.
+eq('fonction antérieure : { ok: true } seul', pushOutcome({ ok: true }), 'sent')
+
+console.log('\nCAS 2 : les textes, en français et en anglais')
+const attenduFr: Record<string, string> = {
+  sent: 'Message envoyé.',
+  no_token: "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
+  plan_off: "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
+  push_failed: "Message envoyé dans l'app. La notification n'a pas pu partir.",
+}
+for (const o of PUSH_OUTCOMES) {
+  eq(`fr : ${o}`, tFr(pushOutcomeKey(o)), attenduFr[o])
+  const enTxt = tEn(pushOutcomeKey(o))
+  check(`en : ${o} traduit`, typeof enTxt === 'string' && enTxt !== pushOutcomeKey(o) && enTxt !== attenduFr[o], enTxt)
+  check(`aucun tiret long : ${o}`, !/[—–]/.test(tFr(pushOutcomeKey(o)) + enTxt))
+}
+
+console.log('\nCAS 3 : l’échec d’écriture de la boîte reste une erreur, avec son texte')
+const msgFr = edgeErrorMessage('INBOX_WRITE_FAILED', tFr, { name: 'Léa' })
+check('INBOX_WRITE_FAILED connu en fr', msgFr !== tFr('edge_errors.FALLBACK') && !/[—–]/.test(msgFr), msgFr)
+const msgEn = edgeErrorMessage('INBOX_WRITE_FAILED', tEn, { name: 'Léa' })
+check('INBOX_WRITE_FAILED connu en en', msgEn !== tEn('edge_errors.FALLBACK') && !/[—–]/.test(msgEn), msgEn)
+
+console.log(failures === 0 ? '\n✅ admin-push : tout passe' : `\n❌ admin-push : ${failures} échec(s)`)
+process.exit(failures === 0 ? 0 : 1)

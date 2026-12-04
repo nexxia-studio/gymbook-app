@@ -215,6 +215,8 @@ export const KNOWN_EDGE_ERROR_CODES = [
   // ── code CLIENT (GYM-219) : pas de jeton push en base, donc aucun appel émis.
   //    Ce n'est pas une erreur serveur mais un refus à expliquer au gérant. ──
   'NO_PUSH_TOKEN',
+  // ── admin-send-push (GYM-408) : la ligne de la boîte n'a pas pu s'écrire, rien n'est parti. ──
+  'INBOX_WRITE_FAILED',
   // ── transverses (toutes fonctions) ──
   //
   // GYM-227 — UNAUTHORIZED figurait déjà ici, mais RIEN NE LE PRODUISAIT côté client.

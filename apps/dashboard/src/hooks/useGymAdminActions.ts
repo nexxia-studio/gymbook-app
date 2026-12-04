@@ -4,6 +4,7 @@ import { extractErrorCode } from '@/lib/edgeErrors'
 import { useAuthStore } from '@/stores/useAuthStore'
 import type { Json } from '@/types/database'
 import { invokeEdge } from '@/lib/edgeInvoke'
+import { pushOutcome, type PushOutcome } from '@/lib/adminPush'
 
 /** GYM-204 — Résultat explicite : l'appelant DOIT distinguer succès et échec. */
 export interface LiftSuspensionResult {
@@ -102,7 +103,7 @@ export function useGymAdminActions() {
     memberId: string,
     title: string,
     body: string,
-  ): Promise<{ ok: boolean; code?: string }> => {
+  ): Promise<{ ok: true; outcome: PushOutcome } | { ok: false; code?: string }> => {
     // ═════════════════════════════════════════════════════════════════════════════
     // 🔴 GYM-282 — LE DASHBOARD NE LIT PLUS `profiles.push_token`, ET N'APPELLE PLUS
     // LE TUYAU.
@@ -121,7 +122,12 @@ export function useGymAdminActions() {
     //
     // ⚠️ `NO_PUSH_TOKEN` REMONTE MAINTENANT DU SERVEUR, avec le même code : le message
     // affiché au gérant ne change pas, seule la place de la décision change.
-    const { data, error } = await invokeEdge<{ ok?: boolean; code?: string }>(
+    //
+    // 🔴 GYM-408 — LA BOÎTE DE RÉCEPTION EST LA VÉRITÉ. `ok: true` veut dire que le message
+    // est dans l'app du membre, avec ou sans push : c'est un succès, journalisé, et
+    // `outcome` dit honnêtement le sort du push. `NO_PUSH_TOKEN` n'est plus rendu par le
+    // serveur (il reste traduit pour une fonction antérieure encore déployée).
+    const { data, error } = await invokeEdge<{ ok?: boolean; code?: string; push_sent?: boolean; push_refus?: string | null }>(
       'admin-send-push',
       { body: { member_id: memberId, title, body } },
     )
@@ -135,8 +141,9 @@ export function useGymAdminActions() {
     // était refusé à chaque envoi, sans un mot. Le journal comptait 0 ligne en production
     // depuis la mise en service — aucune notification n'y a JAMAIS laissé de trace. La
     // valeur prévue est 'push_notification_send'.
-    await logAction('push_notification_send', memberId, { title })
-    return { ok: true }
+    const outcome = pushOutcome(data)
+    await logAction('push_notification_send', memberId, { title, push_outcome: outcome })
+    return { ok: true, outcome }
   }, [logAction])
 
   return { liftSuspension, sendPush, logAction }

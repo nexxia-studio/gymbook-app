@@ -575,6 +575,12 @@
       }
     },
     "toast_push_sent": "Notification sent",
+    "push_outcome": {
+      "sent": "Message sent.",
+      "no_token": "Message sent in the app. This member hasn't enabled notifications: they'll see it next time they open the app.",
+      "plan_off": "Message sent in the app. Your plan doesn't include phone notifications.",
+      "push_failed": "Message sent in the app. The notification couldn't be delivered."
+    },
     "push_default_message": "Message from {{gym}}",
     "add_member": "Add a member",
     "add": {
@@ -1406,6 +1412,7 @@
     "NOT_FOUND": "Item not found. Refresh the page.",
     "SERVER_ERROR": "A server error occurred. Try again; if it keeps failing, contact support.",
     "NO_PUSH_TOKEN": "{{name}} hasn't enabled notifications on their phone. Reach them another way.",
+    "INBOX_WRITE_FAILED": "The message couldn't be saved in {{name}}'s app. A notification may have reached their phone: check with them before sending again.",
     "SUBSCRIPTION_ACTIVE": "{{name}} already has an active membership: their access is unlimited, so this purchase would be pointless.",
     "PLAN_ALREADY_USED": "This offer is limited to one purchase per person — {{name}} has already used it.",
     "PAYMENT_NOT_RECORDED": "The payment could not be recorded. Nothing was charged or credited: try again.",
