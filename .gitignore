@@ -155,3 +155,9 @@ supabase/.branches/
 
 # Rapports d'audit sécu (listent des chemins de secrets, ne pas versionner)
 AUDIT-SECU-*.md
+
+# Claude Code : local et artefacts de QA (le reste de .claude/ est versionné)
+.claude/settings.local.json
+.claude/worktrees/
+.playwright-cli/
+qa-screenshots/
