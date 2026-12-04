@@ -135,7 +135,9 @@ Deno.test('longueurs : titre ≤ 150, corps ≤ 1000, au-delà 400 sans aucun ap
 Deno.test('panne de lecture (profil ou member_gyms) → l’appel échoue, AUCUN appel à notifier', async () => {
   for (const panne of ['readCaller', 'isMember'] as const) {
     const m = monde()
-    m.deps[panne] = () => { m.appels.push(`${panne}:panne`); return Promise.reject(new Error('base injoignable')) }
+    const echec = () => { m.appels.push(`${panne}:panne`); return Promise.reject(new Error('base injoignable')) }
+    if (panne === 'readCaller') m.deps.readCaller = echec
+    else m.deps.isMember = echec
     let leve = false
     try { await sendPushWith(CORPS, m.deps) } catch { leve = true }
     eq(leve, true, `${panne} : l'appel aurait dû échouer`)
