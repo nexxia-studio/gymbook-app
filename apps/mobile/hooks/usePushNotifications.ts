@@ -3,11 +3,11 @@ import { Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
 import Constants from 'expo-constants'
-import { useRouter } from 'expo-router'
 import * as Sentry from '@sentry/react-native'
 import { supabase } from '../lib/supabase'
 import i18n from '../lib/i18n'
-import { pushRoute, type PushRoute } from '../lib/messages/routing'
+import { pushRoute } from '../lib/messages/routing'
+import { abandonnerALaDeconnexion, signalerToucher } from '../lib/pushEnAttente'
 
 // GYM-337 — L'IDENTIFIANT DU CANAL ANDROID, PARTAGÉ AVEC LE SERVEUR.
 // `send-notification` envoie `channelId: 'default'` dans le message Expo : les deux valeurs
@@ -125,9 +125,33 @@ async function registerForPushNotifications(): Promise<string | null> {
   }
 }
 
+/**
+ * 🔴 GYM-407 — UN TOUCHER NE NAVIGUE PLUS ICI : IL EST SIGNALÉ.
+ *
+ * Ce hook tourne dans la racine, AU-DESSUS des portes : naviguer d'ici, app fermée, partait
+ * avant l'animation d'entrée (qui remplace la route par l'accueil) ou derrière une porte
+ * fermée. Le toucher est remis à `lib/pushEnAttente.ts` ; `components/PushReplay.tsx`, monté
+ * SOUS les portes, l'ouvre quand l'accueil connecté est atteint (tout de suite si l'app
+ * était déjà ouverte). `data` vient du push : non fiable, `pushRoute` le valide.
+ */
+function signaler(response: Notifications.NotificationResponse): void {
+  const { identifier, content } = response.notification.request
+  signalerToucher(identifier, pushRoute(content.data))
+}
+
 export function usePushNotifications(userId: string | null) {
-  const router = useRouter()
   const responseSubscription = useRef<Notifications.EventSubscription | null>(null)
+  const avaitUnMembre = useRef(false)
+
+  // GYM-407 — déconnexion : une route en attente visait le membre qui s'en va. Seule la
+  // TRANSITION compte : au démarrage, `userId` vaut null tant que la session n'est pas lue,
+  // et la route d'un toucher qui a lancé l'app doit survivre à cette attente.
+  useEffect(() => {
+    if (userId) { avaitUnMembre.current = true; return }
+    if (!avaitUnMembre.current) return
+    avaitUnMembre.current = false
+    abandonnerALaDeconnexion()
+  }, [userId])
 
   // Register and store token
   useEffect(() => {
@@ -161,31 +185,25 @@ export function usePushNotifications(userId: string | null) {
     if (isExpoGo) return
 
     try {
-      responseSubscription.current = Notifications.addNotificationResponseReceivedListener(
-        (response) => {
-          // `data` vient du push : non fiable, `pushRoute` le valide (GYM-407).
-          handleNotificationTap(response.notification.request.content.data)
-        },
-      )
+      responseSubscription.current = Notifications.addNotificationResponseReceivedListener(signaler)
     } catch {
       // Non-blocking
     }
+
+    // 🔴 GYM-407 — LE TOUCHER QUI A LANCÉ L'APP. L'écouteur ne le reçoit pas de façon sûre
+    // quand l'app démarre à froid : on le lit. S'il arrive AUSSI par l'écouteur, la même
+    // `request.identifier` n'est traitée qu'une fois (lib/pushEnAttente.ts). La réponse est
+    // vidée par `PushReplay` après navigation, pour qu'un lancement normal n'y retourne pas.
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => { if (response) signaler(response) })
+      .catch(() => {
+        // Une réponse illisible n'empêche pas l'app de démarrer : on reste sur l'accueil.
+      })
 
     return () => {
       if (responseSubscription.current) {
         responseSubscription.current.remove()
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  function handleNotificationTap(data: unknown) {
-    // La table type → route vit dans lib/messages/routing.ts (figée par tests/messages.test.ts).
-    // GYM-407 : toujours une route ; un type inconnu ouvre Messages.
-    const route = pushRoute(data)
-    // Les routes statiques restent vérifiées par `typedRoutes` ; seule la fiche du cours est
-    // castée, comme avant l'extraction.
-    if (route.startsWith('/session/')) router.push(route as never)
-    else router.push(route as Exclude<PushRoute, `/session/${string}`>)
-  }
 }

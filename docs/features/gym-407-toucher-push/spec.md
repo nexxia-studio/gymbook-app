@@ -14,6 +14,15 @@ Le membre qui touche une notification arrive sur le même écran que s'il toucha
 - [x] Type inconnu → Messages.
 - [ ] Le toucher d'un push relit le compteur de la cloche (scénario 2, non testable sous `tsx`).
 
+## Correctif du 07/12 : démarrage à froid (scénario 1 en échec)
+Constat (recette GYM-408, staging, iPhone, 1.2.4) : app tuée, push touché → accueil. Le toucher qui lance l'app n'était jamais lu (seul l'écouteur était branché), et une navigation faite trop tôt est remplacée par l'animation d'entrée ou bloquée par une porte.
+- [x] Au démarrage, la réponse qui a lancé l'app est lue (`getLastNotificationResponseAsync`) ; sa route (`pushRoute`, inchangé) est mise en attente (`lib/pushEnAttente.ts`).
+- [x] La route part une fois l'accueil connecté atteint (groupe `(tabs)`, après l'animation), portes ouvertes : accueil dessous, cible dessus (`components/PushReplay.tsx`, sous les portes).
+- [x] Pas connecté, conditions, mise à jour obligatoire, « Complète ton profil » : la route attend. Déconnexion : elle est abandonnée. Mode multi sans salle active : elle attend.
+- [x] Une notification (`request.identifier`) n'est traitée qu'une fois, écouteur ou lecture au démarrage. La dernière réponse est vidée après navigation.
+- [x] App ouverte (démarrage terminé) : la route part tout de suite, depuis n'importe quel écran.
+- Banc : `npx tsx tests/pushEnAttente.test.ts`. La navigation réelle se prouve au scénario 1 (build `preview-staging`).
+
 ## Scénarios utilisateur (joués par /qa, recette 1.2.4)
 Build `preview-staging`, compte membre de test, gérant de staging pour émettre. Jamais la production. Ces scénarios s'ajoutent à la recette manuelle GYM-391 (`docs/features/gym-391-ecran-messages/qa-report.md`) ; ils remplacent son scénario 13, dont l'attendu « même destination qu'avant » ne vaut plus.
 
