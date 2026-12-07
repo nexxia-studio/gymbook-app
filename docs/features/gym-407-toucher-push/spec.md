@@ -21,7 +21,9 @@ Constat (recette GYM-408, staging, iPhone, 1.2.4) : app tuée, push touché → 
 - [x] Pas connecté, conditions, mise à jour obligatoire, « Complète ton profil » : la route attend. Déconnexion : elle est abandonnée. Mode multi sans salle active : elle attend.
 - [x] Une notification (`request.identifier`) n'est traitée qu'une fois, écouteur ou lecture au démarrage. La dernière réponse est vidée après navigation.
 - [x] App ouverte (démarrage terminé) : la route part tout de suite, depuis n'importe quel écran.
-- Banc : `npx tsx tests/pushEnAttente.test.ts`. La navigation réelle se prouve au scénario 1 (build `preview-staging`).
+- Écart voulu, app ouverte : un toucher pendant « Complète ton profil », ou en mode multi sans salle active, attend la fin de l'étape au lieu de partir sous l'écran qui le recouvre.
+- Banc : `npx tsx tests/pushEnAttente.test.ts`. La navigation réelle se prouve au scénario 1 (build `preview-staging`), avec au moins une cible d'onglet (`/(tabs)/bookings`) en plus de Messages : vérifier que le retour ramène à l'accueil sans second jeu d'onglets empilé.
+- À savoir (mode multi) : si le membre n'est plus membre de la salle active, l'accueil peut remplacer la cible par `/gym/not-member` (`useActiveGymNotice`). C'est voulu.
 
 ## Scénarios utilisateur (joués par /qa, recette 1.2.4)
 Build `preview-staging`, compte membre de test, gérant de staging pour émettre. Jamais la production. Ces scénarios s'ajoutent à la recette manuelle GYM-391 (`docs/features/gym-391-ecran-messages/qa-report.md`) ; ils remplacent son scénario 13, dont l'attendu « même destination qu'avant » ne vaut plus.

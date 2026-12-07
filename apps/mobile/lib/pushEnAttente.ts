@@ -31,6 +31,7 @@ export type RouteDePush = { id: string; route: PushRoute }
 
 let enAttente: RouteDePush | null = null
 let demarrageTermine = false
+let dernierMembre: string | null = null
 const traitees = new Set<string>()
 const abonnes = new Set<() => void>()
 
@@ -71,6 +72,16 @@ export function abandonnerALaDeconnexion(): void {
   demarrageTermine = false
 }
 
+/**
+ * Le membre connecté, à chaque changement. Seule la TRANSITION membre → personne abandonne la
+ * route : au démarrage, le membre vaut null tant que la session n'est pas lue, et la route
+ * d'un toucher qui a lancé l'app doit survivre à cette attente.
+ */
+export function observerMembre(userId: string | null): void {
+  if (userId === null && dernierMembre !== null) abandonnerALaDeconnexion()
+  dernierMembre = userId
+}
+
 /** Prévient d'un nouveau toucher (le composant qui navigue réévalue alors). */
 export function abonnerAuxTouchers(f: () => void): () => void {
   abonnes.add(f)
@@ -81,6 +92,7 @@ export function abonnerAuxTouchers(f: () => void): () => void {
 export function __resetPushEnAttente(): void {
   enAttente = null
   demarrageTermine = false
+  dernierMembre = null
   traitees.clear()
   abonnes.clear()
 }

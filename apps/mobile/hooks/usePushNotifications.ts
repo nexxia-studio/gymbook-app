@@ -7,7 +7,7 @@ import * as Sentry from '@sentry/react-native'
 import { supabase } from '../lib/supabase'
 import i18n from '../lib/i18n'
 import { pushRoute } from '../lib/messages/routing'
-import { abandonnerALaDeconnexion, signalerToucher } from '../lib/pushEnAttente'
+import { observerMembre, signalerToucher } from '../lib/pushEnAttente'
 
 // GYM-337 — L'IDENTIFIANT DU CANAL ANDROID, PARTAGÉ AVEC LE SERVEUR.
 // `send-notification` envoie `channelId: 'default'` dans le message Expo : les deux valeurs
@@ -141,16 +141,11 @@ function signaler(response: Notifications.NotificationResponse): void {
 
 export function usePushNotifications(userId: string | null) {
   const responseSubscription = useRef<Notifications.EventSubscription | null>(null)
-  const avaitUnMembre = useRef(false)
 
-  // GYM-407 — déconnexion : une route en attente visait le membre qui s'en va. Seule la
-  // TRANSITION compte : au démarrage, `userId` vaut null tant que la session n'est pas lue,
-  // et la route d'un toucher qui a lancé l'app doit survivre à cette attente.
+  // GYM-407 — déconnexion : une route en attente visait le membre qui s'en va. La règle
+  // (seule la transition membre → personne compte) vit et est testée dans lib/pushEnAttente.ts.
   useEffect(() => {
-    if (userId) { avaitUnMembre.current = true; return }
-    if (!avaitUnMembre.current) return
-    avaitUnMembre.current = false
-    abandonnerALaDeconnexion()
+    observerMembre(userId)
   }, [userId])
 
   // Register and store token
@@ -194,11 +189,13 @@ export function usePushNotifications(userId: string | null) {
     // quand l'app démarre à froid : on le lit. S'il arrive AUSSI par l'écouteur, la même
     // `request.identifier` n'est traitée qu'une fois (lib/pushEnAttente.ts). La réponse est
     // vidée par `PushReplay` après navigation, pour qu'un lancement normal n'y retourne pas.
-    Notifications.getLastNotificationResponseAsync()
-      .then((response) => { if (response) signaler(response) })
-      .catch(() => {
-        // Une réponse illisible n'empêche pas l'app de démarrer : on reste sur l'accueil.
-      })
+    try {
+      // Synchrone : la variante `…Async` est dépréciée en 0.32 (simple enveloppe).
+      const response = Notifications.getLastNotificationResponse()
+      if (response) signaler(response)
+    } catch {
+      // Une réponse illisible n'empêche pas l'app de démarrer : on reste sur l'accueil.
+    }
 
     return () => {
       if (responseSubscription.current) {

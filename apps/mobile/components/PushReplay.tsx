@@ -46,9 +46,11 @@ export function PushReplay({ pret, lectureProfil }: { pret: boolean; lectureProf
     if (!prete) return
     ouvrir(router, prete.route)
     // Vidée APRÈS navigation : un lancement normal suivant ne rouvrira pas cette cible.
-    Notifications.clearLastNotificationResponseAsync().catch(() => {
+    try {
+      Notifications.clearLastNotificationResponse()
+    } catch {
       // Sans conséquence : la notification est déjà marquée traitée dans ce processus.
-    })
+    }
   }, [portesOuvertes, surAccueilConnecte, touchers, router])
 
   return null

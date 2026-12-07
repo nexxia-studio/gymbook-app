@@ -6,6 +6,7 @@
 import {
   __resetPushEnAttente,
   abandonnerALaDeconnexion,
+  observerMembre,
   prendreRoutePrete,
   signalerToucher,
   type ContexteDemarrage,
@@ -67,6 +68,23 @@ signalerToucher('notif-4b', '/messages')
 
 check('reconnecté, encore sur l\'animation : rien', prendreRoutePrete(AILLEURS) === null)
 check('accueil atteint : la route sort', prendreRoutePrete(ACCUEIL)?.id === 'notif-4b')
+
+console.log('4c. Membre observé : seule la transition membre → personne abandonne')
+__resetPushEnAttente()
+observerMembre(null)
+signalerToucher('notif-4c', '/messages')
+observerMembre(null)
+
+check('démarrage à null, session encore lue : la route est gardée', prendreRoutePrete(ACCUEIL)?.id === 'notif-4c')
+
+__resetPushEnAttente()
+observerMembre('membre-a')
+check('membre A, démarrage terminé', prendreRoutePrete(ACCUEIL) === null)
+signalerToucher('notif-4d', '/messages')
+observerMembre('membre-a')
+observerMembre(null)
+
+check('A → personne : la route est abandonnée', prendreRoutePrete(ACCUEIL) === null)
 
 console.log('5. Deux touchers avant l\'accueil : le dernier gagne, un seul push')
 __resetPushEnAttente()
