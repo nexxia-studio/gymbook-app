@@ -3,7 +3,7 @@
 **Dernière mise à jour** : 08/12/2026. Prod = `main` 42504e5 (PR #374, 07/12). File d'attente complète : Linear.
 
 ## Où on en est
-- 1.2.4 (écran Messages GYM-391, toucher des push GYM-407, push gérant GYM-408) : en prod côté code et dashboard, en examen chez Apple (build 34) et Google (versionCode 17, piste internal) depuis le 07/12.
+- 1.2.4 (écran Messages GYM-391, toucher des push GYM-407, push gérant GYM-408) : en prod côté code et dashboard, en examen chez Apple (build 34) et Google (versionCode 17, déposé à la main en piste production ; l'envoi automatique vers internal a échoué en 403, rien n'y est arrivé) depuis le 07/12.
 - `admin-send-push` v4 en prod, testée en réel le 07/12. GYM-407 recetté sur le staging le 07/12 (commentaire Linear).
 - Comptes staging : `docs/staging-comptes.md` (ménage du 07/12).
 - Supabase en Free : AUCUNE sauvegarde (GYM-101).
@@ -24,6 +24,6 @@
 1. `scribe` après publication (Linear, handoff). 2. `/feature gym-409` avec `explorer` avant toute spec.
 
 ## Où trouver quoi
-- Builds prod : profil `production` = Dopamine (`production-viniz` = app Viniz, non concernée), depuis `main` à jour, dans un vrai terminal. Android : l'envoi automatique échoue (clé de publication Google absente), déposer l'AAB à la main dans la Play Console.
+- Builds prod : profil `production` = Dopamine (`production-viniz` = app Viniz, non concernée), depuis `main` à jour, dans un vrai terminal. Android : l'envoi automatique échoue (403, clé de publication Google absente), déposer l'AAB à la main en piste production dans la Play Console.
 - Fonctions : `supabase functions deploy <fn> --project-ref <ref>` après fusion ; prod sur GO d'Antoine. Les 10 fonctions qui importent `_shared/notify.ts` embarquent l'ancienne version : à redéployer au prochain changement qui les concerne.
 - Mollie test : annulation par l'API avec la clé de test, jamais la clé live.
