@@ -54,7 +54,7 @@
 - Linear (équipe ViNiZ, GYM-xxx) : état et décisions ; chaque mise en prod y est commentée.
 - Projet claude.ai : ne garde que ses instructions et VINIZ-COCKPIT.md ; la passation vit ici.
 - Dépôt : `docs/features/<feature>/` (spec, plan, qa-report), `docs/specs/` (études), `docs/recettes/`.
-- Comptes staging (admin, membre) : dans le gestionnaire d'Antoine. Les mails `staging.test` n'arrivent nulle part.
+- Comptes staging : liste, rôles et usages dans `docs/staging-comptes.md` (5 comptes actifs, ménage du 07/12). Mots de passe dans le gestionnaire d'Antoine. Nouveau compte de test = alias `monie.ant+…` ou `nexxia.studio+…`.
 - Dashboard staging : dernier déploiement Vercel de `develop` (projet gymbook-app).
 - Mollie test : annuler un abonnement de test par l'API (`DELETE /v2/customers/<cst>/subscriptions/<sub>`) avec la clé de test, jamais la clé live. Le tableau de bord Mollie est en lecture seule pour les abonnements.
 - Build staging iOS : `git checkout develop && git pull`, puis depuis `apps/mobile` : `EXPO_NO_DOTENV=1 eas build --profile preview-staging --platform ios` (dans un vrai terminal).

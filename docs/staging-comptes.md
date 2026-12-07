@@ -1,0 +1,37 @@
+# Comptes staging
+
+Projet Supabase staging `buovgpokubrkejunmauq`. État au 07/12/2026, après le ménage.
+Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
+
+## Les comptes actifs
+
+| Compte | Rôle | Salle | Membre de | Sert à |
+|---|---|---|---|---|
+| `monie.ant+admin-clone@gmail.com` | gérant | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Gérant de référence du clone Dopamine (dashboard, envois, recettes gérant) |
+| `monie.ant+admin-multi@gmail.com` | gérant | Studio Test Staging | les trois salles | Cas GYM-409 : gérant d'une salle, simple membre des deux autres (mode multi-salles, bascule de salle, droits) |
+| `monie.ant+r1@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°1 (réservation, paiement test, messages) |
+| `monie.ant+r2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°2 (scénarios à deux membres : liste d'attente, promotion, capacité) |
+| `nexxia.studio+cockpit@gmail.com` | super admin | aucune | aucune | Vue Nexxia transverse (cockpit, toutes salles) |
+
+Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), en attente de décision d'Antoine.
+
+Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
+
+## Salles
+
+- **Dopamine (Staging Clone)** : gérant `admin-clone`.
+- **Studio Test Staging** : gérant `admin-multi`.
+- **Studio Yoga Test 1** : **aucun gérant, c'est voulu.** `admin-multi` n'y est que membre (cas GYM-409). Ne pas lui en ajouter un sans décision.
+
+## Règles
+
+- **Tout nouveau compte de test = alias `monie.ant+…@gmail.com` ou `nexxia.studio+…@gmail.com`.** Les mails arrivent, la récupération de mot de passe fonctionne. Plus de `@staging.test` ni d'autre domaine inventé : ces mails n'arrivent nulle part.
+- Ajouter le compte à ce tableau dans la même PR que la recette qui le crée.
+- Supprimer un compte de test : même traitement que la fonction `delete-account` déployée (anonymisation et bannissement). Jamais de `DELETE` sur `auth.users` : la cascade emporte paiements, réservations et crédits (GYM-114).
+- Abonnement Mollie de test à arrêter : par l'API avec la clé de test, jamais la clé live.
+
+## Ménage du 07/12/2026
+
+- Trois comptes `@staging.test` convertis en alias, sans changer leur mot de passe, leur rôle ni leurs salles : `admin.dopamine` → `admin-multi`, `member.dopamine` → `r2`, `admin.cockpit` → `cockpit`.
+- 16 comptes de test supprimés selon la méthode `delete-account`, sans réservation à venir ni abonnement Mollie.
+- Deux formules « Illimité 12 mois, paiement unique » encore actives (`qa4`, `admintest`) ont d'abord été clôturées : statut `cancelled`, motif « nettoyage staging ». Rien n'a été écrit dans les paiements, et aucun email ni push n'est parti.
