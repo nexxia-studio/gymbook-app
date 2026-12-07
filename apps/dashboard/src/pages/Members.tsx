@@ -19,6 +19,8 @@ import { displayEmail, hasPhone } from '@/lib/memberContact'
 import { useGymAdminActions } from '@/hooks/useGymAdminActions'
 import { useGymStore } from '@/stores/useGymStore'
 import { useToastStore } from '@/hooks/useToast'
+import { ADMIN_PUSH_BODY_MAX, pushMessageBody, pushOutcomeKey } from '@/lib/adminPush'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 
 function nameToColor(name: string): string {
   const colors = ['#4ECDC4', '#FF6B6B', '#6C5CE7', '#FF8E53', '#A8E6CF', '#B8B8FF']
@@ -420,6 +422,11 @@ export default function Members() {
   const [selected, setSelected] = useState<Member | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [liftTarget, setLiftTarget] = useState<Member | null>(null)
+  // GYM-408 — le message part d'une modale : le gérant écrit ce que le membre retrouvera
+  // dans l'écran Messages. `pushSending` désactive « Envoyer » pendant l'appel (GYM-410).
+  const [pushTarget, setPushTarget] = useState<Member | null>(null)
+  const [pushText, setPushText] = useState('')
+  const [pushSending, setPushSending] = useState(false)
   // Chiffres du refus SERVEUR. La bannière, elle, s'appuie sur `totalCount` déjà chargé
   // par useMembers — même prédicat que la garde serveur (role='member', deleted_at IS
   // NULL), donc aucune requête supplémentaire et aucun risque de compter autre chose.
@@ -434,20 +441,33 @@ export default function Members() {
     setLiftTarget(member)
   }
 
-  async function handleSendPush(member: Member) {
-    // GYM-219 — le succès n'est plus affirmé sans preuve : le toast suit le résultat.
-    // 🔴 GYM-310 — LE MESSAGE PORTE LE NOM DE LA SALLE COURANTE, PLUS CELUI DE DOPAMINE.
-    // La chaîne était « Message de Dopamine Performance Club », en dur dans le fichier de
-    // traduction : un gérant de Studio Yoga envoyait donc une notification signée d'un
-    // autre club, sur le téléphone de SES membres. `gymName` est déjà là deux lignes plus
-    // haut, et c'est LE MÊME canal que l'en-tête du tableau de bord (`Sidebar.tsx`) — pas
-    // une seconde source à tenir d'accord avec la première.
-    const res = await sendPush(member.id, gymName, t('members.push_default_message', { gym: gymName }))
-    if (!res.ok) {
-      addToast(edgeErrorMessage(res.code, t, { name: member.firstName }), 'error')
-      return
+  function handleSendPush(member: Member) {
+    setPushText('')
+    setPushTarget(member)
+  }
+
+  async function handlePushConfirm() {
+    const member = pushTarget
+    const body = pushMessageBody(pushText)
+    if (!member || body === null || pushSending) return
+    setPushSending(true)
+    try {
+      // GYM-219 — le succès n'est plus affirmé sans preuve : le toast suit le résultat.
+      // 🔴 GYM-310 — le TITRE est le nom de la salle courante (même canal que l'en-tête du
+      // tableau de bord), jamais un nom de club en dur. GYM-408 — le CORPS est le texte
+      // saisi par le gérant : il reste dans l'écran Messages du membre.
+      const res = await sendPush(member.id, gymName, body)
+      if (!res.ok) {
+        addToast(edgeErrorMessage(res.code, t, { name: member.firstName }), 'error')
+        return
+      }
+      // GYM-408 — toute issue `ok` est un succès : le message est dans l'app du membre. Le
+      // toast dit seulement le sort du push.
+      addToast(t(pushOutcomeKey(res.outcome)))
+      setPushTarget(null)
+    } finally {
+      setPushSending(false)
     }
-    addToast(t('members.toast_push_sent'))
   }
 
   // GYM-147 — « Actif » a disparu : il ne lisait que la suspension, et annonçait donc
@@ -606,6 +626,40 @@ export default function Members() {
         onLift={(reason) => liftSuspension(liftTarget!.id, reason)}
         onDone={refetch}
       />
+
+      {/* GYM-408 — message au membre : texte obligatoire, borné comme le serveur. */}
+      <ConfirmModal
+        open={pushTarget !== null}
+        title={t('members.push_modal.title', { name: pushTarget?.firstName ?? '' })}
+        confirmLabel={t('members.push_modal.send')}
+        cancelLabel={t('members.push_modal.cancel')}
+        confirmColor="primary"
+        icon={<Bell className="h-7 w-7 text-accent-dim" />}
+        busy={pushSending}
+        busyLabel={t('members.push_modal.sending')}
+        confirmDisabled={pushMessageBody(pushText) === null}
+        onConfirm={handlePushConfirm}
+        onCancel={() => { if (!pushSending) setPushTarget(null) }}
+      >
+        <div className="mt-4">
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="member-push-message" className="font-body text-sm font-medium text-dark">
+              {t('members.push_modal.label')}
+            </label>
+            <span className="font-body text-xs text-muted">{pushText.length}/{ADMIN_PUSH_BODY_MAX}</span>
+          </div>
+          <textarea
+            id="member-push-message"
+            value={pushText}
+            onChange={(e) => setPushText(e.target.value.slice(0, ADMIN_PUSH_BODY_MAX))}
+            rows={4}
+            required
+            disabled={pushSending}
+            className="mt-1 w-full resize-none rounded-xl border border-border bg-card px-4 py-3 font-body text-sm text-dark outline-none transition-colors focus:border-dark disabled:opacity-60"
+          />
+          <p className="mt-2 font-body text-xs text-muted">{t('members.push_modal.hint')}</p>
+        </div>
+      </ConfirmModal>
 
       <MemberDrawer
         member={selected}

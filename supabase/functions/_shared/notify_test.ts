@@ -178,6 +178,40 @@ console.log('jamais deux push ni deux lignes pour un appel')
   }
 }
 
+console.log('GYM-408 : push_refus dit le sort du push')
+{
+  const ok = await notifierAvec({ ...base, pushToken: JETON }, monde().deps)
+  check('push accepté → push_refus = null', ok.push_refus === null, JSON.stringify(ok))
+  for (const [nom, jeton] of [['null', null], ['vide', ''], ['blanc', '   ']] as const) {
+    const r = await notifierAvec({ ...base, pushToken: jeton }, monde().deps)
+    check(`jeton ${nom} → push_refus = 'no_token'`, r.push_refus === 'no_token', JSON.stringify(r))
+  }
+  const enBase = await notifierAvec(base, monde({ jetonEnBase: null }).deps)
+  check("aucun jeton en base → push_refus = 'no_token'", enBase.push_refus === 'no_token', JSON.stringify(enBase))
+  const plan = await notifierAvec({ ...base, pushToken: JETON }, monde({ reponse: { ok: true, sent: 0, failed: 0, skipped: 'notifications_disabled' } }).deps)
+  check("plan sans notifications → push_refus = 'notifications_disabled'", plan.push_refus === 'notifications_disabled', JSON.stringify(plan))
+  const ticket = await notifierAvec({ ...base, pushToken: JETON }, monde({ reponse: { ok: true, results: [{ status: 'error', details: { error: 'DeviceNotRegistered' } }] } }).deps)
+  check("ticket refusé → push_refus = 'DeviceNotRegistered'", ticket.push_refus === 'DeviceNotRegistered', JSON.stringify(ticket))
+  const panne = await notifierAvec({ ...base, pushToken: JETON }, monde({ reponse: { ok: false, code: 'PLAN_RESOLUTION_FAILED' } }).deps)
+  check("résolution du plan en panne → push_refus = 'PLAN_RESOLUTION_FAILED'", panne.push_refus === 'PLAN_RESOLUTION_FAILED', JSON.stringify(panne))
+  const leve = await notifierAvec({ ...base, pushToken: JETON }, monde({ envoyerLeve: true }).deps)
+  check("envoi qui lève → push_refus = 'error'", leve.push_refus === 'error', JSON.stringify(leve))
+  const lecture = await notifierAvec(base, monde({ lireLeve: true }).deps)
+  check("lecture du jeton en panne → push_refus = 'error'", lecture.push_refus === 'error', JSON.stringify(lecture))
+  const sansPush = await notifierAvec({ ...base, pushToken: JETON, push: false }, monde().deps)
+  check("push: false → push_refus = 'not_requested'", sansPush.push_refus === 'not_requested', JSON.stringify(sansPush))
+  const refusEtLigne = await notifierAvec({ ...base, pushToken: JETON }, monde({ reponse: null, erreurEcriture: 'x' }).deps)
+  check('push_refus indépendant de la ligne', refusEtLigne.push_refus === 'no_response' && !refusEtLigne.inbox_written, JSON.stringify(refusEtLigne))
+}
+
+console.log('GYM-408 : type communication, push admin_message')
+{
+  const m = monde()
+  await notifierAvec({ gymId: 'g1', memberId: 'm1', type: 'communication', title: 'Info', body: 'Salle fermée lundi.', pushType: 'admin_message', pushToken: JETON }, m.deps)
+  check("ligne 'communication', push 'admin_message'", m.lignes[0].type === 'communication' && m.pushes[0].data.type === 'admin_message', JSON.stringify({ l: m.lignes[0].type, p: m.pushes[0].data }))
+  check('ligne : data = null (aucun contexte)', m.lignes[0].data === null)
+}
+
 console.log('textes')
 {
   const c = { activite: 'Yoga', jour: 'lundi 24 novembre', heure: '18:00' }

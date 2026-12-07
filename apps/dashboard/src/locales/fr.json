@@ -574,8 +574,20 @@
         "prior_lifts_other": "{{count}} levées déjà accordées à ce membre"
       }
     },
-    "toast_push_sent": "Notification envoyee",
-    "push_default_message": "Message de {{gym}}",
+    "push_modal": {
+      "title": "Message à {{name}}",
+      "label": "Ton message",
+      "hint": "Il le retrouvera dans l'écran Messages de l'app, même sans notifications.",
+      "send": "Envoyer",
+      "sending": "Envoi…",
+      "cancel": "Annuler"
+    },
+    "push_outcome": {
+      "sent": "Message envoyé.",
+      "no_token": "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
+      "plan_off": "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
+      "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir."
+    },
     "add_member": "Ajouter un membre",
     "add": {
       "title": "Nouveau membre",
@@ -1406,6 +1418,7 @@
     "NOT_FOUND": "Élément introuvable. Rafraîchis la page.",
     "SERVER_ERROR": "Une erreur serveur est survenue. Réessaie ; si le problème persiste, contacte le support.",
     "NO_PUSH_TOKEN": "{{name}} n'a pas activé les notifications sur son téléphone. Contacte-le autrement.",
+    "INBOX_WRITE_FAILED": "Le message n'a pas pu être enregistré dans l'app de {{name}}. Une notification est peut-être partie sur son téléphone : vérifie avec lui avant de renvoyer.",
     "SUBSCRIPTION_ACTIVE": "{{name}} a déjà un abonnement en cours : son accès est illimité, cet achat ne lui servirait à rien.",
     "PLAN_ALREADY_USED": "Cette offre est limitée à un achat par personne — {{name}} en a déjà bénéficié.",
     "PAYMENT_NOT_RECORDED": "L'encaissement n'a pas pu être enregistré. Rien n'a été débité ni crédité : réessaie.",

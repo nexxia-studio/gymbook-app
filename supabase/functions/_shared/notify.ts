@@ -42,6 +42,7 @@ export type TypeNotification =
   | 'subscription_payment_failed'
   | 'subscription_stopped_by_gym'
   | 'credits_purchased'
+  | 'communication' // GYM-408 : message du gérant (admin-send-push)
 
 export interface Notification {
   gymId: string
@@ -82,6 +83,13 @@ export interface IssueNotification {
   push_sent: boolean
   /** Le membre avait un jeton : un push a été tenté. */
   push_attempted: boolean
+  /**
+   * GYM-408 — le sort du push, en CODE (jamais le message d'Expo, qui peut citer le jeton) :
+   * null = accepté ; 'no_token' = le membre n'a pas de jeton ; 'not_requested' = `push: false` ;
+   * 'error' = lecture du jeton ou envoi qui a levé ; sinon `motifDuRefus` de la réponse
+   * (ex. 'notifications_disabled' quand l'offre de la salle n'inclut pas les push).
+   */
+  push_refus: string | null
 }
 
 /** Ce que `notifier` touche du monde. Remplacé par des doublures dans le banc. */
@@ -153,7 +161,7 @@ export function motifDuRefus(reponse: unknown): string {
 
 /** Le cœur, sans réseau ni base : c'est lui que le banc éprouve. */
 export async function notifierAvec(n: Notification, deps: Dependances): Promise<IssueNotification> {
-  const issue: IssueNotification = { inbox_written: false, push_sent: false, push_attempted: false }
+  const issue: IssueNotification = { inbox_written: false, push_sent: false, push_attempted: false, push_refus: null }
   const repere = { gym_id: n.gymId, member_id: n.memberId, type: n.type }
 
   // 1. Le push, si l'appelant ne l'a pas écarté et si le membre a un jeton.
@@ -171,9 +179,15 @@ export async function notifierAvec(n: Notification, deps: Dependances): Promise<
         data: { ...(n.data ?? {}), type: n.pushType ?? n.type },
       })
       issue.push_sent = jetonsAcceptes([jeton], reponse).length === 1
-      if (!issue.push_sent) deps.journal('push non accepté', { ...repere, motif: motifDuRefus(reponse) })
+      if (!issue.push_sent) {
+        issue.push_refus = motifDuRefus(reponse)
+        deps.journal('push non accepté', { ...repere, motif: issue.push_refus })
+      }
+    } else {
+      issue.push_refus = n.push === false ? 'not_requested' : 'no_token'
     }
   } catch (e) {
+    issue.push_refus = 'error'
     deps.journal('push en erreur', { ...repere, erreur: (e as Error).name })
   }
 
@@ -208,7 +222,10 @@ const DELAI_PUSH_MS = 10_000
 export function notifier(admin: SupabaseClient, n: Notification): Promise<IssueNotification> {
   return notifierAvec(n, {
     async lireJeton(memberId) {
-      const { data } = await admin.from('profiles').select('push_token').eq('id', memberId).maybeSingle()
+      const { data, error } = await admin.from('profiles').select('push_token').eq('id', memberId).maybeSingle()
+      // GYM-408 — une lecture en panne n'est pas « aucun jeton » : elle lève, et l'issue
+      // porte `push_refus = 'error'` au lieu de 'no_token' (le push reste écarté).
+      if (error) throw new Error('profiles read failed')
       return (data?.push_token as string | null | undefined) ?? null
     },
     async envoyer(charge) {
