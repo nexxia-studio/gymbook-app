@@ -7,6 +7,7 @@ import { AlertCircle, BellOff, CheckCheck, ChevronLeft } from 'lucide-react-nati
 import { InScreenBanner } from '../../components/ui/InScreenBanner'
 import { MessageIcon, useMessageDateLabel, useMessageScope } from '../../components/messages/shared'
 import { useTheme } from '../../lib/theme/ThemeProvider'
+import { fondNonLu } from '../../lib/messages/nonLu'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import {
   currentMessageScope, fetchMessagesPage, fetchSlotStartsAt, markAllMessagesRead, markMessageRead,
@@ -388,12 +389,17 @@ const MessageItem = memo(function MessageItem({
       // L'état lu / non lu est DIT, pas seulement montré.
       accessibilityLabel={[t(unread ? 'messages.unread' : 'messages.read'), row.title, row.body, date].filter(Boolean).join(', ')}
       className="flex-row gap-3 rounded-xl p-4"
-      style={{ backgroundColor: tokens.surface }}
+      // GYM-391 (finition) — non lu : fond teinté par l'accent (contraste mesuré, lib/messages/nonLu.ts)
+      // et trait de 3 px en accent plein. Lu : la carte normale, sans opacité réduite.
+      style={unread
+        ? { backgroundColor: fondNonLu(tokens), borderLeftWidth: 3, borderLeftColor: tokens.accent }
+        : { backgroundColor: tokens.surface }}
     >
       <MessageIcon type={row.type} />
       <View className="flex-1 gap-1">
         <View className="flex-row items-start gap-2">
-          {/* Non lu : titre gras ET pastille. Deux signes de forme, aucun ne repose sur la teinte. */}
+          {/* Non lu : titre gras ET pastille. Deux signes de forme, aucun ne repose sur la teinte
+              (le fond teinté et le trait s'y ajoutent ; ils ne les remplacent pas). */}
           <Text
             className={`flex-1 text-sm ${unread ? 'font-dmsans-bold' : 'font-dmsans'}`}
             style={{ color: tokens.onSurface }}
