@@ -24,6 +24,7 @@ import { LegalAcceptanceGate } from '../components/legal/LegalAcceptanceGate'
 import { ProfileCompletionGate, useLectureProfilContact } from '../components/profile/ProfileCompletionGate'
 import { UpdateRequiredGate } from '../components/version/UpdateRequiredGate'
 import { DeepLinkReplay } from '../components/DeepLinkReplay'
+import { PushReplay } from '../components/PushReplay'
 import { memoriserLienEntrant } from '../lib/pendingDeepLink'
 import '../lib/i18n'
 import '../global.css'
@@ -389,6 +390,9 @@ function RootLayout() {
                 `<Slot />` reste monté pendant que l'écran « Complète ton profil » le recouvre. */}
             <ProfileCompletionGate lecture={lectureProfilContact}>
               <DeepLinkReplay pret={authResolue} />
+              {/* 🔴 GYM-407 — même place que DeepLinkReplay, pour la même raison : sous les
+                  portes. Il ouvre la cible d'un push touché une fois l'accueil connecté atteint. */}
+              <PushReplay pret={authResolue} lectureProfil={lectureProfilContact} />
               <Slot />
             </ProfileCompletionGate>
           </LegalAcceptanceGate>
