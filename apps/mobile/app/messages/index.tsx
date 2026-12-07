@@ -7,7 +7,7 @@ import { AlertCircle, BellOff, CheckCheck, ChevronLeft } from 'lucide-react-nati
 import { InScreenBanner } from '../../components/ui/InScreenBanner'
 import { MessageIcon, useMessageDateLabel, useMessageScope } from '../../components/messages/shared'
 import { useTheme } from '../../lib/theme/ThemeProvider'
-import { fondNonLu } from '../../lib/messages/nonLu'
+import { encreNonLu, fondNonLu, traitNonLu } from '../../lib/messages/nonLu'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import {
   currentMessageScope, fetchMessagesPage, fetchSlotStartsAt, markAllMessagesRead, markMessageRead,
@@ -389,18 +389,18 @@ const MessageItem = memo(function MessageItem({
       // L'état lu / non lu est DIT, pas seulement montré.
       accessibilityLabel={[t(unread ? 'messages.unread' : 'messages.read'), row.title, row.body, date].filter(Boolean).join(', ')}
       className="flex-row gap-3 overflow-hidden rounded-xl p-4"
-      // GYM-391 (finition) — non lu : fond teinté par l'accent (contraste mesuré, lib/messages/nonLu.ts).
+      // GYM-391 (finition) — non lu : fond teinté, texte entier en encre principale (contraste mesuré, lib/messages/nonLu.ts).
       // Lu : la carte normale, sans opacité réduite.
       style={{ backgroundColor: unread ? fondNonLu(tokens) : tokens.surface }}
     >
       {/* parité:nouvel-élément:début — GYM-391, trait non lu */}
-      {/* Trait de 3 px en accent plein, POSÉ et non en bordure : une bordure décalerait le contenu
+      {/* Trait de 3 px en encre principale (aucun accent n'est validé sur la carte, nonLu.ts), POSÉ et non en bordure : une bordure décalerait le contenu
           de 3 px (il bougerait au passage en lu) et suivrait l'arrondi en forme de parenthèse.
           Même motif que SlotListCard / HistoryCard : `overflow-hidden` le coupe à l'arrondi. */}
       {unread ? (
         <View
           pointerEvents="none"
-          style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: tokens.accent }}
+          style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: traitNonLu(tokens) }}
         />
       ) : null}
       {/* parité:nouvel-élément:fin */}
@@ -423,12 +423,12 @@ const MessageItem = memo(function MessageItem({
           ) : null}
         </View>
         {row.body ? (
-          <Text className="font-dmsans text-xs leading-5" style={{ color: tokens.onSurfaceSecondary }} numberOfLines={3}>
+          <Text className="font-dmsans text-xs leading-5" style={{ color: unread ? encreNonLu(tokens) : tokens.onSurfaceSecondary }} numberOfLines={3}>
             {row.body}
           </Text>
         ) : null}
         {date ? (
-          <Text className="font-dmsans text-xs" style={{ color: tokens.onSurfaceSecondary }}>
+          <Text className="font-dmsans text-xs" style={{ color: unread ? encreNonLu(tokens) : tokens.onSurfaceSecondary }}>
             {date}
           </Text>
         ) : null}

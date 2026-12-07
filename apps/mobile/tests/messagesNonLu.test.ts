@@ -1,19 +1,18 @@
-// GYM-391 (finition) — carte NON LUE de l'écran Messages : fond teinté par l'accent, contraste mesuré.
+// GYM-391 (finition) — carte NON LUE de l'écran Messages : contraste MESURÉ, outil GYM-290.
 //
 //     cd apps/mobile && npx tsx tests/messagesNonLu.test.ts
 //
 // ⚠️ SCRIPT À CORPS DE MODULE, comme les autres tests de ce dossier.
 //
-// Mesure avec l'outil du design system (GYM-290, lib/theme/contrast.ts) : chaque encre de texte
-// de la carte (titre `onSurface`, corps et date `onSurfaceSecondary`) doit tenir SEUIL_TEXTE
-// (4,5:1) sur le fond non lu. Thèmes mesurés : Dopamine (constante DOPAMINE_THEME, lue dans
-// ThemeProvider.tsx comme le fait verify-theme-parity : le fichier tire React Native), Viniz
-// sombre (VINIZ_THEME), Viniz clair et deux salles résolues (sombre, clair).
+// Carte non lue : titre, corps et date en encre principale (≥ 4,5:1 sur le fond non lu) ;
+// trait ≥ 3:1 (WCAG 1.4.11) sur la surface ET sur le fond non lu. Thèmes : Dopamine
+// (DOPAMINE_THEME, lue dans ThemeProvider.tsx, qui tire React Native), Viniz sombre et
+// clair, deux salles résolues.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { contrastRatio, melange, parseHex, SEUIL_TEXTE, toHex } from '../lib/theme/contrast'
+import { contrastRatio, parseHex, SEUIL_SURFACE, SEUIL_TEXTE } from '../lib/theme/contrast'
 import { resolveTheme, VINIZ, VINIZ_THEME, type ThemeTokens } from '../lib/theme/resolveTheme'
-import { fondNonLu } from '../lib/messages/nonLu'
+import { encreNonLu, fondNonLu, traitNonLu } from '../lib/messages/nonLu'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -44,38 +43,26 @@ const THEMES: Array<[string, Carte]> = [
 
 const ratio = (a: string, b: string): number => contrastRatio(parseHex(a)!, parseHex(b)!)
 
-console.log('1. Chaque encre de la carte non lue tient 4,5:1 (mesuré)')
+console.log('1. Mesures (texte ≥ 4,5:1 sur le fond non lu, trait ≥ 3:1)')
 for (const [nom, t] of THEMES) {
   const fond = fondNonLu(t)
-  const titre = ratio(t.onSurface, fond)
-  const corps = ratio(t.onSurfaceSecondary, fond)
-  console.log(`     ${nom.padEnd(38)} fond ${fond}  titre ${titre.toFixed(2)}:1  corps/date ${corps.toFixed(2)}:1`)
-  check(`${nom} : titre ≥ 4,5:1`, titre >= SEUIL_TEXTE, titre.toFixed(2))
-  check(`${nom} : corps et date ≥ 4,5:1`, corps >= SEUIL_TEXTE, corps.toFixed(2))
+  const texte = ratio(encreNonLu(t), fond)
+  const traitFond = ratio(traitNonLu(t), fond)
+  const traitSurface = ratio(traitNonLu(t), t.surface)
+  console.log(`     ${nom.padEnd(36)} fond ${fond}  texte ${texte.toFixed(2)}:1  trait/fond ${traitFond.toFixed(2)}:1  trait/surface ${traitSurface.toFixed(2)}:1  (accent brut/surface ${ratio(t.accent, t.surface).toFixed(2)}:1)`)
+  check(`${nom} : titre, corps et date ≥ 4,5:1`, texte >= SEUIL_TEXTE, texte.toFixed(2))
+  check(`${nom} : trait ≥ 3:1 sur le fond non lu`, traitFond >= SEUIL_SURFACE, traitFond.toFixed(2))
+  check(`${nom} : trait ≥ 3:1 sur la surface`, traitSurface >= SEUIL_SURFACE, traitSurface.toFixed(2))
+  check(`${nom} : fond non lu distinct de la carte lue`, fond.toUpperCase() !== t.surface.toUpperCase(), fond)
 }
 
-console.log('2. Le fond non lu se distingue de la carte lue, sauf si l\'encre n\'a aucune marge')
-for (const [nom, t] of THEMES) {
-  const fond = fondNonLu(t)
-  // Marge : l'encre secondaire tient-elle encore 4,5:1 sur 1 % d'accent ?
-  const unPourcent = toHex(melange(parseHex(t.accent)!, parseHex(t.surface)!, 0.01))
-  const marge = ratio(t.onSurfaceSecondary, unPourcent) >= SEUIL_TEXTE && ratio(t.onSurface, unPourcent) >= SEUIL_TEXTE
-  if (marge) check(`${nom} : fond teinté`, fond.toUpperCase() !== t.surface.toUpperCase(), fond)
-  else check(`${nom} : aucune marge (corps ${ratio(t.onSurfaceSecondary, t.surface).toFixed(2)}:1 sur la carte nue) → surface, le trait et le gras portent l'état`, fond === t.surface, fond)
-}
+console.log('2. Le texte d\'une carte non lue est l\'encre principale, pas la secondaire')
+for (const [nom, t] of THEMES) check(nom, encreNonLu(t) === t.onSurface)
 
-console.log('2b. Trait de 3 px (accent plein) sur le fond non lu — mesuré, non bloquant (décoratif)')
-for (const [nom, t] of THEMES) {
-  console.log(`     ${nom.padEnd(38)} trait/fond ${ratio(t.accent, fondNonLu(t)).toFixed(2)}:1`)
-}
-
-console.log('3. Encre trop juste : la teinte recule jusqu\'à tenir le seuil, jamais en dessous')
-const juste: Carte = { surface: '#FFFFFF', accent: '#000000', onSurface: '#111111', onSurfaceSecondary: '#767676' }
-const fondJuste = fondNonLu(juste)
-check('corps tient 4,5:1 malgré un accent noir', ratio(juste.onSurfaceSecondary, fondJuste) >= SEUIL_TEXTE, fondJuste)
-const impossible: Carte = { surface: '#FFFFFF', accent: '#000000', onSurface: '#111111', onSurfaceSecondary: '#777777' }
-check('encre déjà sous le seuil sur la surface : pas de teinte (surface rendue)', fondNonLu(impossible) === '#FFFFFF', fondNonLu(impossible))
-check('couleur illisible : surface rendue', fondNonLu({ ...juste, accent: 'rouge' }) === '#FFFFFF')
+console.log('3. Replis')
+check('couleur illisible : surface rendue', fondNonLu({ surface: '#FFFFFF', onSurface: 'rouge' }) === '#FFFFFF')
+check('encre sans marge (gris moyen sur blanc) : la teinte recule jusqu\'à tenir 4,5:1',
+  ratio('#767676', fondNonLu({ surface: '#FFFFFF', onSurface: '#767676' })) >= SEUIL_TEXTE)
 
 if (failures > 0) { console.log(`\n${failures} échec(s)`); process.exit(1) }
 console.log('\n✅ messagesNonLu : tout passe')
