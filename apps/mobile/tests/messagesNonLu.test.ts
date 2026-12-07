@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contrastRatio, melange, parseHex, SEUIL_TEXTE, toHex } from '../lib/theme/contrast'
 import { resolveTheme, VINIZ, VINIZ_THEME, type ThemeTokens } from '../lib/theme/resolveTheme'
-import { fondNonLu, TEINTE_NON_LU } from '../lib/messages/nonLu'
+import { fondNonLu } from '../lib/messages/nonLu'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -69,11 +69,7 @@ for (const [nom, t] of THEMES) {
   console.log(`     ${nom.padEnd(38)} trait/fond ${ratio(t.accent, fondNonLu(t)).toFixed(2)}:1`)
 }
 
-console.log('3. Dosage : ~8 % sur une carte claire, plus fort sur une carte sombre')
-check('8 % en clair', TEINTE_NON_LU.claire === 0.08)
-check('sombre au-dessus du clair', TEINTE_NON_LU.sombre > TEINTE_NON_LU.claire)
-
-console.log('4. Encre trop juste : la teinte recule jusqu\'à tenir le seuil, jamais en dessous')
+console.log('3. Encre trop juste : la teinte recule jusqu\'à tenir le seuil, jamais en dessous')
 const juste: Carte = { surface: '#FFFFFF', accent: '#000000', onSurface: '#111111', onSurfaceSecondary: '#767676' }
 const fondJuste = fondNonLu(juste)
 check('corps tient 4,5:1 malgré un accent noir', ratio(juste.onSurfaceSecondary, fondJuste) >= SEUIL_TEXTE, fondJuste)

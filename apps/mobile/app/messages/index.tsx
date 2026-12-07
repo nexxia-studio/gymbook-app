@@ -388,13 +388,22 @@ const MessageItem = memo(function MessageItem({
       accessibilityState={{ busy: opening }}
       // L'état lu / non lu est DIT, pas seulement montré.
       accessibilityLabel={[t(unread ? 'messages.unread' : 'messages.read'), row.title, row.body, date].filter(Boolean).join(', ')}
-      className="flex-row gap-3 rounded-xl p-4"
-      // GYM-391 (finition) — non lu : fond teinté par l'accent (contraste mesuré, lib/messages/nonLu.ts)
-      // et trait de 3 px en accent plein. Lu : la carte normale, sans opacité réduite.
-      style={unread
-        ? { backgroundColor: fondNonLu(tokens), borderLeftWidth: 3, borderLeftColor: tokens.accent }
-        : { backgroundColor: tokens.surface }}
+      className="flex-row gap-3 overflow-hidden rounded-xl p-4"
+      // GYM-391 (finition) — non lu : fond teinté par l'accent (contraste mesuré, lib/messages/nonLu.ts).
+      // Lu : la carte normale, sans opacité réduite.
+      style={{ backgroundColor: unread ? fondNonLu(tokens) : tokens.surface }}
     >
+      {/* parité:nouvel-élément:début — GYM-391, trait non lu */}
+      {/* Trait de 3 px en accent plein, POSÉ et non en bordure : une bordure décalerait le contenu
+          de 3 px (il bougerait au passage en lu) et suivrait l'arrondi en forme de parenthèse.
+          Même motif que SlotListCard / HistoryCard : `overflow-hidden` le coupe à l'arrondi. */}
+      {unread ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: tokens.accent }}
+        />
+      ) : null}
+      {/* parité:nouvel-élément:fin */}
       <MessageIcon type={row.type} />
       <View className="flex-1 gap-1">
         <View className="flex-row items-start gap-2">
