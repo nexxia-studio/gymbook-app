@@ -56,9 +56,23 @@ export function PushReplay({ pret, lectureProfil }: { pret: boolean; lectureProf
   return null
 }
 
+/**
+ * Onglet (`/(tabs)/…`) : `navigate`, qui BASCULE d'onglet sans rien empiler. Vérifié dans les
+ * versions installées : expo-router 6.0.23 (`build/global-state/routing.js:97-98` et
+ * `:211-240`) envoie `NAVIGATE` au navigateur cible ; @react-navigation/routers 7.5.5
+ * `TabRouter.js:189-196` change d'index sur l'onglet existant, et si l'action vise la pile
+ * racine, `StackRouter.js:211-216` réutilise la route courante `(tabs)` au lieu d'en pousser
+ * une seconde (ce que ferait `push`).
+ * Autres cibles (Messages, Ma formule, fiche du cours) : `push`, par-dessus l'accueil, le
+ * retour y ramène.
+ */
 function ouvrir(router: ReturnType<typeof useRouter>, route: PushRoute): void {
+  if (route.startsWith('/(tabs)/')) {
+    router.navigate(route as Extract<PushRoute, `/(tabs)/${string}`>)
+    return
+  }
   // Les routes statiques restent vérifiées par `typedRoutes` ; seule la fiche du cours est
   // castée, comme avant l'extraction (GYM-407, lib/messages/routing.ts).
   if (route.startsWith('/session/')) router.push(route as never)
-  else router.push(route as Exclude<PushRoute, `/session/${string}`>)
+  else router.push(route as Exclude<PushRoute, `/session/${string}` | `/(tabs)/${string}`>)
 }
