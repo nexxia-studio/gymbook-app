@@ -411,7 +411,7 @@ const MessageItem = memo(function MessageItem({
               (le fond teinté et le trait s'y ajoutent ; ils ne les remplacent pas). */}
           <Text
             className={`flex-1 text-sm ${unread ? 'font-dmsans-bold' : 'font-dmsans'}`}
-            style={{ color: tokens.onSurface }}
+            style={{ color: unread ? encreNonLu(tokens) : tokens.onSurface }}
             numberOfLines={2}
           >
             {row.title}

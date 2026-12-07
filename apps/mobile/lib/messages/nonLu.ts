@@ -8,7 +8,7 @@ import type { ThemeTokens } from '../theme/resolveTheme'
  * 🔴 PAS L'ACCENT BRUT. Le cockpit demandait l'accent « lisible sur la surface » du garde-fou
  * GYM-290. Ce jeton N'EXISTE PAS : `accent`, `accentDim` et `ramp` sont validés sur le fond
  * de page (`background`/`page`), jamais sur `surface`. Mesuré : le lime de Dopamine fait
- * 1,29:1 sur sa carte blanche. Repli décidé : l'ENCRE PRINCIPALE de la carte (`onSurface`),
+ * 1,32:1 sur sa carte blanche. Repli décidé : l'ENCRE PRINCIPALE de la carte (`onSurface`),
  * qui tient 4,5:1 sur la surface par construction, donc ≥ 3:1 (WCAG 1.4.11) pour le trait.
  * La teinte part de la même encre : elle reste dans la famille de la carte.
  *
@@ -40,6 +40,8 @@ export function fondNonLu(t: CarteNonLue): string {
   const depart = prefersDarkInk(surface) ? TEINTE_NON_LU.claire : TEINTE_NON_LU.sombre
   for (let pas = Math.round(depart * 100); pas > 0; pas--) {
     const fond = melange(encre, surface, pas / 100)
+    // Le trait est aujourd'hui la même encre que le texte : sa condition est une garde, pour le
+    // jour où il changerait d'encre (il doit alors tenir 3:1 sur ce fond).
     if (contrastRatio(encre, fond) >= SEUIL_TEXTE && contrastRatio(trait, fond) >= SEUIL_SURFACE) return toHex(fond)
   }
   return t.surface

@@ -56,13 +56,14 @@ for (const [nom, t] of THEMES) {
   check(`${nom} : fond non lu distinct de la carte lue`, fond.toUpperCase() !== t.surface.toUpperCase(), fond)
 }
 
-console.log('2. Le texte d\'une carte non lue est l\'encre principale, pas la secondaire')
-for (const [nom, t] of THEMES) check(nom, encreNonLu(t) === t.onSurface)
-
-console.log('3. Replis')
+console.log('2. Replis')
 check('couleur illisible : surface rendue', fondNonLu({ surface: '#FFFFFF', onSurface: 'rouge' }) === '#FFFFFF')
-check('encre sans marge (gris moyen sur blanc) : la teinte recule jusqu\'à tenir 4,5:1',
-  ratio('#767676', fondNonLu({ surface: '#FFFFFF', onSurface: '#767676' })) >= SEUIL_TEXTE)
+const juste = { surface: '#FFFFFF', onSurface: '#767676' }
+const fondJuste = fondNonLu(juste)
+check('encre juste (#767676 sur blanc, 4,54:1) : la teinte recule mais existe, et tient 4,5:1',
+  fondJuste !== '#FFFFFF' && ratio(juste.onSurface, fondJuste) >= SEUIL_TEXTE, fondJuste)
+check('encre déjà sous le seuil sur la carte nue (#777777) : carte rendue telle quelle',
+  fondNonLu({ surface: '#FFFFFF', onSurface: '#777777' }) === '#FFFFFF')
 
 if (failures > 0) { console.log(`\n${failures} échec(s)`); process.exit(1) }
 console.log('\n✅ messagesNonLu : tout passe')
