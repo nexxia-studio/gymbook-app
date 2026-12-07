@@ -13,7 +13,7 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
 | `monie.ant+r2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°2 (scénarios à deux membres : liste d'attente, promotion, capacité) |
 | `nexxia.studio+cockpit@gmail.com` | super admin | aucune | aucune | Vue Nexxia transverse (cockpit, toutes salles) |
 
-Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), en attente de décision d'Antoine.
+Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
 
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
