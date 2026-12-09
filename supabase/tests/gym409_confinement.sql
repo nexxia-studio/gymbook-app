@@ -145,9 +145,21 @@ BEGIN
   SELECT string_agg(proname, ',' ORDER BY proname) INTO v_txt FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace
      AND proname IN ('switch_active_gym', 'join_gym_self_serve', 'claim_app_gym')
-     AND pg_get_functiondef(oid) ~ 'deleted_at IS NULL\s+FOR UPDATE;\s+IF v_role = ''gym_admin''';
+     AND pg_get_functiondef(oid) ~ 'WHERE id = v_uid\s+FOR UPDATE;\s+IF v_role = ''gym_admin''';
   PERFORM pg_temp.note('déployé : rôle lu FOR UPDATE dans les 3 gardes',
     'claim_app_gym,join_gym_self_serve,switch_active_gym', coalesce(v_txt, ''));
+
+  -- ── GYM-409c : un gérant SUPPRIMÉ EN DOUCEUR reste confiné ──────────────────────────
+  UPDATE public.profiles SET deleted_at = now() WHERE id = c_admin;
+  PERFORM pg_temp.note('admin-multi supprimé : switch_active_gym → Yoga', 'ERR PT403 GYM_ADMIN_GYM_LOCKED',
+    pg_temp.en_tant_que(c_admin, format('select public.switch_active_gym(%L)::text', c_yoga)));
+  UPDATE public.profiles SET deleted_at = NULL WHERE id = c_admin;
+
+  -- ── ACL : anon n'exécute aucune des trois RPC ──────────────────────────────────────
+  SELECT string_agg(f, ',' ORDER BY f) INTO v_txt FROM unnest(ARRAY[
+    'public.switch_active_gym(uuid)', 'public.join_gym_self_serve(text)', 'public.claim_app_gym(uuid)']) f
+   WHERE has_function_privilege('anon', f, 'EXECUTE');
+  PERFORM pg_temp.note('ACL : anon sans EXECUTE sur les 3 RPC', 'aucune', coalesce(v_txt, 'aucune'));
 
   -- ── SERVICE : l'administration reste libre ──────────────────────────────────────────
   UPDATE public.profiles SET gym_id = c_yoga WHERE id = c_admin;

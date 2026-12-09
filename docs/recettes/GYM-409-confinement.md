@@ -14,7 +14,7 @@ Banc : `supabase/tests/gym409_confinement.sql` (BEGIN … ROLLBACK, joué en `au
 - Prod : aucun `gym_admin` n'a plus d'une adhésion → aucun compte réel bloqué par la règle.
 
 ## ACL (avant = après, staging)
-`switch_active_gym`, `join_gym_self_serve`, `claim_app_gym` : `postgres`, `authenticated`, `service_role` ; `anon` exclu. `enforce_gym_id_immutable` (trigger) inchangée.
+`switch_active_gym`, `join_gym_self_serve`, `claim_app_gym` : `postgres`, `authenticated`, `service_role` ; `anon` exclu. ACL de `enforce_gym_id_immutable` (trigger) inchangées ; sa définition reçoit la garde. Prouvé par le banc pour `anon` (cas ACL).
 
 ## Rouge (avant migration 20261209100000)
 La chaîne d'attaque aboutissait : compte neuf → `create_gym_self_serve` → `join_gym_self_serve('dopamine-staging')` OK → `switch_active_gym` OK → actif chez Dopamine avec le rôle `gym_admin`. 11 cas rouges sur 22.
@@ -22,7 +22,10 @@ La chaîne d'attaque aboutissait : compte neuf → `create_gym_self_serve` → `
 ## Revue : course create ∥ join (GYM-409b)
 Le reviewer a montré que la garde lisait `profiles.role` sans verrou : `create_gym_self_serve` et `join_gym_self_serve` lancés en parallèle par un compte neuf contournaient la règle. Seconde migration `20261209110000_gym409_confinement_verrou` : rôle lu `FOR UPDATE` dans les trois gardes (switch, join, claim). La course ne se rejoue pas dans une seule session : le banc vérifie le verrou dans le déployé (cas 24). Rouge avant cette migration (cas 24), vert après.
 
-## Vert (staging, après les deux migrations) : 25 / 25
+## Audit sécurité (GYM-409c)
+Aucun bloquant. Corrigé : un gérant supprimé en douceur (`deleted_at`) passait la garde (rôle lu NULL). Troisième migration `20261209120000_gym409_garde_profil_supprime` : rôle lu sans filtre `deleted_at`. Rouge avant (cas 24 et 25), vert après. Points notés sans correction ici : voir la spec (coach / GYM-176, `attach_profile_to_gym`, super_admin par PATCH).
+
+## Vert (staging, après les trois migrations) : 27 / 27
 ```
 n,ok,cas,attendu
 1,true,admin-multi : switch_active_gym → Yoga (membre),ERR PT403 GYM_ADMIN_GYM_LOCKED
@@ -49,10 +52,12 @@ n,ok,cas,attendu
 22,true,gym409 sans salle : claim_app_gym(Dopamine),ERR PT403 GYM_ADMIN_GYM_LOCKED
 23,true,gym409 sans salle : ni salle active ni adhésion Dopamine,NULL 0
 24,true,déployé : rôle lu FOR UPDATE dans les 3 gardes,"claim_app_gym
-25,true,postgres : UPDATE gym_id d'un gérant,96294d6f-9b91-4e65-803c-a610547d0aaa
+25,true,admin-multi supprimé : switch_active_gym → Yoga,ERR PT403 GYM_ADMIN_GYM_LOCKED
+26,true,ACL : anon sans EXECUTE sur les 3 RPC,aucune
+27,true,postgres : UPDATE gym_id d'un gérant,96294d6f-9b91-4e65-803c-a610547d0aaa
 ```
 
-Après le banc : aucun compte `gym409`, aucune salle `gym409-*`, `admin-multi` toujours actif sur Studio Test. Migrations inscrites dans `supabase_migrations.schema_migrations` du staging (`gym409_confinement`, `gym409_confinement_verrou`).
+Après le banc : aucun compte `gym409`, aucune salle `gym409-*`, `admin-multi` toujours actif sur Studio Test. Migrations inscrites dans `supabase_migrations.schema_migrations` du staging (`gym409_confinement`, `gym409_confinement_verrou`, `gym409_garde_profil_supprime`).
 
 ## Mobile
 - `npx tsx tests/gymRpcErrors.test.ts` : 6/6.

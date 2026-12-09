@@ -15,3 +15,9 @@
 4. App mobile, gérant : message propre (bascule, lien profond, échec de rattachement), pas d'erreur brute ; à l'ouverture, le serveur garde la main sans annonce « pas membre ».
 
 **Hors périmètre.** Laisser un gérant consulter ses autres salles en tant que membre : étapes suivantes de GYM-409.
+
+## Points de reprise (audit sécurité, 09/12)
+- **Coach (GYM-176).** La garde vise `role = 'gym_admin'` (liste noire, conforme au brief). Le CHECK de `profiles.role` autorise aussi `coach`, sans droit attaché aujourd'hui. Le jour où un coach aura des droits liés à sa salle active, étendre la garde (ou passer en liste blanche `member` / `super_admin`).
+- **`attach_profile_to_gym`** (service_role) pose `role = p_role` même si la salle active diffère de `p_gym_id`. Pas atteignable aujourd'hui (comptes neufs seulement, autoheal passe NULL). Défense en profondeur possible : ne poser le rôle que `WHERE gym_id = p_gym_id`.
+- **Super admin** : déplacer le `gym_id` d'un gérant par un PATCH client est désormais refusé (le trigger lit `OLD.role` de la ligne). Passer par une RPC `SECURITY DEFINER` ou le service.
+- **Banc** : joué sur le staging (demande du brief), pas en local comme le veut `.claude/rules/tests.md`.
