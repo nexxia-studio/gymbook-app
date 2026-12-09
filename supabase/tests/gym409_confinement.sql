@@ -119,7 +119,7 @@ BEGIN
     pg_temp.en_tant_que(v_neuf, 'select public.join_gym_self_serve(''dopamine-staging'')::text'));
   PERFORM pg_temp.note('gym409 : switch_active_gym → Dopamine', 'ERR PT403 GYM_ADMIN_GYM_LOCKED',
     pg_temp.en_tant_que(v_neuf, format('select public.switch_active_gym(%L)::text', c_dopa)));
-  PERFORM pg_temp.note('gym409 : PATCH gym_id → Dopamine', 'ERR 42501',
+  PERFORM pg_temp.note('gym409 : PATCH gym_id → Dopamine', 'ERR 42501 GYM_ADMIN_GYM_LOCKED',
     pg_temp.en_tant_que(v_neuf, format(
       'with u as (update public.profiles set gym_id = %L where id = auth.uid() returning 1) select count(*)::text from u', c_dopa)));
   PERFORM pg_temp.note('gym409 : claim_app_gym(Dopamine) reste un no-op', 'OK {"status": "already_attached"}',
@@ -128,6 +128,26 @@ BEGIN
   PERFORM pg_temp.note('gym409 : aucune adhésion à Dopamine', '0', v_txt);
   SELECT g.slug INTO v_txt FROM public.profiles p JOIN public.nexxia_gyms g ON g.id = p.gym_id WHERE p.id = v_neuf;
   PERFORM pg_temp.note('gym409 : reste dans SA salle', 'gym409-banc', v_txt);
+
+  -- ── claim_app_gym : la garde elle-même (profil gérant ANORMAL, sans salle) ──────────
+  -- Un gérant a toujours une salle ; on la lui retire par postgres pour atteindre la garde.
+  UPDATE public.profiles SET gym_id = NULL WHERE id = v_neuf;
+  PERFORM pg_temp.note('gym409 sans salle : claim_app_gym(Dopamine)', 'ERR PT403 GYM_ADMIN_GYM_LOCKED',
+    pg_temp.en_tant_que(v_neuf, format('select public.claim_app_gym(%L)::text', c_dopa)));
+  SELECT coalesce(gym_id::text, 'NULL') || ' ' || (SELECT count(*) FROM public.member_gyms
+           WHERE member_id = v_neuf AND gym_id = c_dopa)::text
+    INTO v_txt FROM public.profiles WHERE id = v_neuf;
+  PERFORM pg_temp.note('gym409 sans salle : ni salle active ni adhésion Dopamine', 'NULL 0', v_txt);
+
+  -- ── Le verrou (GYM-409b) ────────────────────────────────────────────────────────────
+  -- La course create ∥ join ne se rejoue pas dans une seule session ; on vérifie que les
+  -- trois gardes lisent bien le rôle SOUS VERROU (relecture du déployé).
+  SELECT string_agg(proname, ',' ORDER BY proname) INTO v_txt FROM pg_proc
+   WHERE pronamespace = 'public'::regnamespace
+     AND proname IN ('switch_active_gym', 'join_gym_self_serve', 'claim_app_gym')
+     AND pg_get_functiondef(oid) ~ 'deleted_at IS NULL\s+FOR UPDATE;\s+IF v_role = ''gym_admin''';
+  PERFORM pg_temp.note('déployé : rôle lu FOR UPDATE dans les 3 gardes',
+    'claim_app_gym,join_gym_self_serve,switch_active_gym', coalesce(v_txt, ''));
 
   -- ── SERVICE : l'administration reste libre ──────────────────────────────────────────
   UPDATE public.profiles SET gym_id = c_yoga WHERE id = c_admin;
