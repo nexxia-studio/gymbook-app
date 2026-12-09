@@ -1,0 +1,50 @@
+# Recette GYM-409, étape 0 : confinement du gérant
+
+**Date** : 09/12/2026 · **Environnement** : staging (`buovgpokubrkejunmauq`) · **Prod** : non touchée.
+
+Banc : `supabase/tests/gym409_confinement.sql` (BEGIN … ROLLBACK, joué en `authenticated` + `request.jwt.claims`).
+
+## Déployé relu avant la migration (prod et staging)
+- `enforce_gym_id_immutable` : hash différent prod/staging, **écart = commentaires seulement** (staging a 2 blocs de commentaires en plus). La migration repart du corps PROD.
+- `join_gym_self_serve` : écart de mise en forme seulement.
+- `create_gym_self_serve` (non modifiée) : écart = commentaires seulement.
+- `claim_app_gym` : écart = commentaires seulement. 4e fonction `SECURITY DEFINER` exécutable par `authenticated` qui écrit `profiles.gym_id` : garde ajoutée en défense en profondeur (après le retour `already_attached`).
+- `switch_active_gym` : identique.
+- `role` n'est pas dans les colonnes modifiables par `authenticated` : pas de contournement par auto-rétrogradation.
+- Prod : aucun `gym_admin` n'a plus d'une adhésion → aucun compte réel bloqué par la règle.
+
+## ACL (avant = après, staging)
+`switch_active_gym`, `join_gym_self_serve`, `claim_app_gym` : `postgres`, `authenticated`, `service_role` ; `anon` exclu. `enforce_gym_id_immutable` (trigger) inchangée.
+
+## Rouge (avant migration)
+La chaîne d'attaque aboutissait : compte neuf → `create_gym_self_serve` → `join_gym_self_serve('dopamine-staging')` OK → `switch_active_gym` OK → actif chez Dopamine avec le rôle `gym_admin`. 11 cas rouges sur 22.
+
+## Vert (après migration) : 22 / 22
+```
+n,ok,cas,attendu
+1,true,admin-multi : switch_active_gym → Yoga (membre),ERR PT403 GYM_ADMIN_GYM_LOCKED
+2,true,admin-multi : switch_active_gym → Dopamine (membre),ERR PT403 GYM_ADMIN_GYM_LOCKED
+3,true,admin-multi : PATCH profiles.gym_id → Yoga,ERR 42501 GYM_ADMIN_GYM_LOCKED
+4,true,admin-multi : PATCH profiles.gym_id → NULL,ERR 42501 GYM_ADMIN_GYM_LOCKED
+5,true,admin-multi : join_gym_self_serve(studio-yoga-test-1),ERR PT403 GYM_ADMIN_GYM_LOCKED
+6,true,admin-multi : join_gym_self_serve(dopamine-staging),ERR PT403 GYM_ADMIN_GYM_LOCKED
+7,true,admin-multi : PATCH first_name (autre colonne),OK 1
+8,true,admin-multi : salle active inchangée,11111111-1111-1111-1111-111111111111
+9,true,r1 : join_gym_self_serve(studio-yoga-test-1),OK {
+10,true,r1 : switch_active_gym → Yoga,"OK {""gym_id"""
+11,true,r1 : switch_active_gym → Dopamine (retour),"OK {""gym_id"""
+12,true,r1 : PATCH gym_id → Yoga (membre),OK 1
+13,true,r1 : PATCH gym_id → Studio Test (non membre),ERR 42501
+14,true,"gym409 : profil neuf, sans salle"
+15,true,gym409 : create_gym_self_serve,OK {
+16,true,gym409 : join_gym_self_serve(dopamine-staging),ERR PT403 GYM_ADMIN_GYM_LOCKED
+17,true,gym409 : switch_active_gym → Dopamine,ERR PT403 GYM_ADMIN_GYM_LOCKED
+18,true,gym409 : PATCH gym_id → Dopamine,ERR 42501
+19,true,gym409 : claim_app_gym(Dopamine) reste un no-op,"OK {""status"": ""already_attached""}"
+20,true,gym409 : aucune adhésion à Dopamine,0
+21,true,gym409 : reste dans SA salle,gym409-banc
+22,true,postgres : UPDATE gym_id d'un gérant,96294d6f-9b91-4e65-803c-a610547d0aaa
+<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />
+```
+
+Après le banc : aucun compte `gym409`, aucune salle `gym409-*`, `admin-multi` toujours actif sur Studio Test.

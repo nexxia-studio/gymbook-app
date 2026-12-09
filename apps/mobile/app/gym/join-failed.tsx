@@ -45,6 +45,7 @@ const MESSAGES: Record<string, string> = {
   GYM_EMAIL_NOT_CONFIRMED: 'join_failed.email',
   PLAN_RESOLUTION_FAILED: 'join_failed.unavailable',
   OFFLINE: 'join_failed.unavailable',
+  GYM_ADMIN_GYM_LOCKED: 'join_failed.admin_locked',
 }
 
 export default function JoinFailed() {
