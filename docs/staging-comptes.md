@@ -17,6 +17,8 @@ Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone
 
 Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65bbe02c-e8bb-4646-8ad3-59ccc2c44ab7`, Studio Test Staging), supprimé par `delete-account` le 10/12/2026 pour la recette GYM-114. Son email est devenu `deleted-65bbe02c-…@deleted.invalid`. Il garde 1 réservation passée et 1 paiement de 10 € : c'est la preuve que la suppression conserve l'historique. Ne pas le nettoyer.
 
+Comptes de recette GYM-414 (10/12/2026) : `monie.ant+gym414a@gmail.com` (id `3474030e-6686-4367-bac4-54236679502d`) et `monie.ant+gym414b@gmail.com` (id `dd8ac410-8890-49e6-bf9e-ec37f7f20968`), Dopamine (Staging Clone), créés pour la recette du bucket avatars puis supprimés par `delete-account` le jour même. Aucun historique. Le dossier avatars de `gym414a` a été purgé.
+
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
 ## Salles
