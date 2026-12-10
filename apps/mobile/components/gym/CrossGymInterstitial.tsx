@@ -38,6 +38,8 @@ export function CrossGymInterstitial({
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [erreur, setErreur] = useState(false)
+  // GYM-409 : compte gérant, la bascule est refusée pour de bon.
+  const [verrou, setVerrou] = useState(false)
   const [marque, setMarque] = useState<GymBrand | null>(null)
 
   // Lecture LOCALE, sans réseau : si la marque de cette salle n'est pas en cache, on rend la
@@ -64,7 +66,7 @@ export function CrossGymInterstitial({
     // active — exactement ce que trois lots ont servi à supprimer.
     const res = await switchGym(gym)
     setBusy(false)
-    if (res.status !== 'ok') { setErreur(true); return }
+    if (res.status !== 'ok') { setErreur(true); setVerrou(res.status === 'gym_locked'); return }
     // Même événement que la réconciliation : la conséquence est la même, la salle active a
     // changé. La RAISON, elle, dit que le geste vient d'un lien profond.
     captureEvent('active_gym_reconciled', {
@@ -87,7 +89,7 @@ export function CrossGymInterstitial({
 
         {erreur ? (
           <Text className="font-dmsans text-sm" style={{ color: tokens.onBackgroundMuted }}>
-            {t('cross_gym.error')}
+            {t(verrou ? 'cross_gym.locked' : 'cross_gym.error')}
           </Text>
         ) : null}
 

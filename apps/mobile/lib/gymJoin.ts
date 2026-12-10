@@ -5,6 +5,7 @@
 // de décider sans lire un message, et à l'écran d'afficher un texte traduit plutôt qu'un
 // libellé Postgres. Le cast porte sur le CLIENT et non sur la méthode — leçon de GYM-265.
 import { supabase } from './supabase'
+import { GYM_ADMIN_GYM_LOCKED, isGymAdminLocked } from './gymRpcErrors'
 
 export type JoinOutcome =
   | { status: 'ok'; gymId: string; name: string; isActive: boolean }
@@ -48,6 +49,8 @@ export async function joinGym(slug: string): Promise<JoinOutcome> {
       .rpc('join_gym_self_serve', { p_slug: slug })
 
     if (error) {
+      // GYM-409 : lu AVANT le SQLSTATE, car PT403 vaut aussi « email non confirmé ».
+      if (isGymAdminLocked(error)) return { status: 'refused', code: GYM_ADMIN_GYM_LOCKED }
       const connu = error.code ? REFUS[error.code] : undefined
       if (connu) return { status: 'refused', code: connu }
       return { status: 'offline', code: isNetwork(error) ? 'OFFLINE' : 'JOIN_ERROR' }
