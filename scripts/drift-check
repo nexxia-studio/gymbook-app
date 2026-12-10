@@ -84,9 +84,19 @@ def query(wd, sql):
     out = run(["supabase", "db", "query", "--workdir", str(wd), "--linked", "--agent=no",
                "-o", "json", "set transaction read only; " + sql], cwd=str(wd))
     start = out.find("[")
-    if start < 0:
-        raise TechError(f"réponse illisible : {out[:300]}")
-    return json.loads(out[start:])
+    while start >= 0:
+        try:
+            return json.JSONDecoder().raw_decode(out, start)[0]
+        except json.JSONDecodeError:
+            start = out.find("[", start + 1)
+    raise TechError(f"réponse illisible : {out[:300]}")
+
+
+def assert_read_only(wd):
+    """Preuve que `set transaction read only` tient avec ce CLI : sinon on s'arrête."""
+    rows = query(wd, "select current_setting('transaction_read_only') as ro")
+    if not rows or rows[0].get("ro") != "on":
+        raise TechError(f"transaction non protégée en lecture seule ({wd.name}) : arrêt")
 
 
 # ───────────────────────────── normalisation SQL ─────────────────────────────
@@ -94,12 +104,32 @@ def query(wd, sql):
 DOLLAR = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
 
 
+OP_CHARS = set("+-*/<>=~!@#%^&|`?")
+
+
+def drop_spaces(s):
+    """Retire un blanc sauf s'il sépare deux caractères de mot (`select x`) ou deux
+    caractères d'opérateur (`# -` n'est pas `#-`) : la règle du lexer Postgres."""
+    out = []
+    for i, c in enumerate(s):
+        if c == " ":
+            # En bord de segment, le voisin est un littéral (quote, $tag$) : blanc sans portée.
+            if i == 0 or i == len(s) - 1:
+                continue
+            a, b = s[i - 1], s[i + 1]
+            word = lambda ch: ch.isalnum() or ch in "_$"
+            if not ((word(a) and word(b)) or (a in OP_CHARS and b in OP_CHARS)):
+                continue
+        out.append(c)
+    return "".join(out)
+
+
 def normalize_sql(src):
     """Retire commentaires et mise en forme, garde le sens.
 
     Les littéraux ('…', "…", $tag$…$tag$) sont gardés tels quels. Hors littéraux : minuscules
-    (SQL insensible à la casse), commentaires retirés, blancs écrasés, et blancs collés à la
-    ponctuation supprimés.
+    (SQL insensible à la casse), commentaires retirés, blancs écrasés, puis retirés quand ils
+    ne séparent ni deux mots ni deux caractères d'opérateur (voir drop_spaces).
     """
     if src is None:
         return None
@@ -108,7 +138,7 @@ def normalize_sql(src):
     def flush():
         if buf:
             s = re.sub(r"\s+", " ", "".join(buf).lower())
-            segs.append(re.sub(r" ?([^\w\s$]) ?", r"\1", s))
+            segs.append(drop_spaces(s))
             buf.clear()
 
     while i < n:
@@ -211,7 +241,13 @@ SCHEMA_QUERIES = {
                  'langage', l.lanname, 'security_definer', p.prosecdef,
                  'volatilite', p.provolatile, 'config', p.proconfig,
                  'acl', coalesce(p.proacl, acldefault('f', p.proowner))::text,
+                 'proprietaire', pg_get_userbyid(p.proowner),
+                 'strict', p.proisstrict, 'leakproof', p.proleakproof,
+                 'parallel', p.proparallel, 'cout', p.procost, 'lignes', p.prorows,
                  'corps', p.prosrc,
+                 -- BEGIN ATOMIC : prosrc est vide, le corps est dans prosqlbody.
+                 'corps_atomique', case when p.prosqlbody is not null
+                                        then pg_get_function_sqlbody(p.oid) end,
                  'def', case when p.prokind in ('f','p') then pg_get_functiondef(p.oid) end) as v
         from pg_proc p join pg_language l on l.oid = p.prolang
         where p.pronamespace = 'public'::regnamespace
@@ -253,6 +289,8 @@ SCHEMA_QUERIES = {
 
 def fetch_schema(wds):
     """{catégorie: {env: {clé: valeur}}}, requêtes en parallèle."""
+    for wd in wds.values():
+        assert_read_only(wd)
     jobs = {}
     with cf.ThreadPoolExecutor(max_workers=8) as ex:
         for cat, sql in SCHEMA_QUERIES.items():
@@ -275,6 +313,7 @@ def comparable(cat, v):
     if cat == "fonctions":
         v = dict(v)
         v["corps"] = normalize_sql(v["corps"])
+        v["corps_atomique"] = normalize_sql(v["corps_atomique"])
         v["acl"] = norm_acl(v["acl"])
         v.pop("def", None)
         return v
@@ -473,6 +512,10 @@ def compare_functions(tmp):
                 diffs.append(("edge", f"{env} : {name} : verify_jwt", "différent",
                               f"déployé={dep[name].get('verify_jwt')} config.toml={want}"))
             files = futs[(env, name)].result()
+            # Un téléchargement vide ou sans point d'entrée passerait pour identique.
+            if f"{name}/index.ts" not in files:
+                diffs.append(("edge", f"{env} : {name} : {name}/index.ts", "absent du déployé",
+                              f"{len(files)} fichier(s) téléchargé(s), point d'entrée introuvable"))
             for rel, content in sorted(files.items()):
                 local = FUNCTIONS / rel
                 if not local.exists():
@@ -583,6 +626,9 @@ def main():
         return 1 if n else 0
     except (TechError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
         print(f"ERREUR TECHNIQUE : {e}", file=sys.stderr)
+        return 2
+    except Exception as e:  # 1 veut dire « dérive » : toute autre panne est technique.
+        print(f"ERREUR TECHNIQUE inattendue : {type(e).__name__} : {e}", file=sys.stderr)
         return 2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
