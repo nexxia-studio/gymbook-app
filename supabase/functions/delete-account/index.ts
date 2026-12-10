@@ -5,9 +5,10 @@
 //   - SUPPRIMER l'accès + libérer l'email + effacer les données santé (Art. 9 RGPD).
 //
 // ⚠️ Décision d'archi importante (voir constats) : on N'APPELLE PAS auth.admin.deleteUser().
-// profiles.id → auth.users(id) est ON DELETE CASCADE, et payments/bookings/member_credits/
-// member_subscriptions/medical_notes → profiles(id) sont EUX AUSSI CASCADE. Supprimer le user
-// auth effacerait donc en cascade TOUT le transactionnel — l'inverse du besoin. On neutralise
+// profiles.id → auth.users(id) est ON DELETE CASCADE. Depuis GYM-114, payments/bookings/
+// member_credits/member_subscriptions/credit_adjustments/penalties/mollie_customers/
+// consent_history/gdpr_requests → profiles(id) sont en RESTRICT : un deleteUser serait REFUSÉ
+// (23503) pour tout membre avec un historique, et effacerait le reste. On neutralise
 // donc le compte auth (email scrubbé vers un placeholder + bannissement + mot de passe
 // aléatoire) : l'email d'origine redevient libre, l'accès est coupé, le transactionnel survit.
 //

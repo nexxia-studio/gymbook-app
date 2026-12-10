@@ -15,6 +15,8 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
 
 Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
 
+Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65bbe02c-e8bb-4646-8ad3-59ccc2c44ab7`, Studio Test Staging), supprimé par `delete-account` le 10/12/2026 pour la recette GYM-114. Son email est devenu `deleted-65bbe02c-…@deleted.invalid`. Il garde 1 réservation passée et 1 paiement de 10 € : c'est la preuve que la suppression conserve l'historique. Ne pas le nettoyer.
+
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
 ## Salles
@@ -27,7 +29,7 @@ Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil a
 
 - **Tout nouveau compte de test = alias `monie.ant+…@gmail.com` ou `nexxia.studio+…@gmail.com`.** Les mails arrivent, la récupération de mot de passe fonctionne. Plus de `@staging.test` ni d'autre domaine inventé : ces mails n'arrivent nulle part.
 - Ajouter le compte à ce tableau dans la même PR que la recette qui le crée.
-- Supprimer un compte de test : même traitement que la fonction `delete-account` déployée (anonymisation et bannissement). Jamais de `DELETE` sur `auth.users` : la cascade emporte paiements, réservations et crédits (GYM-114).
+- Supprimer un compte de test : même traitement que la fonction `delete-account` déployée (anonymisation et bannissement). Jamais de `DELETE` sur `auth.users` : depuis GYM-114 il est refusé (23503) dès que le membre a un historique (paiements, réservations, crédits, abonnements, pénalités, consentements) ; sans historique, il effacerait le compte sans trace.
 - Abonnement Mollie de test à arrêter : par l'API avec la clé de test, jamais la clé live.
 
 ## Ménage du 07/12/2026
