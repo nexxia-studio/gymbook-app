@@ -60,6 +60,7 @@ Vercel -> Deployments -> Select previous version -> Promote
 - [ ] Dark mode toggle works
 - [ ] Language switch FR/EN works
 - [ ] Supabase connection (RLS) works
+- [ ] `scripts/drift-check` : aucune dérive hors exceptions (voir `docs/ops/drift-check.md`)
 
 ## RLS security tests
 

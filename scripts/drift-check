@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+"""GYM-348 / GYM-361 : contrôle de dérive prod ↔ staging ↔ dépôt. LECTURE SEULE PARTOUT.
+
+    scripts/drift-check                       # tout : schéma, registre, Edge Functions
+    scripts/drift-check --skip-functions      # sans télécharger les Edge Functions (rapide)
+    scripts/drift-check --out /tmp/drift.md   # rapport markdown aussi écrit dans un fichier
+
+Prérequis : `supabase login` fait (le CLI porte le jeton). Rien d'autre.
+
+Ce que le script fait, et seulement ça :
+  - des SELECT sur les catalogues des deux bases (`supabase db query --linked`), chaque requête
+    préfixée par `set transaction read only` : une écriture échouerait côté Postgres ;
+  - `supabase functions list` et `supabase functions download --use-api` (lecture), dans un
+    dossier temporaire HORS du dépôt, supprimé à la fin.
+Il n'écrit jamais dans le dépôt, sauf le fichier passé à --out.
+
+Comparaisons :
+  1. Schéma prod ↔ staging : colonnes, policies (public + storage), triggers (public + auth),
+     index, contraintes, fonctions (corps normalisé, ACL, SECURITY DEFINER, search_path),
+     droits anon/authenticated/PUBLIC (tables, colonnes, droits par défaut), buckets, crons.
+  2. Registre des migrations : à partir de REGISTRY_CUTOFF, chaque fichier de
+     supabase/migrations/ doit être enregistré avec la même version et le même nom des deux
+     côtés. Avant : rapport informatif (historique figé, décision d'Antoine du 10/12).
+  3. Edge Functions : code déployé (prod et staging) ↔ supabase/functions/ du dépôt, _shared
+     compris, fichier par fichier ; verify_jwt déployé ↔ supabase/config.toml. On ne se fie
+     PAS à ezbr_sha256 (il change même quand le code est identique).
+
+Exceptions assumées : scripts/drift-check.exceptions (une ligne commentée par exception).
+Code de sortie : 0 aucune dérive hors exceptions, 1 dérive, 2 erreur technique.
+"""
+
+import argparse
+import concurrent.futures as cf
+import difflib
+import fnmatch
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+MIGRATIONS = REPO / "supabase" / "migrations"
+FUNCTIONS = REPO / "supabase" / "functions"
+CONFIG_TOML = REPO / "supabase" / "config.toml"
+EXCEPTIONS = Path(__file__).resolve().parent / "drift-check.exceptions"
+
+ENVS = {
+    "prod": os.environ.get("DRIFT_PROD_REF", "fcjupgvmjkqztxtwymdb"),
+    "staging": os.environ.get("DRIFT_STAGING_REF", "buovgpokubrkejunmauq"),
+}
+REGISTRY_CUTOFF = "20261209100000"
+ROLES = "('anon','authenticated')"
+
+
+class TechError(Exception):
+    pass
+
+
+# ───────────────────────────── accès lecture seule ─────────────────────────────
+
+def run(cmd, cwd=None, timeout=180):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        raise TechError(f"{' '.join(cmd[:4])} … : {p.stderr.strip()[-600:]}")
+    return p.stdout
+
+
+def make_workdirs(tmp):
+    wds = {}
+    for env, ref in ENVS.items():
+        wd = Path(tmp) / "wd" / env
+        (wd / "supabase" / ".temp").mkdir(parents=True)
+        (wd / "supabase" / ".temp" / "project-ref").write_text(ref)
+        wds[env] = wd
+    return wds
+
+
+def query(wd, sql):
+    # `set transaction read only` : l'appel passe par une transaction, toute écriture y échoue.
+    out = run(["supabase", "db", "query", "--workdir", str(wd), "--linked", "--agent=no",
+               "-o", "json", "set transaction read only; " + sql], cwd=str(wd))
+    start = out.find("[")
+    if start < 0:
+        raise TechError(f"réponse illisible : {out[:300]}")
+    return json.loads(out[start:])
+
+
+# ───────────────────────────── normalisation SQL ─────────────────────────────
+
+DOLLAR = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+
+
+def normalize_sql(src):
+    """Retire commentaires et mise en forme, garde le sens.
+
+    Les littéraux ('…', "…", $tag$…$tag$) sont gardés tels quels. Hors littéraux : minuscules
+    (SQL insensible à la casse), commentaires retirés, blancs écrasés, et blancs collés à la
+    ponctuation supprimés.
+    """
+    if src is None:
+        return None
+    segs, buf, i, n = [], [], 0, len(src)
+
+    def flush():
+        if buf:
+            s = re.sub(r"\s+", " ", "".join(buf).lower())
+            segs.append(re.sub(r" ?([^\w\s$]) ?", r"\1", s))
+            buf.clear()
+
+    while i < n:
+        c = src[i]
+        if src.startswith("--", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            buf.append(" ")
+        elif src.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if src.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif src.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            buf.append(" ")
+        elif c in ("'", '"'):
+            escapes = c == "'" and i > 0 and src[i - 1] in "eE"
+            j = i + 1
+            while j < n:
+                if escapes and src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == c:
+                    if j + 1 < n and src[j + 1] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            flush()
+            segs.append(src[i:j + 1])
+            i = j + 1
+        elif c == "$" and DOLLAR.match(src, i):
+            tag = DOLLAR.match(src, i).group(0)
+            j = src.find(tag, i + len(tag))
+            j = n if j < 0 else j + len(tag)
+            flush()
+            segs.append(src[i:j])
+            i = j
+        else:
+            buf.append(c)
+            i += 1
+    flush()
+    return "".join(segs).strip().rstrip(";").strip()
+
+
+def norm_acl(acl):
+    """aclitem[] en texte → entrées triées, sans le donneur (grantor sans portée)."""
+    if not acl:
+        return []
+    items = re.findall(r'(?:"[^"]*"|[^,{}"])+', acl.strip("{}"))
+    return sorted(it.split("/")[0] for it in items)
+
+
+# ───────────────────────────── 1. schéma ─────────────────────────────
+
+SCHEMA_QUERIES = {
+    "colonnes": """
+        select c.relname || '.' || a.attname as k,
+               json_build_object('type', format_type(a.atttypid, a.atttypmod),
+                                 'not_null', a.attnotnull,
+                                 'default', pg_get_expr(d.adbin, d.adrelid),
+                                 'identity', a.attidentity, 'generated', a.attgenerated) as v
+        from pg_attribute a
+        join pg_class c on c.oid = a.attrelid and c.relnamespace = 'public'::regnamespace
+                       and c.relkind in ('r','p','v','m','f')
+        left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+        where a.attnum > 0 and not a.attisdropped""",
+    "policies": """
+        select schemaname || '.' || tablename || '.' || policyname as k,
+               json_build_object('cmd', cmd, 'permissive', permissive,
+                                 'roles', (select array_agg(r order by r) from unnest(roles) r),
+                                 'using', qual, 'check', with_check) as v
+        from pg_policies where schemaname in ('public','storage')""",
+    "rls": """
+        select relname as k,
+               json_build_object('rls', relrowsecurity, 'force', relforcerowsecurity) as v
+        from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p')""",
+    "triggers": """
+        select n.nspname || '.' || c.relname || '.' || t.tgname as k,
+               json_build_object('def', pg_get_triggerdef(t.oid), 'enabled', t.tgenabled) as v
+        from pg_trigger t join pg_class c on c.oid = t.tgrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where not t.tgisinternal and n.nspname in ('public','auth')""",
+    "index": """
+        select tablename || '.' || indexname as k, to_json(indexdef) as v
+        from pg_indexes where schemaname = 'public'""",
+    "contraintes": """
+        select conrelid::regclass::text || '.' || conname as k,
+               to_json(pg_get_constraintdef(oid)) as v
+        from pg_constraint
+        where connamespace = 'public'::regnamespace and conrelid <> 0""",
+    "fonctions": """
+        select p.oid::regprocedure::text as k,
+               json_build_object(
+                 'retour', pg_get_function_result(p.oid),
+                 'arguments', pg_get_function_arguments(p.oid),
+                 'langage', l.lanname, 'security_definer', p.prosecdef,
+                 'volatilite', p.provolatile, 'config', p.proconfig,
+                 'acl', coalesce(p.proacl, acldefault('f', p.proowner))::text,
+                 'corps', p.prosrc,
+                 'def', case when p.prokind in ('f','p') then pg_get_functiondef(p.oid) end) as v
+        from pg_proc p join pg_language l on l.oid = p.prolang
+        where p.pronamespace = 'public'::regnamespace
+          and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass
+                          and d.objid = p.oid and d.deptype = 'e')""",
+    "droits_tables": f"""
+        select c.relname || ' → ' || case when x.grantee = 0 then 'PUBLIC'
+                                           else pg_get_userbyid(x.grantee) end as k,
+               to_json(array_agg(x.privilege_type order by x.privilege_type)) as v
+        from pg_class c, aclexplode(c.relacl) x
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
+          and (x.grantee = 0 or pg_get_userbyid(x.grantee) in {ROLES})
+        group by 1""",
+    "droits_colonnes": f"""
+        select c.relname || '.' || a.attname || ' → ' || pg_get_userbyid(x.grantee) as k,
+               to_json(array_agg(x.privilege_type order by x.privilege_type)) as v
+        from pg_attribute a join pg_class c on c.oid = a.attrelid, aclexplode(a.attacl) x
+        where c.relnamespace = 'public'::regnamespace and a.attacl is not null
+          and (x.grantee = 0 or pg_get_userbyid(x.grantee) in {ROLES})
+        group by 1""",
+    "droits_defaut": """
+        select pg_get_userbyid(d.defaclrole) || ' / ' || coalesce(d.defaclnamespace::regnamespace::text, '*')
+               || ' / ' || d.defaclobjtype::text as k,
+               to_json(d.defaclacl::text) as v
+        from pg_default_acl d
+        where d.defaclnamespace = 0 or d.defaclnamespace = 'public'::regnamespace""",
+    "buckets": """
+        select id as k,
+               json_build_object('public', public, 'taille_max', file_size_limit,
+                                 'types', (select array_agg(t order by t)
+                                           from unnest(allowed_mime_types) t)) as v
+        from storage.buckets""",
+    "cron": """
+        select jobname as k,
+               json_build_object('horaire', schedule, 'actif', active) as v
+        from cron.job""",
+}
+
+
+def fetch_schema(wds):
+    """{catégorie: {env: {clé: valeur}}}, requêtes en parallèle."""
+    jobs = {}
+    with cf.ThreadPoolExecutor(max_workers=8) as ex:
+        for cat, sql in SCHEMA_QUERIES.items():
+            for env, wd in wds.items():
+                jobs[(cat, env)] = ex.submit(query, wd, sql)
+        jobs[("registre", "prod")] = ex.submit(query, wds["prod"], REGISTRY_SQL)
+        jobs[("registre", "staging")] = ex.submit(query, wds["staging"], REGISTRY_SQL)
+    res = {}
+    for (cat, env), fut in jobs.items():
+        rows = fut.result()
+        if cat == "registre":
+            res.setdefault(cat, {})[env] = rows
+        else:
+            res.setdefault(cat, {})[env] = {r["k"]: r["v"] for r in rows}
+    return res
+
+
+def comparable(cat, v):
+    """Valeur réduite à ce qui compte pour la comparaison."""
+    if cat == "fonctions":
+        v = dict(v)
+        v["corps"] = normalize_sql(v["corps"])
+        v["acl"] = norm_acl(v["acl"])
+        v.pop("def", None)
+        return v
+    if cat == "policies":
+        v = dict(v)
+        v["using"] = normalize_sql(v["using"])
+        v["check"] = normalize_sql(v["check"])
+        return v
+    if cat == "droits_defaut":
+        return norm_acl(v)
+    return v
+
+
+def text_diff(a, b, la="prod", lb="staging", limit=40):
+    lines = list(difflib.unified_diff((a or "").splitlines(), (b or "").splitlines(),
+                                      la, lb, lineterm="", n=1))
+    if len(lines) > limit:
+        lines = lines[:limit] + [f"… ({len(lines) - limit} lignes de plus)"]
+    return "\n".join(lines)
+
+
+def describe(cat, a, b):
+    """Détail lisible d'une différence prod/staging."""
+    if cat == "fonctions":
+        ca, cb = comparable(cat, a), comparable(cat, b)
+        champs = [f for f in ca if ca[f] != cb[f]]
+        out = "champs : " + ", ".join(champs)
+        if "acl" in champs:
+            out += f"\n  acl prod : {ca['acl']}\n  acl staging : {cb['acl']}"
+        if "security_definer" in champs:
+            out += f"\n  security_definer prod={a['security_definer']} staging={b['security_definer']}"
+        if "config" in champs:
+            out += f"\n  config prod={a['config']} staging={b['config']}"
+        if "corps" in champs:
+            out += "\n```diff\n" + text_diff(a["def"] or a["corps"], b["def"] or b["corps"]) + "\n```"
+        return out
+    ca, cb = comparable(cat, a), comparable(cat, b)
+    if isinstance(ca, dict):
+        return "; ".join(f"{f} : prod={json.dumps(ca.get(f), ensure_ascii=False)} "
+                         f"staging={json.dumps(cb.get(f), ensure_ascii=False)}"
+                         for f in sorted(set(ca) | set(cb)) if ca.get(f) != cb.get(f))
+    return f"prod={json.dumps(ca, ensure_ascii=False)} staging={json.dumps(cb, ensure_ascii=False)}"
+
+
+def short(v):
+    s = json.dumps(v, ensure_ascii=False)
+    return s if len(s) <= 220 else s[:220] + "…"
+
+
+def compare_schema(data):
+    diffs = []
+    for cat in SCHEMA_QUERIES:
+        p, s = data[cat]["prod"], data[cat]["staging"]
+        for k in sorted(set(p) | set(s)):
+            if k not in s:
+                diffs.append((cat, k, "prod seulement", short(p[k] if cat != "fonctions" else
+                                                               comparable(cat, p[k])["acl"])))
+            elif k not in p:
+                diffs.append((cat, k, "staging seulement", short(s[k] if cat != "fonctions" else
+                                                                  comparable(cat, s[k])["acl"])))
+            elif comparable(cat, p[k]) != comparable(cat, s[k]):
+                diffs.append((cat, k, "différent", describe(cat, p[k], s[k])))
+    return diffs
+
+
+# ───────────────────────────── 2. registre ─────────────────────────────
+
+REGISTRY_SQL = "select version, name from supabase_migrations.schema_migrations order by version"
+MIG_FILE = re.compile(r"^(\d{14})_(.+)\.sql$")
+
+
+def compare_registry(reg):
+    files = []
+    for f in sorted(MIGRATIONS.iterdir()):
+        m = MIG_FILE.match(f.name)
+        if m:
+            files.append((m.group(1), m.group(2)))
+    diffs, info = [], []
+    for env in ENVS:
+        rows = reg[env]
+        by_version = {r["version"]: r["name"] for r in rows}
+        names = {r["name"] for r in rows}
+        for v, name in files:
+            if v < REGISTRY_CUTOFF:
+                continue
+            if by_version.get(v) == name:
+                continue
+            if v in by_version:
+                detail = f"version {v} enregistrée sous le nom « {by_version[v]} »"
+            elif name in names:
+                autre = [r["version"] for r in rows if r["name"] == name]
+                detail = f"nom enregistré sous une autre version : {', '.join(autre)}"
+            else:
+                detail = "absente du registre"
+            diffs.append(("registre", f"{env} : {v}_{name}", "absent ou faux", detail))
+        file_versions = {v for v, _ in files}
+        for r in rows:
+            if r["version"] >= REGISTRY_CUTOFF and r["version"] not in file_versions:
+                diffs.append(("registre", f"{env} : {r['version']}_{r['name']}", "sans fichier",
+                              "enregistrée en base, aucun fichier dans supabase/migrations/"))
+        old_files = [(v, n) for v, n in files if v < REGISTRY_CUTOFF]
+        manquants = [f"{v}_{n}" for v, n in old_files if n not in names and v not in by_version]
+        info.append(f"- {env} : {len(old_files)} fichiers avant {REGISTRY_CUTOFF}, "
+                    f"{len(old_files) - len(manquants)} retrouvés par version ou par nom, "
+                    f"{len(manquants)} sans trace"
+                    + (f" ({', '.join(manquants[:8])}{' …' if len(manquants) > 8 else ''})"
+                       if manquants else "")
+                    + f" ; {len(rows)} lignes au registre.")
+    return diffs, info
+
+
+# ───────────────────────────── 3. Edge Functions ─────────────────────────────
+
+def repo_verify_jwt():
+    """verify_jwt déclaré par fonction dans config.toml (absent = true, défaut Supabase)."""
+    res, cur = {}, None
+    for line in CONFIG_TOML.read_text().splitlines():
+        m = re.match(r"^\s*\[functions\.([\w-]+)\]", line)
+        if m:
+            cur = m.group(1)
+            res.setdefault(cur, True)
+            continue
+        if line.strip().startswith("["):
+            cur = None
+            continue
+        m = re.match(r"^\s*verify_jwt\s*=\s*(true|false)", line)
+        if m and cur:
+            res[cur] = m.group(1) == "true"
+    return res
+
+
+def strip_ts(src):
+    """Code TS sans commentaires ni mise en forme : sert à ÉTIQUETER un écart, jamais à l'excuser.
+
+    Chaînes '…', "…" et `…` gardées telles quelles. Approximation assumée (une regex littérale
+    contenant // serait lue comme un commentaire) : l'écart reste une dérive dans tous les cas.
+    """
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c = src[i]
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        elif c in "'\"`":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return re.sub(r"\s+", "", "".join(out))
+
+
+def download(env, ref, name, tmp):
+    wd = Path(tmp) / "fn" / env / name
+    (wd / "supabase").mkdir(parents=True)
+    run(["supabase", "functions", "download", name, "--project-ref", ref,
+         "--workdir", str(wd), "--use-api"], cwd=str(wd))
+    root = wd / "supabase" / "functions"
+    return {str(f.relative_to(root)): f.read_text(errors="replace")
+            for f in root.rglob("*") if f.is_file()}
+
+
+def compare_functions(tmp):
+    repo_fns = sorted(d.name for d in FUNCTIONS.iterdir()
+                      if d.is_dir() and not d.name.startswith((".", "_")))
+    jwt_repo = repo_verify_jwt()
+    diffs = []
+    deployed = {}
+    for env, ref in ENVS.items():
+        lst = json.loads(run(["supabase", "functions", "list", "--project-ref", ref,
+                              "-o", "json"], cwd=tmp))
+        deployed[env] = {f["slug"]: f for f in lst}
+    with cf.ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {(env, name): ex.submit(download, env, ENVS[env], name, tmp)
+                for env in ENVS for name in deployed[env]}
+    for env in ENVS:
+        dep = deployed[env]
+        for name in sorted(set(repo_fns) | set(dep)):
+            if name not in dep:
+                diffs.append(("edge", f"{env} : {name}", "non déployée", "présente dans le dépôt"))
+                continue
+            if name not in repo_fns:
+                diffs.append(("edge", f"{env} : {name}", "hors dépôt",
+                              "déployée, absente de supabase/functions/"))
+                continue
+            if dep[name].get("status") != "ACTIVE":
+                diffs.append(("edge", f"{env} : {name}", "statut", dep[name].get("status")))
+            want = jwt_repo.get(name, True)
+            if bool(dep[name].get("verify_jwt")) != want:
+                diffs.append(("edge", f"{env} : {name} : verify_jwt", "différent",
+                              f"déployé={dep[name].get('verify_jwt')} config.toml={want}"))
+            files = futs[(env, name)].result()
+            for rel, content in sorted(files.items()):
+                local = FUNCTIONS / rel
+                if not local.exists():
+                    diffs.append(("edge", f"{env} : {name} : {rel}", "fichier hors dépôt",
+                                  "déployé, absent du dépôt"))
+                elif local.read_text(errors="replace") != content:
+                    loc = local.read_text(errors="replace")
+                    d = text_diff(content, loc, f"{env}/{rel}", f"dépôt/{rel}")
+                    kind = ("différent du dépôt, commentaires seulement"
+                            if strip_ts(content) == strip_ts(loc) else "différent du dépôt, CODE")
+                    diffs.append(("edge", f"{env} : {name} : {rel}", kind,
+                                  "```diff\n" + d + "\n```"))
+    return diffs
+
+
+# ───────────────────────────── exceptions, rapport ─────────────────────────────
+
+def load_exceptions():
+    rules = []
+    if not EXCEPTIONS.exists():
+        return rules
+    for no, line in enumerate(EXCEPTIONS.read_text().splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if "#" not in line:
+            raise TechError(f"{EXCEPTIONS.name}:{no} : exception sans raison (« # … » obligatoire)")
+        body, reason = line.split("#", 1)
+        parts = body.split(None, 1)
+        if len(parts) != 2:
+            raise TechError(f"{EXCEPTIONS.name}:{no} : attendu « <catégorie> <clé> # raison »")
+        rules.append({"cat": parts[0], "key": parts[1].strip(), "reason": reason.strip(),
+                      "line": no, "used": False})
+    return rules
+
+
+def match(rules, cat, key):
+    for r in rules:
+        if r["cat"] == cat and fnmatch.fnmatchcase(key, r["key"]):
+            r["used"] = True
+            return r
+    return None
+
+
+def report(diffs, info, rules, skipped):
+    real, excused = [], []
+    for d in diffs:
+        r = match(rules, d[0], d[1])
+        (excused if r else real).append((d, r))
+    out = ["# Contrôle de dérive prod ↔ staging ↔ dépôt", ""]
+    out.append(f"**{len(real)} dérive(s) non listée(s)**, {len(excused)} exception(s) assumée(s)."
+               + (f" Non contrôlé : {', '.join(skipped)}." if skipped else ""))
+    out.append("")
+    if real:
+        out.append("## Dérives")
+        cur = None
+        for (cat, key, kind, detail), _ in real:
+            if cat != cur:
+                out += ["", f"### {cat}", ""]
+                cur = cat
+            out.append(f"- **{key}** ({kind})" + (f" : {detail}" if "\n" not in detail else ""))
+            if "\n" in detail:
+                out.append("")
+                out += ["  " + l for l in detail.splitlines()]
+                out.append("")
+    else:
+        out.append("Aucune dérive hors exceptions.")
+    if excused:
+        out += ["", "## Exceptions assumées", ""]
+        for (cat, key, kind, _), r in excused:
+            out.append(f"- {cat} **{key}** ({kind}) : {r['reason']}")
+    unused = [r for r in rules if not r["used"]]
+    if unused:
+        out += ["", "## Exceptions sans objet (à retirer du fichier ?)", ""]
+        out += [f"- ligne {r['line']} : {r['cat']} {r['key']}" for r in unused]
+    if info:
+        out += ["", f"## Registre avant {REGISTRY_CUTOFF} (informatif, historique figé)", ""] + info
+    return "\n".join(out) + "\n", len(real)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Contrôle de dérive prod ↔ staging ↔ dépôt (lecture seule).")
+    ap.add_argument("--skip-functions", action="store_true", help="ne pas comparer les Edge Functions")
+    ap.add_argument("--skip-schema", action="store_true", help="ne pas comparer schéma et registre")
+    ap.add_argument("--out", help="écrire aussi le rapport markdown dans ce fichier")
+    args = ap.parse_args()
+    if not shutil.which("supabase"):
+        print("supabase CLI introuvable", file=sys.stderr)
+        return 2
+    tmp = tempfile.mkdtemp(prefix="drift-check-")
+    try:
+        rules = load_exceptions()
+        diffs, info, skipped = [], [], []
+        if args.skip_schema:
+            skipped.append("schéma, registre")
+        else:
+            data = fetch_schema(make_workdirs(tmp))
+            diffs += compare_schema(data)
+            rd, info = compare_registry(data["registre"])
+            diffs += rd
+        if args.skip_functions:
+            skipped.append("Edge Functions")
+        else:
+            diffs += compare_functions(tmp)
+        text, n = report(diffs, info, rules, skipped)
+        print(text)
+        if args.out:
+            Path(args.out).write_text(text)
+        return 1 if n else 0
+    except (TechError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+        print(f"ERREUR TECHNIQUE : {e}", file=sys.stderr)
+        return 2
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

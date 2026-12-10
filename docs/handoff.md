@@ -26,4 +26,5 @@
 ## Où trouver quoi
 - Builds prod : profil `production` = Dopamine (`production-viniz` = app Viniz, non concernée), depuis `main` à jour, dans un vrai terminal. Android : l'envoi automatique échoue (403, clé de publication Google absente), déposer l'AAB à la main en piste production dans la Play Console.
 - Fonctions : `supabase functions deploy <fn> --project-ref <ref>` après fusion ; prod sur GO d'Antoine. Les 10 fonctions qui importent `_shared/notify.ts` embarquent l'ancienne version : à redéployer au prochain changement qui les concerne.
+- Dérive prod ↔ staging ↔ dépôt : `scripts/drift-check` après chaque mise en prod et en fin de session, sortie résumée ici (`docs/ops/drift-check.md`).
 - Mollie test : annulation par l'API avec la clé de test, jamais la clé live.
