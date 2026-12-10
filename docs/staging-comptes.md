@@ -15,6 +15,8 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
 
 Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
 
+Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65bbe02c-e8bb-4646-8ad3-59ccc2c44ab7`, Studio Test Staging), supprimé par `delete-account` le 10/12/2026 pour la recette GYM-114. Son email est devenu `deleted-65bbe02c-…@deleted.invalid`. Il garde 1 réservation passée et 1 paiement de 10 € : c'est la preuve que la suppression conserve l'historique. Ne pas le nettoyer.
+
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
 ## Salles
