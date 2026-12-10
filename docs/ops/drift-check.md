@@ -9,6 +9,10 @@ scripts/drift-check --out /tmp/drift.md # rapport aussi dans un fichier
 Prérequis : `supabase login`. Lecture seule partout : SELECT préfixés par
 `set transaction read only`, téléchargement des Edge Functions dans un dossier temporaire
 hors du dépôt, supprimé à la fin.
+Nuances : `supabase db query --linked` prépare un rôle de connexion temporaire via l'API
+Supabase (« Initialising login role… »), hors transaction, comme pour toute requête CLI. Les
+requêtes du script sont fixes, sans entrée extérieure. Un rapport passé à `--out` contient des
+extraits du code déployé : ne pas l'écrire dans le dépôt.
 
 ## Quand le lancer
 - **Après chaque mise en prod** (migration, fonction) : le rapport doit revenir à 0, ou ne
