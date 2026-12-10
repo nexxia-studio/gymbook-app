@@ -40,5 +40,14 @@ releve AS (
   UNION ALL
   SELECT 7, 'allowed_mime_types png, jpeg, webp (pas de SVG)', 'image/jpeg,image/png,image/webp',
          (SELECT string_agg(m, ',' ORDER BY m) FROM b, unnest(b.allowed_mime_types) m)
+  UNION ALL
+  -- Une policy générique (sans `bucket_id =`) ouverte à public ou anon rouvrirait le listing
+  -- de tout storage, avatars compris, sans citer « avatars » : elle échappe aux lignes 1 à 3.
+  SELECT 8, 'aucune policy SELECT générique sur storage.objects ouverte à public ou anon', '',
+         coalesce((SELECT string_agg(policyname, ',' ORDER BY policyname) FROM pg_policies
+                    WHERE schemaname = 'storage' AND tablename = 'objects'
+                      AND cmd IN ('SELECT', 'ALL')
+                      AND roles && '{public,anon}'::name[]
+                      AND coalesce(qual, '') !~ 'bucket_id\s*=\s*'''), '')
 )
 SELECT n, attendu IS NOT DISTINCT FROM obtenu AS ok, cas, attendu, obtenu FROM releve ORDER BY n;

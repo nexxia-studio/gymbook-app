@@ -18,12 +18,12 @@ Mesure prod (lecture seule) : 54 fichiers, 40 dossiers, tous `image/jpeg`, max 9
 ## Tâches
 
 1. **[security] [migration]** `supabase/migrations/20261210160000_gym414_avatars.sql` (idempotente) : « Avatar public read » remplacée par « Avatar owner read » (`TO authenticated`, dossier = `auth.uid()`) ; `file_size_limit` 5 Mio ; `allowed_mime_types` png, jpeg, webp. Rien d'autre.
-2. **[security]** Banc `supabase/tests/gym414_avatars.sql` : catalogue, lecture seule, jouable en prod. Rouge en prod avant migration (5/7 en échec), vert sur le staging après (7/7).
+2. **[security]** Banc `supabase/tests/gym414_avatars.sql` : catalogue, lecture seule, jouable en prod. Rouge en prod avant migration (5/8 en échec), vert sur le staging après (8/8). Le contrôle 8 refuse toute policy SELECT générique (sans `bucket_id =`) ouverte à public ou anon sur `storage.objects`. Les contrôles avatars de `gym348_alignement.sql` sont réduits à la présence du bucket (sinon rouge après GYM-414).
 3. **[security]** Staging : migration appliquée le 10/12, registre identique au fichier (md5). Recette par l'API : 29/29 (anon ne liste rien, URL publique servie, envoi, remplacement, écrasement, cloisonnement entre membres, 5 Mio + 1 refusé, SVG/HTML/HEIC refusés, `delete-account` purge le dossier). Comptes `gym414a` et `gym414b` créés puis supprimés par `delete-account`.
 4. Recette sur téléphone : envoi et remplacement réels depuis l'app staging (compte `monie.ant+r1`).
 5. `scripts/drift-check` : seuls écarts de schéma = ceux de GYM-414 (policy, bucket, registre prod).
 6. `reviewer` puis `security-auditor`, PR vers `develop`.
-7. Prod : pg_dump par le cockpit, GO d'Antoine, migration, puis banc de catalogue (7/7 attendu).
+7. Prod : pg_dump par le cockpit, GO d'Antoine, migration, puis banc de catalogue (8/8 attendu).
 
 ## Points de reprise (hors périmètre)
 
