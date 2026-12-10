@@ -21,13 +21,25 @@
 --              le profil sont toujours là. Pour payments, DELETE profiles aussi refusé.
 --   existant   un membre staging réel avec paiements et réservations, qu'aucune FK NO ACTION ne
 --              protège déjà : DELETE refusé PAR UNE DES 9 FK RESTRICT (le nom est vérifié).
---              Sur staging, c'est le compte neutralisé monie.ant+gym114 (docs/staging-comptes.md).
+--              Choisi dynamiquement (le plus de paiements parmi les non protégés). Au 10/12 sur
+--              staging, le seul candidat est le compte neutralisé monie.ant+gym114.
 --   vierge     un compte NEUF sans historique (appareil, favori, adhésion) : DELETE auth.users
 --              passe, appareil, favori, adhésion et profil partent avec.
 --
 -- ⚠️ Tous les comptes neufs naissent et meurent dans la transaction : aucun ménage.
+-- ⛔ STAGING UNIQUEMENT : identifiants du staging en dur, et DELETE tenté sur un vrai membre.
+--    Un garde au début refuse de tourner ailleurs. En prod : gym114_fk_restrict_catalogue.sql.
 
 BEGIN;
+
+-- Garde : refuse de tourner hors staging (salle Studio Test et gérant admin-multi absents en prod).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.nexxia_gyms WHERE id = '11111111-1111-1111-1111-111111111111')
+     OR NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = 'ceb2bd7f-5d5b-4a19-b774-89a728d8f924') THEN
+    RAISE EXCEPTION 'GYM-114 : banc réservé au STAGING (Studio Test / admin-multi introuvables)';
+  END IF;
+END $$;
 
 CREATE TEMP TABLE releve (n serial, cas text, attendu text, obtenu text, ok boolean);
 

@@ -18,18 +18,29 @@
 -- déployé lu (cible, colonne, ON UPDATE, MATCH, DEFERRABLE) fait échouer la migration ENTIÈRE
 -- (bloc DO atomique). Contrôle sur pg_constraint, indépendant du search_path.
 --
--- Verrous : DROP CONSTRAINT prend ACCESS EXCLUSIVE sur la table ET sur profiles jusqu'au
--- commit, le temps de revalider les 9 FK (tables petites). lock_timeout 5 s : en cas d'attente,
--- la migration échoue sans rien changer. À jouer en prod en heure creuse.
+-- Verrous : les 10 tables (profiles + les 9) sont verrouillées ACCESS EXCLUSIVE EN UNE FOIS, en
+-- tête, dans un ordre fixe : une seule attente bornée par lock_timeout 5 s (pas 9 × 5 s avec
+-- profiles déjà bloquée), pas de deadlock en cours de boucle. statement_timeout 30 s borne les
+-- 9 revalidations. Réglages LOCAUX à la transaction : statement_timeout par SET LOCAL avant le
+-- bloc (il ne s'applique qu'aux instructions qui démarrent après), lock_timeout par
+-- set_config(..., true) dans le bloc (relu à chaque attente de verrou). Hors transaction,
+-- SET LOCAL n'a aucun effet : rien ne fuit vers les migrations suivantes.
+-- En cas d'attente ou de dépassement : échec, rien n'est changé, à relancer. Prod en heure creuse.
 -- Banc : supabase/tests/gym114_fk_restrict.sql.
 
-SET lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
 
 DO $$
 DECLARE
   r record;
   c record;
 BEGIN
+  PERFORM set_config('lock_timeout', '5s', true);
+  LOCK TABLE public.profiles, public.payments, public.bookings, public.member_credits,
+             public.member_subscriptions, public.credit_adjustments, public.penalties,
+             public.mollie_customers, public.consent_history, public.gdpr_requests
+    IN ACCESS EXCLUSIVE MODE;
+
   FOR r IN
     SELECT * FROM (VALUES
       ('payments',             'payments_member_id_fkey',             'member_id'),
@@ -80,5 +91,3 @@ BEGIN
       r.tbl, r.con, r.col);
   END LOOP;
 END $$;
-
-RESET lock_timeout;
