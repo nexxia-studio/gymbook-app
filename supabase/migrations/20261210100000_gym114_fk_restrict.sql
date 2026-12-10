@@ -14,8 +14,13 @@
 -- toutes « FOREIGN KEY (<col>) REFERENCES profiles(id) ON DELETE CASCADE », sans ON UPDATE
 -- ni DEFERRABLE. Seul ON DELETE change ; nom, colonne et cible sont conservés.
 --
--- Idempotente : une contrainte déjà en RESTRICT est ignorée. Toute définition différente de
--- celle lue (CASCADE attendu) fait échouer la migration ENTIÈRE (bloc DO atomique).
+-- Idempotente : une contrainte déjà en RESTRICT est ignorée. Toute autre différence avec le
+-- déployé lu (cible, colonne, ON UPDATE, MATCH, DEFERRABLE) fait échouer la migration ENTIÈRE
+-- (bloc DO atomique). Contrôle sur pg_constraint, indépendant du search_path.
+--
+-- Verrous : DROP CONSTRAINT prend ACCESS EXCLUSIVE sur la table ET sur profiles jusqu'au
+-- commit, le temps de revalider les 9 FK (tables petites). lock_timeout 5 s : en cas d'attente,
+-- la migration échoue sans rien changer. À jouer en prod en heure creuse.
 -- Banc : supabase/tests/gym114_fk_restrict.sql.
 
 SET lock_timeout = '5s';
@@ -23,8 +28,7 @@ SET lock_timeout = '5s';
 DO $$
 DECLARE
   r record;
-  v_def text;
-  v_expected text;
+  c record;
 BEGIN
   FOR r IN
     SELECT * FROM (VALUES
@@ -39,24 +43,35 @@ BEGIN
       ('gdpr_requests',        'gdpr_requests_user_id_fkey',          'user_id')
     ) AS t(tbl, con, col)
   LOOP
-    SELECT pg_get_constraintdef(c.oid) INTO v_def
-      FROM pg_constraint c
-     WHERE c.conrelid = format('public.%I', r.tbl)::regclass
-       AND c.conname = r.con
-       AND c.contype = 'f';
+    -- Contrôle sur le CATALOGUE (pas sur le texte de pg_get_constraintdef, qui dépend du
+    -- search_path) : FK simple, colonne attendue → public.profiles(id), ON UPDATE NO ACTION,
+    -- MATCH SIMPLE, non différable.
+    SELECT con.confdeltype, con.confupdtype, con.confmatchtype, con.condeferrable,
+           con.confrelid = 'public.profiles'::regclass
+             AND con.conkey  = ARRAY[(SELECT attnum FROM pg_attribute
+                                       WHERE attrelid = con.conrelid AND attname = r.col)]
+             AND con.confkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                       WHERE attrelid = 'public.profiles'::regclass AND attname = 'id')]
+             AS shape_ok
+      INTO c
+      FROM pg_constraint con
+     WHERE con.conrelid = format('public.%I', r.tbl)::regclass
+       AND con.conname = r.con
+       AND con.contype = 'f';
 
-    IF v_def IS NULL THEN
+    IF NOT FOUND THEN
       RAISE EXCEPTION 'GYM-114 : contrainte %.% absente', r.tbl, r.con;
     END IF;
 
-    IF v_def = format('FOREIGN KEY (%s) REFERENCES profiles(id) ON DELETE RESTRICT', r.col) THEN
-      RAISE NOTICE 'GYM-114 : %.% déjà en RESTRICT, ignorée', r.tbl, r.con;
-      CONTINUE;
+    IF NOT coalesce(c.shape_ok AND c.confupdtype = 'a' AND c.confmatchtype = 's' AND NOT c.condeferrable
+                    AND c.confdeltype IN ('c', 'r'), false) THEN
+      RAISE EXCEPTION 'GYM-114 : %.% a une définition inattendue (ondelete %, onupdate %, match %, deferrable %)',
+        r.tbl, r.con, c.confdeltype, c.confupdtype, c.confmatchtype, c.condeferrable;
     END IF;
 
-    v_expected := format('FOREIGN KEY (%s) REFERENCES profiles(id) ON DELETE CASCADE', r.col);
-    IF v_def <> v_expected THEN
-      RAISE EXCEPTION 'GYM-114 : %.% a une définition inattendue : %', r.tbl, r.con, v_def;
+    IF c.confdeltype = 'r' THEN
+      RAISE NOTICE 'GYM-114 : %.% déjà en RESTRICT, ignorée', r.tbl, r.con;
+      CONTINUE;
     END IF;
 
     EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I', r.tbl, r.con);
