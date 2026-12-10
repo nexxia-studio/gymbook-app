@@ -27,7 +27,7 @@ Mesure prod (lecture seule) : 54 fichiers, 40 dossiers, tous `image/jpeg`, max 9
 
 ## Points de reprise (hors périmètre)
 
-- **`delete-account` peut laisser des photos après suppression du compte** (audit sécurité, 10/12) : la purge est conditionnée à `avatar_url` (`index.ts:197`). Un membre qui a retiré sa photo garde ses fichiers, servis par URL publique après l'anonymisation : effacement RGPD incomplet. De plus, `list()` s'arrête à 100 fichiers et les `{ error }` de `list`/`remove` ne sont pas lus. Correctif : purge sans condition, en boucle jusqu'à liste vide, erreur journalisée avec `member_id` seul. Ticket à ouvrir (fonction, donc déploiement séparé).
+- **`delete-account` peut laisser des photos après suppression du compte** (audit sécurité, 10/12) : la purge est conditionnée à `avatar_url` (`index.ts:197`). Un membre qui a retiré sa photo garde ses fichiers, servis par URL publique après l'anonymisation : effacement RGPD incomplet. De plus, `list()` s'arrête à 100 fichiers et les `{ error }` de `list`/`remove` ne sont pas lus. Correctif : purge sans condition, en boucle jusqu'à liste vide, erreur journalisée avec `member_id` seul. GYM-417 (fonction, donc déploiement séparé).
 - **Idempotence de la migration par nom** : une « Avatar owner read » préexistante avec une autre expression serait gardée. Vérifié le 10/12 : elle n'existe pas en prod. Le fichier, déjà appliqué sur le staging, n'est pas modifié ; le contrôle 8 du banc la détecterait.
 
 - **Retirer sa photo laisse le fichier dans le bucket** : `edit.tsx` remet seulement `avatar_url` à null. Remplacer sa photo laisse aussi l'ancien fichier (nouveau nom à chaque envoi). Le fichier reste servi par son URL publique tant que le compte existe. Il n'est purgé que par `delete-account`.
