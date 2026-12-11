@@ -8,14 +8,10 @@
 -- Après la migration 20261210140000_gym348_alignement : `ok` vrai sur toutes les lignes.
 
 SELECT controle, ok FROM (VALUES
-  -- Bucket avatars, à l'identique de la prod : public, sans limite.
+  -- Bucket avatars : présence seulement. Lecture, taille et types contrôlés depuis GYM-414
+  -- par supabase/tests/gym414_avatars.sql (« Avatar public read » remplacée, 5 Mio, png/jpeg/webp).
   ('bucket avatars public',
-   EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'avatars' AND public
-           AND file_size_limit IS NULL AND allowed_mime_types IS NULL)),
-  ('avatars : 4 policies',
-   (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-      AND policyname IN ('Avatar public read', 'Avatar owner upload',
-                         'Avatar owner update', 'Avatar owner delete')) = 4),
+   EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'avatars' AND public)),
   ('avatars : écriture limitée au dossier du membre',
    (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
       AND policyname IN ('Avatar owner upload', 'Avatar owner update', 'Avatar owner delete')
