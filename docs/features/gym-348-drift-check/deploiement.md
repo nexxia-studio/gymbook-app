@@ -115,12 +115,13 @@ d'identifiants dans les prompts, au lieu du blocage du 11/12).
 | 09:39 | Pack 10 séances (carte, paiement test) | create-payment 200 ; mollie-webhook paid : 10 crédits, e-mail, facture INV-2026-0026 |
 | 09:41 / 09:51 | Remboursement | create-refund 200 ; second appel 09:42 refusé par Mollie (doublon), 502 côté gérant (ergonomie, GYM-421) ; webhook du remboursement 09:51 : paiement `refunded` 170 €, crédits retirés |
 | 09:49 | Abonnement (paiement test + webhook) | create-subscription 200 ; mollie-subscription-webhook first paid : mandat activé, abonnement actif jusqu'au 14/03/2027, facture INV-2026-0027 |
+| 10:20-10:24 | Liste d'attente (r1, r2) | create-booking r1 200, create-booking r2 en liste d'attente 200, cancel-booking r1 200 (1 notifié), notify-waitlist + send-notification 200, confirm-waitlist r2 200. Deux cancel-booking 403 à 10:22 depuis l'onglet Planning : l'app a envoyé la réservation de r2 en étant connectée en r1 (état local non vidé au changement de compte), refus serveur correct, hors périmètre (GYM-423) |
 | 14/12 | Tâches planifiées (rappels, absences, rappels d'abonnement, essais, SEPA) | 200, aucune erreur |
 
-Liste d'attente : pas de ligne dédiée dans le verdict.
 
 Hors périmètre ouverts : GYM-421 (remboursement en double : 502 côté gérant), GYM-422 (secret
-du webhook visible dans les logs de la plateforme).
+du webhook visible dans les logs de la plateforme), GYM-423 (état local non vidé au
+changement de compte).
 
 Vu l'inventaire (aucun changement de comportement, uniquement des logs en plus), la recette
 porte surtout sur le bon empaquetage : chaque fonction doit démarrer et aller au bout de son
