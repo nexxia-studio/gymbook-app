@@ -112,7 +112,7 @@ DECLARE
   v_coach_dopa uuid; v_coach_studio uuid; v_site_dopa uuid; v_site_studio uuid;
 BEGIN
   -- ══ CATALOGUE ═══════════════════════════════════════════════════════════════════════
-  PERFORM pg_temp.note('gym_staff existe', 'public.gym_staff', coalesce(to_regclass('public.gym_staff')::text, 'absente'));
+  PERFORM pg_temp.note('gym_staff existe', 'oui', CASE WHEN to_regclass('public.gym_staff') IS NOT NULL THEN 'oui' ELSE 'absente' END);
   SELECT relrowsecurity::text INTO v_txt FROM pg_class WHERE oid = 'public.gym_staff'::regclass;
   PERFORM pg_temp.note('gym_staff : RLS activée', 'true', v_txt);
 

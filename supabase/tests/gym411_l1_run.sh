@@ -31,23 +31,23 @@ CREATE TEMP TABLE avant (t text, n bigint);
 DO $$
 DECLARE t text; v bigint;
 BEGIN
-  PERFORM set_config('request.jwt.claims', '{"sub":"beb4ab19-f932-4399-8d33-3981b8a3aec0","role":"authenticated"}', true);
-  PERFORM set_config('role', 'authenticated', true);
   FOREACH t IN ARRAY ARRAY['bookings','payments','member_subscriptions','gym_plans','time_slots','profiles'] LOOP
+    PERFORM set_config('request.jwt.claims', '{"sub":"beb4ab19-f932-4399-8d33-3981b8a3aec0","role":"authenticated"}', true);
+    PERFORM set_config('role', 'authenticated', true);
     EXECUTE format('select count(*) from public.%I where gym_id = %L', t, 'a0000000-0000-0000-0000-0000000005ba') INTO v;
+    PERFORM set_config('role', 'none', true);
+    PERFORM set_config('request.jwt.claims', '', true);
     INSERT INTO avant VALUES (t, v);
   END LOOP;
-  PERFORM set_config('role', 'none', true);
-  PERFORM set_config('request.jwt.claims', '', true);
 END $$;
 SQL
     for f in $MIG; do
       [[ -f $f ]] || { print -u2 "migration absente : $f"; exit 2; }
-      print "-- ── $f"; cat "$f"; print
+      print -r -- "-- ── $f"; cat "$f"; print
     done
   fi
   cat "$ROOT/supabase/tests/gym411_l1_gym_staff.sql"
   print 'ROLLBACK;'
 } > "$SQL"
 
-supabase db query --workdir "$WD" --linked --agent=no -o table -f "$SQL"
+supabase db query --workdir "$WD" --linked --agent=no -o "${BANC_FORMAT:-table}" -f "$SQL"
