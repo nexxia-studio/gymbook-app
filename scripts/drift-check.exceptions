@@ -1,0 +1,11 @@
+# Exceptions assumées du contrôle de dérive (scripts/drift-check).
+# Format : <catégorie> <clé>  # raison (obligatoire, le script refuse une ligne sans raison)
+# La clé accepte les jokers * et ? ; elle est comparée à la clé affichée dans le rapport.
+# Catégories : colonnes policies rls triggers index contraintes fonctions droits_tables
+#              droits_colonnes droits_defaut buckets cron registre edge
+# Une exception qui ne correspond plus à rien est signalée en fin de rapport : la retirer.
+
+# Alertes Slack (ventes échouées, renouvellements) : prod seulement, voulu. Pas d'alertes sur
+# des données de test (GYM-359, alerte renouvellements SEPA).
+cron send-payment-alerts  # prod seulement, voulu : pas d'alertes sur les données de test
+cron send-renewal-alerts  # prod seulement, voulu : pas d'alertes sur les données de test

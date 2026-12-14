@@ -31,6 +31,8 @@ export default function GymSwitch() {
   const [state, setState] = useState<State>({ step: 'loading' })
   const [switching, setSwitching] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
+  // GYM-409 : refus définitif (compte gérant), un autre message que « réessaie ».
+  const [locked, setLocked] = useState(false)
 
   useEffect(() => {
     if (GYM_MODE === 'single') return
@@ -45,6 +47,7 @@ export default function GymSwitch() {
   const handleSelect = useCallback(async (gym: GymMembership) => {
     if (gym.isActive || switching) return
     setRefused(false)
+    setLocked(false)
     setSwitching(gym.gymId)
     const res = await switchGym(gym)
     setSwitching(null)
@@ -58,6 +61,10 @@ export default function GymSwitch() {
     // ⚠️ `not_a_member` ne devrait pas arriver — la liste vient des appartenances. S'il
     // arrive, c'est que l'inscription a été retirée entre l'affichage et le geste : on le
     // dit, et on recharge la liste plutôt que de laisser une ligne fantôme cliquable.
+    if (res.status === 'gym_locked') {
+      setLocked(true)
+      return
+    }
     if (res.status === 'not_a_member') {
       setRefused(true)
       const again = await listMyGyms()
@@ -167,9 +174,9 @@ export default function GymSwitch() {
             <Text className="mt-2 font-dmsans text-sm" style={{ color: tokens.onBackgroundMuted }}>
               {t('gym_switch.subtitle')}
             </Text>
-            {refused && (
+            {(refused || locked) && (
               <Text className="mt-4 font-dmsans text-sm" style={{ color: tokens.onBackground }}>
-                {t('gym_switch.failed')}
+                {t(locked ? 'gym_switch.locked' : 'gym_switch.failed')}
               </Text>
             )}
             <FlatList

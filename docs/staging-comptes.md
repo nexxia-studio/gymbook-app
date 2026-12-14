@@ -13,7 +13,13 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
 | `monie.ant+r2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°2 (scénarios à deux membres : liste d'attente, promotion, capacité) |
 | `nexxia.studio+cockpit@gmail.com` | super admin | aucune | aucune | Vue Nexxia transverse (cockpit, toutes salles) |
 
-Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), en attente de décision d'Antoine.
+Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
+
+Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65bbe02c-e8bb-4646-8ad3-59ccc2c44ab7`, Studio Test Staging), supprimé par `delete-account` le 10/12/2026 pour la recette GYM-114. Son email est devenu `deleted-65bbe02c-…@deleted.invalid`. Il garde 1 réservation passée et 1 paiement de 10 € : c'est la preuve que la suppression conserve l'historique. Ne pas le nettoyer.
+
+Comptes de recette GYM-414 (10/12/2026) : `monie.ant+gym414a@gmail.com` (id `3474030e-6686-4367-bac4-54236679502d`) et `monie.ant+gym414b@gmail.com` (id `dd8ac410-8890-49e6-bf9e-ec37f7f20968`), Dopamine (Staging Clone), créés pour la recette du bucket avatars puis supprimés par `delete-account` le jour même. Aucun historique. Le dossier avatars de `gym414a` a été purgé.
+
+Compte de recette GYM-348 (14/12/2026) : `monie.ant+gym348@gmail.com` (id `371c382c-dc50-45f7-941b-330eb4f40cb4`, Dopamine (Staging Clone)), créé par l'API admin avec un mot de passe aléatoire jamais écrit, puis supprimé par `delete-account` après le redéploiement des Edge Functions. Il garde 1 réservation passée (créneau du 27/11) et 1 paiement de 10 € inséré à la main (`plan_id` `recette-gym348`, sans Mollie). Même rôle que `gym114` : ne pas le nettoyer.
 
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
@@ -27,7 +33,7 @@ Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil a
 
 - **Tout nouveau compte de test = alias `monie.ant+…@gmail.com` ou `nexxia.studio+…@gmail.com`.** Les mails arrivent, la récupération de mot de passe fonctionne. Plus de `@staging.test` ni d'autre domaine inventé : ces mails n'arrivent nulle part.
 - Ajouter le compte à ce tableau dans la même PR que la recette qui le crée.
-- Supprimer un compte de test : même traitement que la fonction `delete-account` déployée (anonymisation et bannissement). Jamais de `DELETE` sur `auth.users` : la cascade emporte paiements, réservations et crédits (GYM-114).
+- Supprimer un compte de test : même traitement que la fonction `delete-account` déployée (anonymisation et bannissement). Jamais de `DELETE` sur `auth.users` : depuis GYM-114 il est refusé (23503) dès que le membre a un historique (paiements, réservations, crédits, abonnements, pénalités, consentements) ; sans historique, il effacerait le compte sans trace.
 - Abonnement Mollie de test à arrêter : par l'API avec la clé de test, jamais la clé live.
 
 ## Ménage du 07/12/2026

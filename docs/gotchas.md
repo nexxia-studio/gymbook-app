@@ -7,5 +7,7 @@
 - Montant ×100 ou ÷100 → colonne en euros lue comme des centimes (ou l'inverse) → vérifier l'unité de la colonne dans `information_schema` (deux conventions coexistent, voir `.claude/rules/supabase.md`).
 - Enum Postgres impossible à modifier sans migration lourde → utiliser `text` + `CHECK (col IN (...))`.
 - Lecture d'une grosse Edge Function par MCP (`get_edge_function`) qui déborde → chercher un mot-clé plutôt que tout lire.
+- `delete-account` refuse un compte de test sans Mollie (409 `SUBSCRIPTION_ENGAGED`) → une formule active a `ends_at` futur, même à paiement unique → clôturer la formule avant de supprimer le compte.
+- `set -- $var` en zsh ne découpe pas les mots (pas de word-splitting), la liste reste un seul argument → appels explicites, ou `${=var}` pour forcer le découpage.
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).

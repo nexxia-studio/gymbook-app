@@ -37,7 +37,8 @@
     "current": "Salle active",
     "only_one": "Tu n'es membre que d'une seule salle pour l'instant.",
     "failed": "La bascule n'a pas abouti. Réessaie dans un instant.",
-    "error": "La liste de tes salles n'a pas pu être chargée. Réessaie dans un instant."
+    "error": "La liste de tes salles n'a pas pu être chargée. Réessaie dans un instant.",
+    "locked": "Ton compte gère une salle : il reste rattaché à celle-ci et ne peut pas en changer depuis l'app."
   },
   "deep_link": {
     "switch_title": "Ce lien concerne une autre salle",
@@ -897,7 +898,8 @@
     "title": "Ce contenu est chez {{gym}}",
     "body": "Tu es membre de cette salle, mais tu consultes actuellement une autre. Veux-tu y aller ?",
     "go": "Aller à {{gym}}",
-    "error": "La bascule n'a pas abouti. Réessaie dans un instant."
+    "error": "La bascule n'a pas abouti. Réessaie dans un instant.",
+    "locked": "Ton compte gère une salle : il reste rattaché à celle-ci et ne peut pas en changer depuis l'app."
   },
   "join_failed": {
     "title": "On n'a pas pu te rattacher à cette salle",
@@ -909,7 +911,8 @@
     "generic": "Le rattachement n'a pas abouti.",
     "account_exists": "Ton compte est bien créé — inutile de recommencer l'inscription.",
     "choose_another": "Choisir une autre salle",
-    "sign_out": "Se déconnecter"
+    "sign_out": "Se déconnecter",
+    "admin_locked": "Ton compte gère déjà une salle : il ne peut pas en rejoindre une autre depuis l'app."
   },
   "messages": {
     "title": "Messages",

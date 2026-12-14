@@ -112,6 +112,12 @@ export type ReconcileReason =
   | 'refused_pt403'
   /** `switch_active_gym` n'a pas rendu de verdict : réseau, ou erreur serveur. */
   | 'rpc_error'
+  /**
+   * GYM-409 : le compte GÈRE une salle, le serveur lui refuse toute autre salle active.
+   * Refus définitif : le serveur garde la main, sinon la bascule serait retentée à chaque
+   * ouverture de session.
+   */
+  | 'gym_admin_locked'
   /** Les adhésions n'ont pas pu être lues, ou ne désignent aucune salle active. */
   | 'memberships_unavailable'
   /** Personne n'avait rien choisi : le serveur est la seule réponse possible. */
@@ -206,7 +212,7 @@ function journalise(outcome: ReconcileOutcome, avaitUnChoix: boolean): Reconcile
 // rejoue les branches et refuse tout `server_wins` dont la raison n'est pas l'une des deux
 // qui l'autorisent. Une refonte qui reviendrait en arrière casserait le script, pas la
 // recette d'un mardi.
-const RAISONS_QUI_DONNENT_LA_MAIN_AU_SERVEUR: ReconcileReason[] = ['not_member', 'refused_pt403']
+const RAISONS_QUI_DONNENT_LA_MAIN_AU_SERVEUR: ReconcileReason[] = ['not_member', 'refused_pt403', 'gym_admin_locked']
 
 /** Exportée pour le script de vérification : la liste fermée, lisible depuis l'extérieur. */
 export function serverWinsReasons(): ReconcileReason[] {
@@ -510,6 +516,20 @@ export async function reconcileActiveGym(): Promise<ReconcileOutcome> {
       })
       return journalise(
         { status: 'server_wins', reason: 'refused_pt403', gymId: active.gymId }, true,
+      )
+    }
+
+    // ── 7b. GYM-409 : GÉRANT CONFINÉ À SA SALLE ─────────────────────────────────────
+    // Le serveur fait foi, et on ne dit pas « tu n'es pas membre » : c'est faux. Le slug
+    // local est réaligné sur la salle gérée, sans annonce.
+    if (res.status === 'gym_locked') {
+      if (!active) {
+        return journalise({ status: 'unavailable', reason: 'memberships_unavailable' }, true)
+      }
+      useAuthStore.getState().setActiveGymConfirmed(active.gymId)
+      await writeSelectedGymSlug(active.slug)
+      return journalise(
+        { status: 'server_wins', reason: 'gym_admin_locked', gymId: active.gymId }, true,
       )
     }
 

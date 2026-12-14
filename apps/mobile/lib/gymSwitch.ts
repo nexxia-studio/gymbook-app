@@ -18,6 +18,7 @@ import { clearCachedBrand } from './theme/brand'
 import { writeSelectedGymSlug } from './gymResolver'
 import { setAnalyticsGym } from './analytics'
 import { withActiveGymWrite } from './activeGymWrites'
+import { isGymAdminLocked } from './gymRpcErrors'
 
 /** Une appartenance, telle que `my_gym_memberships()` la rend. */
 export interface GymMembership {
@@ -37,6 +38,8 @@ export type SwitchOutcome =
   | { status: 'ok' }
   /** PT403 — la RPC refuse une salle où le membre n'est pas inscrit. À raison. */
   | { status: 'not_a_member' }
+  /** GYM-409 : le compte gère une salle, il n'en change pas. Refus définitif, pas une panne. */
+  | { status: 'gym_locked' }
   | { status: 'offline' }
   | { status: 'error' }
 
@@ -48,7 +51,7 @@ const NOT_A_MEMBER = 'PT403'
 type RpcClient = {
   rpc: (fn: string, args?: Record<string, unknown>) => Promise<{
     data: unknown
-    error: { code?: string; message?: string } | null
+    error: { code?: string; message?: string; hint?: string } | null
   }>
 }
 
@@ -124,6 +127,8 @@ export async function switchGym(gym: GymMembership): Promise<SwitchOutcome> {
         .rpc('switch_active_gym', { p_gym_id: gym.gymId })
 
       if (error) {
+        // GYM-409 : lu AVANT le SQLSTATE, le refus gérant est lui aussi un PT403.
+        if (isGymAdminLocked(error)) return { status: 'gym_locked' }
         if (error.code === NOT_A_MEMBER) return { status: 'not_a_member' }
         return { status: isNetwork(error) ? 'offline' : 'error' }
       }

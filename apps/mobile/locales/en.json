@@ -37,7 +37,8 @@
     "current": "Active gym",
     "only_one": "You are a member of only one gym for now.",
     "failed": "The switch did not go through. Try again in a moment.",
-    "error": "Your gyms could not be loaded. Try again in a moment."
+    "error": "Your gyms could not be loaded. Try again in a moment.",
+    "locked": "Your account manages a gym: it stays attached to it and can't switch from the app."
   },
   "deep_link": {
     "switch_title": "This link is for another gym",
@@ -897,7 +898,8 @@
     "title": "This content belongs to {{gym}}",
     "body": "You're a member there, but you're currently viewing another gym. Do you want to go?",
     "go": "Go to {{gym}}",
-    "error": "The switch didn't go through. Try again in a moment."
+    "error": "The switch didn't go through. Try again in a moment.",
+    "locked": "Your account manages a gym: it stays attached to it and can't switch from the app."
   },
   "join_failed": {
     "title": "We couldn't add you to this gym",
@@ -909,7 +911,8 @@
     "generic": "The gym couldn't be joined.",
     "account_exists": "Your account was created — no need to sign up again.",
     "choose_another": "Choose another gym",
-    "sign_out": "Sign out"
+    "sign_out": "Sign out",
+    "admin_locked": "Your account already manages a gym: it can't join another one from the app."
   },
   "messages": {
     "title": "Messages",

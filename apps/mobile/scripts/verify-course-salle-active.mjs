@@ -295,6 +295,21 @@ await cas('choix REFUSÉ (PT403) — le serveur garde la main, slug corrigé', {
   slug: 'studio-test-staging', serveur: 'g-dopa', switchRes: { status: 'not_a_member' },
   attendu: 'server_wins', salleAttendue: 'g-dopa', slugAttendu: 'dopamine-staging',
 })
+// 🔴 GYM-409 — UN GÉRANT NE QUITTE PAS SA SALLE. Refus définitif : le serveur garde la
+// main (sinon la bascule serait retentée à chaque ouverture), et AUCUNE annonce « tu n'es
+// pas membre » : il l'est, c'est son rôle qui l'en empêche.
+SESSION.takeActiveGymNotice()
+await cas('GÉRANT (GYM_ADMIN_GYM_LOCKED) — le serveur garde la main, slug réaligné', {
+  slug: 'studio-yoga-test-1', serveur: 'g-studio', switchRes: { status: 'gym_locked' },
+  attendu: 'server_wins', raisonAttendue: 'gym_admin_locked',
+  salleAttendue: 'g-studio', slugAttendu: 'studio-test-staging',
+})
+{
+  const avis = SESSION.takeActiveGymNotice()
+  const muet = avis == null
+  if (!muet) echecs++
+  console.log(`  ${muet ? '✓' : '✗'} gérant refusé : aucune annonce (${avis?.kind ?? 'aucune'})`)
+}
 await cas('choix ABSENT — le serveur est la seule réponse', {
   slug: null, serveur: 'g-dopa',
   attendu: 'aligned', salleAttendue: 'g-dopa', slugAttendu: 'dopamine-staging',
