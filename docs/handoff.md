@@ -15,7 +15,6 @@
 ## File d'attente (extrait, le reste dans Linear)
 | Priorité | Sujet | Où |
 |---|---|---|
-| Urgent | Contrôle prod GYM-426/427, tickets en Done | GYM-426, GYM-427 |
 | Haute | GYM-411 : trancher les 5 décisions restantes de l'inventaire, avant toute spec | GYM-411 |
 | Haute | URL prod en dur dans les migrations ; interdire le push direct sur `main` dans `.claude/settings.json` | GYM-424 |
 | Haute | F3 : policies `is_gym_admin()` sans filtre de salle (activity_translations, gym_plan_translations, coach_sites) | GYM-411 |
