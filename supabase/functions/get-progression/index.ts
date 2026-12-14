@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { authorizeProgression, parseProgressionBody } from './access.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -35,9 +36,31 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
     if (authError || !user) return err(401, 'Non authentifié', 'UNAUTHORIZED')
 
-    const body = await req.json() as { gym_id: string; member_id: string }
-    const { gym_id: gymId, member_id: memberId } = body
-    if (!gymId || !memberId) return err(400, 'gym_id et member_id requis', 'MISSING_PARAMS')
+    let body: unknown = null
+    try { body = await req.json() } catch { body = null }
+
+    // GYM-427 — Le membre lui-même, le gérant de gym_id ou le super_admin ; et member_id doit
+    // appartenir à gym_id. Avant toute lecture en service_role.
+    const refus = await authorizeProgression(user.id, body, {
+      async readCaller(id) {
+        const { data, error } = await supabaseAdmin
+          .from('profiles').select('role, gym_id').eq('id', id).maybeSingle()
+        if (error) throw new Error('profiles read failed')
+        return data
+      },
+      async isMember(memberId, gymId) {
+        const { data, error } = await supabaseAdmin
+          .from('member_gyms').select('member_id')
+          .eq('member_id', memberId).eq('gym_id', gymId).maybeSingle()
+        if (error) throw new Error('member_gyms read failed')
+        return data !== null
+      },
+    })
+    if (refus) {
+      const message = refus.code === 'MISSING_PARAMS' ? 'gym_id et member_id requis' : 'Accès refusé'
+      return err(refus.status, message, refus.code)
+    }
+    const { gymId, memberId } = parseProgressionBody(body)!
 
     const confirmed = await supabaseAdmin
       .from('bookings')
