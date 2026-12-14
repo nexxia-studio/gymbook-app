@@ -1,6 +1,7 @@
 // Env vars requis (Supabase Dashboard → Edge Function Secrets) :
 //   MOLLIE_CLIENT_ID, MOLLIE_CLIENT_SECRET, MOLLIE_REDIRECT_URI
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { canManageMollie } from './access.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -153,6 +154,12 @@ Deno.serve(async (req) => {
     if (!profile.gym_id) return errorResponse(400, 'Profil sans gym rattaché', 'NO_GYM')
 
     const gymId = profile.gym_id as string
+
+    // GYM-426 — Toutes les actions (status compris) sont réservées au gérant de la salle ou au
+    // super_admin, AVANT toute écriture (insert oauth_states, update gym_mollie_connections).
+    if (!canManageMollie({ role: profile.role ?? null, gym_id: profile.gym_id ?? null }, gymId)) {
+      return errorResponse(403, 'Action réservée au gérant de la salle', 'FORBIDDEN')
+    }
     const action = req.headers.get('x-action') ?? 'status'
 
     if (action === 'authorize') {
