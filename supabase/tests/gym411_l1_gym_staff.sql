@@ -104,6 +104,7 @@ DECLARE
   c_yoga   constant uuid := '96294d6f-9b91-4e65-803c-a610547d0aaa';  -- Studio Yoga Test 1
   v_neuf   uuid := gen_random_uuid();
   v_invite uuid := gen_random_uuid();
+  v_auteur uuid := gen_random_uuid();
   v_gym    uuid;
   v_txt    text;
   v_n      int;
@@ -203,6 +204,8 @@ BEGIN
     pg_temp.essai(format('with u as (update public.gym_staff set revoked_at = null where user_id = %L and gym_id = %L returning 1) select count(*)::text from u', c_r1, c_dopa)));
   PERFORM pg_temp.note('changement de user_id refusé', 'ERR 42501',
     pg_temp.essai(format('with u as (update public.gym_staff set user_id = %L where user_id = %L and gym_id = %L returning 1) select count(*)::text from u', c_multi, c_clone, c_dopa)));
+  PERFORM pg_temp.note('TRUNCATE refusé (historique)', 'ERR 42501',
+    pg_temp.essai('truncate public.gym_staff'));
   PERFORM pg_temp.note('nouvelle ligne active après révocation : permise', 'OK 1',
     pg_temp.essai(format('with i as (insert into public.gym_staff (user_id, gym_id, role) values (%L, %L, ''admin'') returning 1) select count(*)::text from i', c_r1, c_dopa)));
   UPDATE public.gym_staff SET revoked_at = now() WHERE user_id = c_r1 AND revoked_at IS NULL;
@@ -210,6 +213,9 @@ BEGIN
   -- ══ RLS DE gym_staff ═════════════════════════════════════════════════════════════════
   PERFORM pg_temp.note('admin-multi voit l''équipe de Studio Test seulement', 'OK 0',
     pg_temp.en_tant_que(c_multi, format('select count(*)::text from public.gym_staff where gym_id <> %L', c_studio)));
+  PERFORM pg_temp.note('admin-multi voit toute l''équipe de Studio Test (historique compris)',
+    'OK ' || (SELECT count(*) FROM public.gym_staff WHERE gym_id = c_studio)::text,
+    pg_temp.en_tant_que(c_multi, format('select count(*)::text from public.gym_staff where gym_id = %L', c_studio)));
   PERFORM pg_temp.note('r1 voit ses propres lignes (historique)', 'OK 3',
     pg_temp.en_tant_que(c_r1, 'select count(*)::text from public.gym_staff'));
   PERFORM pg_temp.note('r1 ne voit pas la ligne de son gérant', 'OK 0',
@@ -220,6 +226,20 @@ BEGIN
     pg_temp.en_tant_que(c_clone, format('insert into public.gym_staff (user_id, gym_id, role) values (%L, %L, ''admin'') returning 1', c_r1, c_dopa)));
   PERFORM pg_temp.note('authenticated : UPDATE refusé', 'ERR 42501',
     pg_temp.en_tant_que(c_clone, 'with u as (update public.gym_staff set revoked_at = now() returning 1) select count(*)::text from u'));
+
+  -- Auteur supprimé : created_by / revoked_by passent à NULL (FK SET NULL) malgré la garde.
+  INSERT INTO auth.users (id, instance_id, aud, role, email, email_confirmed_at,
+                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  VALUES (v_auteur, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+          'monie.ant+gym411c@gmail.com', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now());
+  INSERT INTO public.profiles (id, role, email) VALUES (v_auteur, 'member', 'monie.ant+gym411c@gmail.com') ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.gym_staff (user_id, gym_id, role, created_by) VALUES (c_r1, c_yoga, 'admin', v_auteur);
+  UPDATE public.gym_staff SET revoked_at = now(), revoked_by = v_auteur WHERE user_id = c_r1 AND gym_id = c_yoga AND revoked_at IS NULL;
+  PERFORM pg_temp.note('auteur sans historique : suppression du compte permise', 'OK 1',
+    pg_temp.essai(format('with d as (delete from auth.users where id = %L returning 1) select count(*)::text from d', v_auteur)));
+  SELECT coalesce(created_by::text, 'null') || ' ' || coalesce(revoked_by::text, 'null') || ' ' || (revoked_at IS NOT NULL)::text
+    INTO v_txt FROM public.gym_staff WHERE user_id = c_r1 AND gym_id = c_yoga;
+  PERFORM pg_temp.note('auteur supprimé : created_by et revoked_by à NULL, ligne conservée', 'null null true', v_txt);
 
   -- ══ MIROIR : écrivains de profiles ══════════════════════════════════════════════════
   -- Création de salle (create_gym_self_serve), compte neuf.
@@ -236,6 +256,10 @@ BEGIN
   PERFORM pg_temp.note('création de salle : ligne gym_staff active, created_by = créateur', 'true true true', v_txt);
   PERFORM pg_temp.note('création de salle : gérant de SA salle', 'OK true',
     pg_temp.en_tant_que(v_neuf, 'select public.is_gym_admin()::text'));
+  -- Compte neuf, sans autre historique : seule la ligne gym_staff retient sa suppression.
+  PERFORM pg_temp.note('gérant : suppression du compte refusée par gym_staff (RESTRICT)',
+    'ERR 23503 update or delete on table "profiles" violates foreign key constraint "gym_staff_user_id_fkey"',
+    pg_temp.essai(format('with d as (delete from auth.users where id = %L returning 1) select count(*)::text from d', v_neuf)));
   -- Coexistence : gérant ET membre de la même salle.
   SELECT count(*)::text INTO v_txt FROM public.member_gyms WHERE member_id = v_neuf AND gym_id = v_gym;
   PERFORM pg_temp.note('coexistence : créateur aussi dans member_gyms de sa salle', '1', v_txt);
@@ -261,6 +285,12 @@ BEGIN
   -- Coexistence : nouvelle adhésion d'un gérant à SA salle, sans conflit.
   PERFORM pg_temp.note('coexistence : member_gyms du gérant invité existe', 'OK 1',
     pg_temp.essai(format('select count(*)::text from public.member_gyms where member_id = %L and gym_id = %L', v_invite, c_studio)));
+  -- Un gérant actif reçoit une (nouvelle) adhésion à SA salle : aucun conflit avec gym_staff.
+  DELETE FROM public.member_gyms WHERE member_id = v_invite AND gym_id = c_studio;
+  PERFORM pg_temp.note('coexistence : nouvelle adhésion d''un gérant actif à sa salle', 'OK 1',
+    pg_temp.essai(format('with i as (insert into public.member_gyms (member_id, gym_id) values (%L, %L) returning 1) select count(*)::text from i', v_invite, c_studio)));
+  SELECT count(*)::text INTO v_txt FROM public.gym_staff WHERE user_id = v_invite AND gym_id = c_studio AND revoked_at IS NULL;
+  PERFORM pg_temp.note('coexistence : sa ligne gym_staff reste active', '1', v_txt);
 
   -- Retrait d'accès (team-access : role → member), en service.
   UPDATE public.profiles SET role = 'member' WHERE id = v_invite;
@@ -302,6 +332,13 @@ BEGIN
   UPDATE public.profiles SET first_name = first_name WHERE id = c_clone;
   UPDATE public.profiles SET role = role WHERE id = c_clone;
   PERFORM pg_temp.note('écriture neutre : gym_staff inchangé', v_n::text, (SELECT count(*)::text FROM public.gym_staff));
+  -- Miroir strict (hypothèse 4) : une ligne hors salle active est révoquée à la prochaine
+  -- écriture du rôle ; la ligne de la salle active reste.
+  INSERT INTO public.gym_staff (user_id, gym_id, role) VALUES (c_clone, c_yoga, 'admin');
+  UPDATE public.profiles SET role = role WHERE id = c_clone;
+  SELECT string_agg(CASE gym_id WHEN c_dopa THEN 'dopa' ELSE 'yoga' END || ':' || (revoked_at IS NULL)::text, ',' ORDER BY gym_id = c_dopa) INTO v_txt
+    FROM public.gym_staff WHERE user_id = c_clone;
+  PERFORM pg_temp.note('miroir strict : ligne hors salle active révoquée, Dopamine active', 'yoga:false,dopa:true', v_txt);
 
   -- ══ F3 ═══════════════════════════════════════════════════════════════════════════════
   SELECT id INTO v_act_dopa   FROM public.activities WHERE gym_id = c_dopa   ORDER BY id LIMIT 1;
@@ -335,6 +372,10 @@ BEGIN
     pg_temp.en_tant_que(c_multi, format('with u as (update public.gym_plan_translations set name = ''pirate'' where plan_id = %L returning 1) select count(*)::text from u', v_plan_dopa)));
   PERFORM pg_temp.note('F3 gym_plan_translations : DELETE autre salle → 0', 'OK 0',
     pg_temp.en_tant_que(c_multi, format('with d as (delete from public.gym_plan_translations where plan_id = %L returning 1) select count(*)::text from d', v_plan_dopa)));
+  PERFORM pg_temp.note('F3 gym_plan_translations : SELECT autre salle → 0', 'OK 0',
+    pg_temp.en_tant_que(c_multi, format('select count(*)::text from public.gym_plan_translations where plan_id = %L', v_plan_dopa)));
+  PERFORM pg_temp.note('F3 gym_plan_translations : déplacer sa ligne vers une autre salle refusé', 'ERR 42501',
+    pg_temp.en_tant_que(c_clone, format('with u as (update public.gym_plan_translations set plan_id = %L where plan_id = %L returning 1) select count(*)::text from u', v_plan_studio, v_plan_dopa)));
 
   PERFORM pg_temp.note('F3 coach_sites : INSERT autre salle refusé', 'ERR 42501',
     pg_temp.en_tant_que(c_multi, format('insert into public.coach_sites (coach_id, site_id) values (%L, %L) returning 1', v_coach_dopa, v_site_dopa)));
@@ -342,6 +383,14 @@ BEGIN
     pg_temp.en_tant_que(c_multi, format('insert into public.coach_sites (coach_id, site_id) values (%L, %L) returning 1', v_coach_studio, v_site_dopa)));
   PERFORM pg_temp.note('F3 coach_sites : DELETE autre salle → 0', 'OK 0',
     pg_temp.en_tant_que(c_multi, format('with d as (delete from public.coach_sites where coach_id = %L returning 1) select count(*)::text from d', v_coach_dopa)));
+  PERFORM pg_temp.note('F3 coach_sites : SELECT autre salle → 0', 'OK 0',
+    pg_temp.en_tant_que(c_multi, format('select count(*)::text from public.coach_sites where coach_id = %L', v_coach_dopa)));
+  PERFORM pg_temp.note('F3 coach_sites : UPDATE autre salle → 0', 'OK 0',
+    pg_temp.en_tant_que(c_multi, format('with u as (update public.coach_sites set site_id = site_id where coach_id = %L returning 1) select count(*)::text from u', v_coach_dopa)));
+  PERFORM pg_temp.note('F3 coach_sites : déplacer sa ligne vers un site d''une autre salle refusé', 'ERR 42501',
+    pg_temp.en_tant_que(c_clone, format('with u as (update public.coach_sites set site_id = %L where coach_id = %L returning 1) select count(*)::text from u', v_site_studio, v_coach_dopa)));
+  PERFORM pg_temp.note('F3 coach_sites : UPDATE sa salle', 'OK 1',
+    pg_temp.en_tant_que(c_clone, format('with u as (update public.coach_sites set site_id = site_id where coach_id = %L returning 1) select count(*)::text from u', v_coach_dopa)));
 
   -- Chez lui : permis (non-régression).
   PERFORM pg_temp.note('F3 activity_translations : INSERT sa salle', 'OK 1',
@@ -354,6 +403,8 @@ BEGIN
     pg_temp.en_tant_que(c_multi, format('insert into public.gym_plan_translations (plan_id, language, name) values (%L, ''en'', ''ok'') returning 1', v_plan_studio)));
   PERFORM pg_temp.note('F3 gym_plan_translations : UPDATE sa salle', 'OK 1',
     pg_temp.en_tant_que(c_multi, format('with u as (update public.gym_plan_translations set name = ''ok2'' where plan_id = %L returning 1) select count(*)::text from u', v_plan_studio)));
+  PERFORM pg_temp.note('F3 gym_plan_translations : DELETE sa salle', 'OK 1',
+    pg_temp.en_tant_que(c_multi, format('with d as (delete from public.gym_plan_translations where plan_id = %L returning 1) select count(*)::text from d', v_plan_studio)));
   PERFORM pg_temp.note('F3 coach_sites : INSERT sa salle', 'OK 1',
     pg_temp.en_tant_que(c_multi, format('insert into public.coach_sites (coach_id, site_id) values (%L, %L) returning 1', v_coach_studio, v_site_studio)));
   PERFORM pg_temp.note('F3 coach_sites : DELETE sa salle', 'OK 1',

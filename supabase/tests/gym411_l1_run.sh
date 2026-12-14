@@ -12,8 +12,8 @@ set -euo pipefail
 STAGING_REF=buovgpokubrkejunmauq
 ROOT=${0:A:h:h:h}
 MIG=(
-  "$ROOT/supabase/migrations/20261215100000_gym411_gym_staff.sql"
-  "$ROOT/supabase/migrations/20261215110000_gym411_f3_policies.sql"
+  "$ROOT/supabase/migrations/20261215100000_gym411_create_gym_staff.sql"
+  "$ROOT/supabase/migrations/20261215110000_gym411_restrict_f3_policies.sql"
 )
 WD=$(mktemp -d)
 trap 'rm -rf "$WD"' EXIT

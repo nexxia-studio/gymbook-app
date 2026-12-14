@@ -17,10 +17,10 @@ Aucune nouvelle dépendance. Aucun déploiement dans ce lot tant qu'Antoine n'a 
 ### T1 [security] Banc rouge
 `supabase/tests/gym411_l1_gym_staff.sql` (relevé attendu / obtenu, comme GYM-409) + `supabase/tests/gym411_l1_run.sh` (garde staging, option `--avec-migrations` qui joue les migrations du lot dans la même transaction, ROLLBACK final). Lancé sans les migrations : rouge (table absente).
 
-### T2 [security] Migration socle `20261215100000_gym411_gym_staff.sql`
+### T2 [security] Migration socle `20261215100000_gym411_create_gym_staff.sql`
 Table, CHECK, index (unique partiel actif, FK), RLS + 1 policy SELECT, REVOKE ALL à PUBLIC/anon/authenticated puis GRANT SELECT à authenticated, trigger de garde (pas de DELETE, seule la révocation), trigger miroir sur `profiles`, remplissage, `is_gym_admin()` réécrite (CREATE OR REPLACE, grants conservés). Banc vert sur la partie socle.
 
-### T3 [security] Migration F3 `20261215110000_gym411_f3_policies.sql`
+### T3 [security] Migration F3 `20261215110000_gym411_restrict_f3_policies.sql`
 DROP des 3 policies `FOR ALL`, 9 policies par verbe à `authenticated`, retrait des grants listés dans la spec (hypothèse 9). Banc vert en entier.
 
 ### T4 Recette staging `docs/recettes/gym-411-l1.md`

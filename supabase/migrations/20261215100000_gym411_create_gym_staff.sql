@@ -32,10 +32,15 @@
 --   DROP TRIGGER trg_sync_gym_staff ON public.profiles;
 --   (la table peut rester, inerte)
 
-SET LOCAL lock_timeout = '5s';
+-- Même modèle que GYM-114 : statement_timeout par SET LOCAL avant le bloc, lock_timeout par
+-- set_config(..., true) dans le bloc. Réglages locaux à la transaction de la migration.
 SET LOCAL statement_timeout = '60s';
 
-LOCK TABLE public.profiles IN SHARE ROW EXCLUSIVE MODE;
+DO $$
+BEGIN
+  PERFORM set_config('lock_timeout', '5s', true);
+  LOCK TABLE public.profiles IN SHARE ROW EXCLUSIVE MODE;
+END $$;
 
 -- ── 1. Table ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE public.gym_staff (
@@ -151,8 +156,10 @@ DECLARE
   v_target uuid := CASE WHEN NEW.role = 'gym_admin' AND NEW.deleted_at IS NULL THEN NEW.gym_id END;
   v_actor  uuid := (SELECT p.id FROM public.profiles p WHERE p.id = auth.uid());
 BEGIN
+  -- greatest() : une ligne créée par une transaction plus récente que celle-ci (now() = début
+  -- de transaction) ne doit pas faire échouer la révocation sur gym_staff_revoked_after_created.
   UPDATE public.gym_staff
-     SET revoked_at = now(), revoked_by = v_actor
+     SET revoked_at = greatest(now(), created_at), revoked_by = v_actor
    WHERE user_id = NEW.id
      AND role = 'admin'
      AND revoked_at IS NULL
