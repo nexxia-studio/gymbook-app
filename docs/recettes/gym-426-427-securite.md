@@ -34,5 +34,5 @@ Contrôle SQL après 2 et 4 :
 | 10 | gérant salle A | `{"gym_id":"<salle A>","member_id":"<B>"}` | 200 |
 | 11 | gérant salle A | `{"gym_id":"<autre salle>","member_id":"<membre là-bas>"}` | 403 `FORBIDDEN` |
 
-Préalable 7 : chaque membre a une ligne `member_gyms` pour sa salle active, sinon il serait refusé :
-`select count(*) from profiles p where p.role='member' and p.gym_id is not null and not exists (select 1 from member_gyms m where m.member_id=p.id and m.gym_id=p.gym_id);` doit renvoyer 0 (staging ET prod avant le GO).
+Préalable 7 : chaque profil rattaché (tous rôles) a une ligne `member_gyms` pour sa salle active, sinon il serait refusé :
+`select count(*) from profiles p where p.gym_id is not null and not exists (select 1 from member_gyms m where m.member_id=p.id and m.gym_id=p.gym_id);` doit renvoyer 0 (staging ET prod avant le GO).
