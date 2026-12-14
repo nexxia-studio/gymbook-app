@@ -127,6 +127,9 @@ BEGIN
   SELECT string_agg(p, ',' ORDER BY p) INTO v_txt FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
    WHERE has_table_privilege('authenticated', 'public.gym_staff', p);
   PERFORM pg_temp.note('ACL : authenticated SELECT seul sur gym_staff', 'SELECT', v_txt);
+  SELECT string_agg(p, ',' ORDER BY p) INTO v_txt FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+   WHERE has_table_privilege('service_role', 'public.gym_staff', p);
+  PERFORM pg_temp.note('ACL : service_role SELECT seul en L1 (le miroir écrit)', 'SELECT', v_txt);
 
   SELECT p.prosecdef::text || ' ' || array_to_string(p.proconfig, ',') || ' ' || pg_get_function_result(p.oid)
          || ' [' || pg_get_function_identity_arguments(p.oid) || ']'
@@ -204,6 +207,11 @@ BEGIN
     pg_temp.essai(format('with u as (update public.gym_staff set revoked_at = null where user_id = %L and gym_id = %L returning 1) select count(*)::text from u', c_r1, c_dopa)));
   PERFORM pg_temp.note('changement de user_id refusé', 'ERR 42501',
     pg_temp.essai(format('with u as (update public.gym_staff set user_id = %L where user_id = %L and gym_id = %L returning 1) select count(*)::text from u', c_multi, c_clone, c_dopa)));
+  PERFORM pg_temp.note('INSERT d''une ligne déjà révoquée refusé', 'ERR 42501',
+    pg_temp.essai(format('insert into public.gym_staff (user_id, gym_id, role, revoked_at) values (%L, %L, ''admin'', now()) returning 1', c_r1, c_yoga)));
+  PERFORM pg_temp.note('INSERT : created_at forcé à now()', 'OK true',
+    pg_temp.essai(format('with i as (insert into public.gym_staff (user_id, gym_id, role, created_at) values (%L, %L, ''admin'', ''2020-01-01'') returning created_at) select (created_at = now())::text from i', c_cockpit, c_yoga)));
+  UPDATE public.gym_staff SET revoked_at = now() WHERE user_id = c_cockpit AND gym_id = c_yoga AND revoked_at IS NULL;
   PERFORM pg_temp.note('TRUNCATE refusé (historique)', 'ERR 42501',
     pg_temp.essai('truncate public.gym_staff'));
   PERFORM pg_temp.note('nouvelle ligne active après révocation : permise', 'OK 1',
@@ -332,13 +340,15 @@ BEGIN
   UPDATE public.profiles SET first_name = first_name WHERE id = c_clone;
   UPDATE public.profiles SET role = role WHERE id = c_clone;
   PERFORM pg_temp.note('écriture neutre : gym_staff inchangé', v_n::text, (SELECT count(*)::text FROM public.gym_staff));
-  -- Miroir strict (hypothèse 4) : une ligne hors salle active est révoquée à la prochaine
-  -- écriture du rôle ; la ligne de la salle active reste.
-  INSERT INTO public.gym_staff (user_id, gym_id, role) VALUES (c_clone, c_yoga, 'admin');
-  UPDATE public.profiles SET role = role WHERE id = c_clone;
-  SELECT string_agg(CASE gym_id WHEN c_dopa THEN 'dopa' ELSE 'yoga' END || ':' || (revoked_at IS NULL)::text, ',' ORDER BY gym_id = c_dopa) INTO v_txt
-    FROM public.gym_staff WHERE user_id = c_clone;
-  PERFORM pg_temp.note('miroir strict : ligne hors salle active révoquée, Dopamine active', 'yoga:false,dopa:true', v_txt);
+  -- Audit : un gérant révoqué dans gym_staff seul ne se réactive pas par un PATCH neutre de
+  -- sa salle (gym_id écrivable par authenticated). Puis on le rétablit pour la suite.
+  UPDATE public.gym_staff SET revoked_at = now() WHERE user_id = c_clone AND revoked_at IS NULL;
+  PERFORM pg_temp.note('gérant révoqué : PATCH gym_id = même salle accepté', 'OK 1',
+    pg_temp.en_tant_que(c_clone, 'with u as (update public.profiles set gym_id = gym_id where id = auth.uid() returning 1) select count(*)::text from u'));
+  PERFORM pg_temp.note('gérant révoqué : le PATCH neutre ne rend pas l''accès', 'OK false',
+    pg_temp.en_tant_que(c_clone, 'select public.is_gym_admin()::text'));
+  INSERT INTO public.gym_staff (user_id, gym_id, role) VALUES (c_clone, c_dopa, 'admin');
+  PERFORM pg_temp.note('admin-clone rétabli : contrôle 0 écart', '0', pg_temp.ecarts());
 
   -- ══ F3 ═══════════════════════════════════════════════════════════════════════════════
   SELECT id INTO v_act_dopa   FROM public.activities WHERE gym_id = c_dopa   ORDER BY id LIMIT 1;

@@ -29,7 +29,8 @@
 --     SECURITY DEFINER SET search_path TO 'public' AS $f$
 --     SELECT role IN ('gym_admin', 'super_admin') FROM profiles
 --     WHERE id = auth.uid() AND deleted_at IS NULL; $f$;
---   DROP TRIGGER trg_sync_gym_staff ON public.profiles;
+--   DROP TRIGGER trg_sync_gym_staff_insert ON public.profiles;
+--   DROP TRIGGER trg_sync_gym_staff_update ON public.profiles;
 --   (la table peut rester, inerte)
 
 -- Même modèle que GYM-114 : statement_timeout par SET LOCAL avant le bloc, lock_timeout par
@@ -62,7 +63,7 @@ CREATE TABLE public.gym_staff (
 COMMENT ON TABLE public.gym_staff IS
   'GYM-411 : qui administre quelle salle. Une ligne n''est jamais supprimée : elle est révoquée '
   '(revoked_at). Une seule ligne active par (user_id, gym_id). Lots L1-L3 : tenue en miroir de '
-  'profiles.role par trg_sync_gym_staff.';
+  'profiles.role par trg_sync_gym_staff_insert / _update.';
 
 -- Une seule ligne active par (user, salle).
 CREATE UNIQUE INDEX gym_staff_one_active_uidx ON public.gym_staff (user_id, gym_id) WHERE revoked_at IS NULL;
@@ -90,8 +91,10 @@ REVOKE ALL ON public.gym_staff FROM anon;
 REVOKE ALL ON public.gym_staff FROM authenticated;
 REVOKE ALL ON public.gym_staff FROM service_role;
 GRANT SELECT ON public.gym_staff TO authenticated;
--- service_role : lot L2 (Edge Functions). Ni DELETE ni TRUNCATE (TRUNCATE ignore les triggers).
-GRANT SELECT, INSERT, UPDATE ON public.gym_staff TO service_role;
+-- service_role : lecture seule en L1. Pendant la double source, seul le miroir (DEFINER) écrit :
+-- une ligne posée à la main ferait diverger gym_staff de profiles.role, que lisent encore le
+-- dashboard, la garde GYM-409 et les Edge Functions. L'écriture service viendra avec L2.
+GRANT SELECT ON public.gym_staff TO service_role;
 
 -- ── 2. Garde : historique conservé ───────────────────────────────────────────────────────
 CREATE FUNCTION public.gym_staff_guard() RETURNS trigger
@@ -99,6 +102,16 @@ LANGUAGE plpgsql
 SET search_path TO 'public'
 AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    -- Une ligne naît active et datée du moment : pas d'historique inventé.
+    IF NEW.revoked_at IS NOT NULL OR NEW.revoked_by IS NOT NULL THEN
+      RAISE EXCEPTION 'gym_staff : une ligne naît active'
+        USING ERRCODE = '42501', HINT = 'GYM_STAFF_BORN_ACTIVE';
+    END IF;
+    NEW.created_at := now();
+    RETURN NEW;
+  END IF;
+
   IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
     RAISE EXCEPTION 'gym_staff : une ligne ne se supprime pas, elle se révoque (revoked_at)'
       USING ERRCODE = '42501', HINT = 'GYM_STAFF_NO_DELETE';
@@ -133,7 +146,7 @@ REVOKE ALL ON FUNCTION public.gym_staff_guard() FROM anon;
 REVOKE ALL ON FUNCTION public.gym_staff_guard() FROM authenticated;
 
 CREATE TRIGGER trg_gym_staff_guard
-  BEFORE UPDATE OR DELETE ON public.gym_staff
+  BEFORE INSERT OR UPDATE OR DELETE ON public.gym_staff
   FOR EACH ROW EXECUTE FUNCTION public.gym_staff_guard();
 CREATE TRIGGER trg_gym_staff_no_truncate
   BEFORE TRUNCATE ON public.gym_staff
@@ -146,7 +159,7 @@ CREATE TRIGGER trg_gym_staff_no_truncate
 -- (invite-team-member), team-access (retrait), delete-account, service / SQL d'administration.
 -- Auteur = auth.uid() s'il a un profil, sinon NULL (appels service_role) : L2 écrira l'auteur réel.
 -- ⚠️ Miroir strict : une ligne admin active sur une autre salle que la salle active est
--- révoquée à la prochaine écriture du rôle, de la salle ou de la suppression. À revoir en L3.
+-- révoquée au prochain CHANGEMENT du rôle, de la salle ou de la suppression. À revoir en L3.
 CREATE FUNCTION public.sync_gym_staff_from_profile() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -179,9 +192,19 @@ REVOKE ALL ON FUNCTION public.sync_gym_staff_from_profile() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.sync_gym_staff_from_profile() FROM anon;
 REVOKE ALL ON FUNCTION public.sync_gym_staff_from_profile() FROM authenticated;
 
-CREATE TRIGGER trg_sync_gym_staff
-  AFTER INSERT OR UPDATE OF role, gym_id, deleted_at ON public.profiles
+-- UPDATE : seulement sur un VRAI changement. Sinon un PATCH profiles.gym_id = même valeur
+-- (colonne écrivable par authenticated, GYM-203) relancerait le miroir et recréerait la ligne
+-- d'un gérant révoqué dans gym_staff seul. Jusqu'en L4, on révoque par profiles.role.
+CREATE TRIGGER trg_sync_gym_staff_insert
+  AFTER INSERT ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.sync_gym_staff_from_profile();
+CREATE TRIGGER trg_sync_gym_staff_update
+  AFTER UPDATE OF role, gym_id, deleted_at ON public.profiles
+  FOR EACH ROW
+  WHEN (OLD.role IS DISTINCT FROM NEW.role
+        OR OLD.gym_id IS DISTINCT FROM NEW.gym_id
+        OR OLD.deleted_at IS DISTINCT FROM NEW.deleted_at)
+  EXECUTE FUNCTION public.sync_gym_staff_from_profile();
 
 -- ── 4. Remplissage ───────────────────────────────────────────────────────────────────────
 -- Rien pour les supprimés en douceur, rien pour le super admin (hors table, passe-droit).
