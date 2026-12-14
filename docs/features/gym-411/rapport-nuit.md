@@ -1,0 +1,21 @@
+# GYM-411 L1 : rapport de la nuit du 14 au 15/12/2026
+
+- **Fait** : spec `spec-l1.md`, plan `plan-l1.md`, 2 migrations (`20261215100000_gym411_create_gym_staff.sql`, `20261215110000_gym411_restrict_f3_policies.sql`), banc staging `supabase/tests/gym411_l1_gym_staff.sql` + lanceur, recette `docs/recettes/gym-411-l1.md` (scénario admin-clone = Nico).
+- **PR #393** brouillon vers `develop`, branche `feature/gym-411-gym-staff`. Rien de fusionné, rien de déployé, aucune migration appliquée : vérifié en fin de nuit, staging et prod sans `gym_staff`, registre intact.
+- **Preuves** : banc en transaction ROLLBACK sur le staging, 105 cas, 0 KO (rouge prouvé sans les migrations et sans F3). Parité `is_gym_admin()` sur chaque profil, mêmes lignes visibles pour le gérant Dopamine avant et après.
+- **Relectures** : reviewer T2 OK, T3 (test manquant ajouté) ; security-auditor T2 (2 constats moyens corrigés puis revalidés) et T3 (sûr, garde `coach_sites` ajoutée). Tous les constats corrigés, sauf 3 dettes listées plus bas.
+- **Choix structurant** : un trigger miroir sur `profiles` tient `gym_staff` à jour pour tous les écrivains. Aucune Edge Function n'est modifiée en L1.
+- **Hypothèses à valider** (détail : spec, « Hypothèses prises cette nuit ») :
+  - `created_by` et `revoked_by` restent NULL pour les appels service ;
+  - le miroir suit la salle active et ne se déclenche que sur un vrai changement ;
+  - on révoque par `profiles.role` jusqu'en L4 ;
+  - `service_role` n'a que la lecture sur `gym_staff` en L1 ;
+  - F3 sans colonne `gym_id` : le super admin perd l'écriture inter-salles sur ces 3 tables.
+- **Points bloquants** : aucun. Les migrations n'ont pu être testées que jouées dans la transaction du banc, pas appliquées.
+- **Dettes** (L2/L4 ou ticket à part) :
+  - `INSERT(role, gym_id, deleted_at)` est encore accordé au client sur `profiles` ;
+  - la 2e branche d'`attach_profile_to_gym` reste à corriger ;
+  - les grants TRUNCATE des tables parentes sont trop larges ;
+  - colonne `gym_id` à ajouter aux 3 tables F3.
+- **À savoir** : les auditeurs ont lancé Docker et `supabase start`. La base LOCALE a reçu les migrations GYM-411 et tourne encore (`supabase stop` pour l'arrêter).
+- **Reprise** : `Lis docs/features/gym-411/rapport-nuit.md, valide les hypothèses de spec-l1.md, puis déploie L1 sur le staging selon docs/recettes/gym-411-l1.md.`
