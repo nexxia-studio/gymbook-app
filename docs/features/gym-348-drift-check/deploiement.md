@@ -94,7 +94,19 @@ Fait :
   sans `X-Internal-Secret`. Webhooks Mollie : 200 « OK » rejeté par le garde du secret d'URL,
   sans écriture (comportement voulu, pas de relance Mollie).
 
-À faire, bloqué le 11/12 faute des identifiants de recette (mot de passe staging des comptes, `X-Internal-Secret`, clé Mollie de test : jamais écrits ici) et de l'accès aux logs staging : parcours complets avec les comptes de
+- Suppression de compte (14/12, 09:35 UTC), sur un compte neuf avec historique, comme pour
+  GYM-114 : `monie.ant+gym348@gmail.com` créé par l'API admin (mot de passe aléatoire, jamais
+  écrit), 1 réservation passée et 1 paiement de 10 € ajoutés, puis `delete-account` appelé avec
+  la session du membre : 200 `{"success":true}`. Après : email `deleted-371c382c-…@deleted.invalid`
+  (auth et profil), banni jusqu'en 2126, `deleted_at` posé, nom « Compte supprimé », jeton push
+  effacé ; la réservation, le paiement (10,00 €) et l'adhésion sont conservés. Logs : lus par
+  le cockpit (verdict ci-dessous).
+
+Parcours faits à la main par Antoine sur le staging, logs lus par le cockpit (pas
+d'identifiants dans les prompts) : réservation, annulation, liste d'attente, pack, abonnement +
+webhook, remboursement, message du gérant, rappels. Verdict du cockpit : en attente.
+
+Initialement bloqué le 11/12 faute des identifiants de recette (mot de passe staging des comptes, `X-Internal-Secret`, clé Mollie de test : jamais écrits ici) et de l'accès aux logs staging : parcours complets avec les comptes de
 `docs/staging-comptes.md` (réservation, annulation, liste d'attente, pack, abonnement +
 webhook, remboursement, message du gérant, rappels, suppression de compte) et lecture des
 logs des fonctions après chaque parcours.

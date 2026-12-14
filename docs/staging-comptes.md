@@ -19,6 +19,8 @@ Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65b
 
 Comptes de recette GYM-414 (10/12/2026) : `monie.ant+gym414a@gmail.com` (id `3474030e-6686-4367-bac4-54236679502d`) et `monie.ant+gym414b@gmail.com` (id `dd8ac410-8890-49e6-bf9e-ec37f7f20968`), Dopamine (Staging Clone), créés pour la recette du bucket avatars puis supprimés par `delete-account` le jour même. Aucun historique. Le dossier avatars de `gym414a` a été purgé.
 
+Compte de recette GYM-348 (14/12/2026) : `monie.ant+gym348@gmail.com` (id `371c382c-dc50-45f7-941b-330eb4f40cb4`, Dopamine (Staging Clone)), créé par l'API admin avec un mot de passe aléatoire jamais écrit, puis supprimé par `delete-account` après le redéploiement des Edge Functions. Il garde 1 réservation passée (créneau du 27/11) et 1 paiement de 10 € inséré à la main (`plan_id` `recette-gym348`, sans Mollie). Même rôle que `gym114` : ne pas le nettoyer.
+
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
 ## Salles
