@@ -100,16 +100,27 @@ Fait :
   la session du membre : 200 `{"success":true}`. Après : email `deleted-371c382c-…@deleted.invalid`
   (auth et profil), banni jusqu'en 2126, `deleted_at` posé, nom « Compte supprimé », jeton push
   effacé ; la réservation, le paiement (10,00 €) et l'adhésion sont conservés. Logs : lus par
-  le cockpit (verdict ci-dessous).
+  le cockpit (verdict ci-dessous : aucune erreur).
 
-Parcours faits à la main par Antoine sur le staging, logs lus par le cockpit (pas
-d'identifiants dans les prompts) : réservation, annulation, liste d'attente, pack, abonnement +
-webhook, remboursement, message du gérant, rappels. Verdict du cockpit : en attente.
+Parcours faits à la main par Antoine sur le staging le 14/12, logs lus par le cockpit (pas
+d'identifiants dans les prompts, au lieu du blocage du 11/12).
 
-Initialement bloqué le 11/12 faute des identifiants de recette (mot de passe staging des comptes, `X-Internal-Secret`, clé Mollie de test : jamais écrits ici) et de l'accès aux logs staging : parcours complets avec les comptes de
-`docs/staging-comptes.md` (réservation, annulation, liste d'attente, pack, abonnement +
-webhook, remboursement, message du gérant, rappels, suppression de compte) et lecture des
-logs des fonctions après chaque parcours.
+**Verdict du cockpit (14/12) : recette staging VALIDÉE, aucune erreur dans les logs.**
+
+| Heure (14/12) | Parcours | Résultat |
+|---|---|---|
+| 09:26 / 09:27 | Réservation, annulation | create-booking 200 ; cancel-booking 200. Second appel d'annulation 1,5 s après : 400 « déjà annulée » (double envoi côté app, sans effet, hors périmètre) |
+| 09:32 | Message du gérant | admin-send-push + send-notification 200, notification et écran Messages vus |
+| 09:35:49 | Suppression de compte (membre 371c382c…) | delete-account 200, aucune erreur |
+| 09:39 | Pack 10 séances (carte, paiement test) | create-payment 200 ; mollie-webhook paid : 10 crédits, e-mail, facture INV-2026-0026 |
+| 09:41 / 09:51 | Remboursement | create-refund 200 ; second appel 09:42 refusé par Mollie (doublon), 502 côté gérant (ergonomie, GYM-421) ; webhook du remboursement 09:51 : paiement `refunded` 170 €, crédits retirés |
+| 09:49 | Abonnement (paiement test + webhook) | create-subscription 200 ; mollie-subscription-webhook first paid : mandat activé, abonnement actif jusqu'au 14/03/2027, facture INV-2026-0027 |
+| 14/12 | Tâches planifiées (rappels, absences, rappels d'abonnement, essais, SEPA) | 200, aucune erreur |
+
+Liste d'attente : pas de ligne dédiée dans le verdict.
+
+Hors périmètre ouverts : GYM-421 (remboursement en double : 502 côté gérant), GYM-422 (secret
+du webhook visible dans les logs de la plateforme).
 
 Vu l'inventaire (aucun changement de comportement, uniquement des logs en plus), la recette
 porte surtout sur le bon empaquetage : chaque fonction doit démarrer et aller au bout de son
