@@ -12,6 +12,7 @@
 //     paramètres RPC avec `buildCreateBookingRpcParams` à partir de `guards` renvoyées ici.
 import {
   bookingGuardsFor,
+  buildCreateBookingRpcParams,
   type BookingGuards,
   FREE_STATUS_CHANGED,
   isNotFreeResult,
@@ -136,4 +137,75 @@ export function classifyRpcOutcome(
     return refuse(500, rpcError.message ?? 'booking failed', 'BOOKING_FAILED')
   }
   return rpcResult?.status === 'full' ? { kind: 'full' } : { kind: 'confirmed' }
+}
+
+// deno-lint-ignore no-explicit-any
+type Chain = any
+
+/**
+ * Profil du membre. `deleted_at IS NULL` : un compte supprimé est traité comme absent
+ * (404 PROFILE_NOT_FOUND). Sur un cours gratuit, plus aucun 402 ne le bloquerait ensuite.
+ */
+export async function readMemberProfile(
+  client: { from(table: string): Chain },
+  userId: string,
+  // deno-lint-ignore no-explicit-any
+): Promise<any | Refusal> {
+  const { data: profile } = await client
+    .from('profiles')
+    .select('id, gym_id, noshow_count, suspended_until, push_token, first_name, email, phone')
+    .eq('id', userId)
+    .is('deleted_at', null)
+    .single()
+  return profile ?? refuse(404, 'Profil introuvable', 'PROFILE_NOT_FOUND')
+}
+
+export type BookOutcome =
+  | Refusal
+  | { kind: 'confirmed'; bookingId: string }
+  | { kind: 'waitlisted'; bookingId: string; position: unknown }
+
+/**
+ * Les deux appels RPC : `create_booking_atomic` (paramètres via le constructeur), puis, si
+ * le créneau est plein, `waitlist_join_atomic` (aucun débit, position attribuée sous verrou).
+ */
+export async function bookViaRpc(
+  client: { rpc(name: string, params: Record<string, unknown>): PromiseLike<{ data: Chain; error: Chain }> },
+  input: {
+    userId: string
+    slotId: string
+    gymId: string
+    hasSubscription: boolean
+    existingBooking: { id: string; status: string } | null
+    guards: BookingGuards
+  },
+): Promise<BookOutcome> {
+  const existingBookingId = input.existingBooking?.status === 'cancelled' ? input.existingBooking.id : null
+  const { data: rpcResult, error: rpcError } = await client.rpc(
+    'create_booking_atomic',
+    buildCreateBookingRpcParams({
+      memberId: input.userId,
+      slotId: input.slotId,
+      gymId: input.gymId,
+      hasSubscription: input.hasSubscription,
+      existingBookingId,
+      guards: input.guards,
+    }),
+  )
+
+  const outcome = classifyRpcOutcome(rpcResult, rpcError)
+  if (outcome.kind === 'refuse') return outcome
+
+  if (outcome.kind === 'full') {
+    const { data: wl, error: wlError } = await client.rpc('waitlist_join_atomic', {
+      p_member_id: input.userId,
+      p_slot_id: input.slotId,
+      p_gym_id: input.gymId,
+      p_existing_booking_id: existingBookingId,
+    })
+    if (wlError || !wl?.booking_id) return refuse(500, wlError?.message ?? 'waitlist join failed', 'INSERT_FAILED')
+    return { kind: 'waitlisted', bookingId: wl.booking_id as string, position: wl.position }
+  }
+
+  return { kind: 'confirmed', bookingId: rpcResult.booking_id as string }
 }

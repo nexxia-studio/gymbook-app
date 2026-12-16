@@ -4,8 +4,8 @@
 //
 // AUCUNE DÉPENDANCE, AUCUN RÉSEAU : les lectures sont remplacées par des faux qui comptent
 // leurs appels. `index.ts` appelle `Deno.serve()` au chargement et n'est pas importable.
-import { classifyRpcOutcome, evaluateBookingGuards, type BookingDeps } from './logic.ts'
-import { buildCreateBookingRpcParams } from '../_shared/booking-guards.ts'
+import { bookViaRpc, classifyRpcOutcome, evaluateBookingGuards, readMemberProfile, type BookingDeps } from './logic.ts'
+import { bookingGuardsFor, buildCreateBookingRpcParams } from '../_shared/booking-guards.ts'
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) throw new Error(msg)
@@ -203,4 +203,77 @@ Deno.test('suspendu sur un créneau payant passé : SLOT_PAST, pas SUSPENDED', a
   })).d)
   eq(r.status, 400)
   eq(r.body.code, 'SLOT_PAST')
+})
+
+// ─── profil : compte supprimé ────────────────────────────────────────────────────────
+function faussePasserelleProfil(row: unknown) {
+  const filtres: string[] = []
+  const chaine = {
+    select: () => chaine,
+    eq: (c: string) => { filtres.push(`eq:${c}`); return chaine },
+    is: (c: string, v: unknown) => { filtres.push(`is:${c}:${v}`); return chaine },
+    single: () => Promise.resolve({ data: row }),
+  }
+  return { client: { from: () => chaine }, filtres }
+}
+
+Deno.test('profil : la lecture exclut les comptes supprimés (deleted_at IS NULL)', async () => {
+  const { client, filtres } = faussePasserelleProfil({ id: 'u1' })
+  await readMemberProfile(client, 'u1')
+  assert(filtres.includes('is:deleted_at:null'), 'filtre deleted_at absent')
+})
+
+Deno.test('profil : introuvable ou supprimé : 404 PROFILE_NOT_FOUND', async () => {
+  const { client } = faussePasserelleProfil(null)
+  const r = await readMemberProfile(client, 'u1')
+  if (!('kind' in r) || r.kind !== 'refuse') throw new Error('refus attendu')
+  eq([r.status, r.body.code], [404, 'PROFILE_NOT_FOUND'])
+})
+
+// ─── cours gratuit complet : liste d'attente ─────────────────────────────────────────
+Deno.test('gratuit complet : la RPC répond full, waitlist_join_atomic est appelée, waitlisted', async () => {
+  const appels: { nom: string; params: Record<string, unknown> }[] = []
+  const client = {
+    rpc: (nom: string, params: Record<string, unknown>) => {
+      appels.push({ nom, params })
+      return Promise.resolve(nom === 'create_booking_atomic'
+        ? { data: { status: 'full' }, error: null }
+        : { data: { booking_id: 'b9', position: 3 }, error: null })
+    },
+  }
+
+  const r = await bookViaRpc(client, {
+    userId: 'u1', slotId: 's1', gymId: 'g1', hasSubscription: false,
+    existingBooking: { id: 'old', status: 'cancelled' }, guards: bookingGuardsFor({ isFree: true }),
+  })
+
+  eq(appels.map((a) => a.nom), ['create_booking_atomic', 'waitlist_join_atomic'])
+  eq(appels[0].params.p_expect_free, true)
+  eq(appels[1].params.p_existing_booking_id, 'old')
+  eq(r, { kind: 'waitlisted', bookingId: 'b9', position: 3 })
+})
+
+Deno.test('payant confirmé : une seule RPC, confirmed avec booking_id', async () => {
+  const appels: string[] = []
+  const client = {
+    rpc: (nom: string) => { appels.push(nom); return Promise.resolve({ data: { status: 'confirmed', booking_id: 'b1' }, error: null }) },
+  }
+  const r = await bookViaRpc(client, {
+    userId: 'u1', slotId: 's1', gymId: 'g1', hasSubscription: true,
+    existingBooking: null, guards: bookingGuardsFor({ isFree: false }),
+  })
+  eq(appels, ['create_booking_atomic'])
+  eq(r, { kind: 'confirmed', bookingId: 'b1' })
+})
+
+Deno.test('not_free via bookViaRpc : 409, waitlist non appelée', async () => {
+  const appels: string[] = []
+  const client = { rpc: (nom: string) => { appels.push(nom); return Promise.resolve({ data: { status: 'not_free' }, error: null }) } }
+  const r = await bookViaRpc(client, {
+    userId: 'u1', slotId: 's1', gymId: 'g1', hasSubscription: false,
+    existingBooking: null, guards: bookingGuardsFor({ isFree: true }),
+  })
+  eq(appels, ['create_booking_atomic'])
+  if (r.kind !== 'refuse') throw new Error('refus attendu')
+  eq(r.status, 409)
 })

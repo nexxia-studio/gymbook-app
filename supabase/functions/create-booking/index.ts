@@ -19,14 +19,13 @@ function embeddedName(rel: unknown, fallback: string): string {
 // membre, jamais la réservation d'un membre existant). Seul `max_active_bookings` en est
 // conservé, désormais lu pour lui-même par `getMaxActiveBookings`.
 import {
-  buildCreateBookingRpcParams,
   countFutureConfirmedBookings,
   getMaxActiveBookings,
   hasAccessRights,
   hasAvailableCredits,
   readSlotForBooking,
 } from '../_shared/booking-guards.ts'
-import { classifyRpcOutcome, evaluateBookingGuards } from './logic.ts'
+import { bookViaRpc, evaluateBookingGuards, readMemberProfile } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -77,14 +76,9 @@ Deno.serve(async (req) => {
     const { slot_id: slotId } = await req.json() as BookingRequest
     if (!slotId) return errorResponse(400, 'slot_id requis', 'MISSING_SLOT_ID')
 
-    // 2. Get member profile
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('id, gym_id, noshow_count, suspended_until, push_token, first_name, email, phone')
-      .eq('id', user.id)
-      .single()
-
-    if (!profile) return errorResponse(404, 'Profil introuvable', 'PROFILE_NOT_FOUND')
+    // 2. Get member profile (compte supprimé = 404, comme un profil absent)
+    const profile = await readMemberProfile(supabaseAdmin, user.id)
+    if (profile.kind === 'refuse') return jsonResponse(profile.body, profile.status)
 
     // 3. GYM-428 — lecture du créneau (et de sa gratuité), puis toutes les gardes, dans
     //    `logic.ts`. `isFree` vient UNIQUEMENT de `readSlotForBooking` (service_role) : jamais
@@ -130,67 +124,30 @@ Deno.serve(async (req) => {
     // Le débit FIFO est atomique avec l'insert (NO_CREDIT annule tout).
     // ============================================================
 
-    // Les paramètres passent TOUJOURS par le constructeur : garde sautée ⇒ p_expect_free.
-    const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc(
-      'create_booking_atomic',
-      buildCreateBookingRpcParams({
-        memberId: user.id,
-        slotId,
-        gymId: slot.gym_id,
-        hasSubscription,
-        existingBookingId: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
-        guards,
-      }),
-    )
+    // Paramètres via le constructeur (garde sautée ⇒ p_expect_free), `not_free` d'abord,
+    // jamais de nouvelle tentative avec p_expect_free = false : voir logic.ts `bookViaRpc`.
+    const result = await bookViaRpc(supabaseAdmin, {
+      userId: user.id, slotId, gymId: slot.gym_id, hasSubscription, existingBooking, guards,
+    })
+    if (result.kind === 'refuse') return jsonResponse(result.body, result.status)
 
-    // `not_free` d'abord (la RPC n'a rien écrit), puis NO_CREDIT / erreur. Jamais de nouvelle
-    // tentative avec p_expect_free = false.
-    const outcome = classifyRpcOutcome(rpcResult, rpcError)
-    if (outcome.kind === 'refuse') return jsonResponse(outcome.body, outcome.status)
-
-    // Plein → chemin waitlist ACTUEL inchangé (hors verrou, aucun débit).
-    if (outcome.kind === 'full') {
-      // ═══ GYM-280 — LA POSITION EST ATTRIBUÉE SOUS LE VERROU ══════════════════════
-      //
-      // 🔴 CE QUI ÉTAIT ÉCRIT ICI : `(count of waitlisted) + 1`, calculé HORS de tout
-      // verrou — le commentaire d'origine l'annonçait lui-même. Sous charge, huit
-      // requêtes lisent le compteur avant qu'aucune n'ait inséré. Mesuré au test
-      // GYM-217 : 8 membres en attente, 4 positions distinctes, 5 d'entre eux en
-      // position 2, et les positions 3 à 6 jamais attribuées.
-      //
-      // `waitlist_join_atomic` prend LE MÊME verrou sur la ligne du créneau que
-      // `create_booking_atomic` et calcule la position dessous. Elle gère aussi la
-      // réactivation d'une réservation annulée, et remet à NULL les colonnes de
-      // notification — ce que le code d'ici ne faisait pas, laissant un ancien
-      // `waitlist_notified_at` rendre le membre invisible pour toujours.
-      const { data: wlResult, error: wlError } = await supabaseAdmin.rpc('waitlist_join_atomic', {
-        p_member_id: user.id,
-        p_slot_id: slotId,
-        p_gym_id: slot.gym_id,
-        p_existing_booking_id: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
-      })
-
-      if (wlError || !wlResult?.booking_id) {
-        return errorResponse(500, wlError?.message ?? 'waitlist join failed', 'INSERT_FAILED')
-      }
-
-      // Relecture pour conserver la forme de réponse (booking complet), comme le fait
-      // déjà le chemin 'confirmed' juste en dessous.
+    // Plein → liste d'attente (position attribuée sous verrou par waitlist_join_atomic, GYM-280).
+    // Relecture pour conserver la forme de réponse (booking complet).
+    if (result.kind === 'waitlisted') {
       const { data: booking } = await supabaseAdmin
         .from('bookings')
         .select()
-        .eq('id', wlResult.booking_id as string)
+        .eq('id', result.bookingId)
         .single()
 
-      return jsonResponse({ booking, status: 'waitlisted', position: wlResult.position })
+      return jsonResponse({ booking, status: 'waitlisted', position: result.position })
     }
 
     // Confirmé — la RPC a inséré/réactivé le siège ET débité le crédit (sauf cours gratuit) atomiquement.
-    // On relit la ligne pour conserver la forme de réponse (booking complet) + email.
     const { data: booking } = await supabaseAdmin
       .from('bookings')
       .select()
-      .eq('id', rpcResult.booking_id)
+      .eq('id', result.bookingId)
       .single()
 
     // 9. Send confirmation email (non-blocking)
@@ -229,7 +186,7 @@ Deno.serve(async (req) => {
       memberId: user.id,
       type: 'booking_confirmed',
       ...textes.reservationConfirmee({ activite: activityName, jour: dateStr, heure: timeStr }),
-      data: { booking_id: rpcResult.booking_id, slot_id: slotId },
+      data: { booking_id: result.bookingId, slot_id: slotId },
       push: false,
     })
 
