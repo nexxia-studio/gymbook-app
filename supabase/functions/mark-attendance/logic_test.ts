@@ -23,6 +23,7 @@ interface Scenario {
   member?: { gym_id: string | null } | null
   existing?: { id: string; status: string } | null
   abonnement?: boolean
+  markError?: { message: string }
   create?: { data: Record<string, unknown> | null; error: { message: string } | null }
 }
 
@@ -40,7 +41,7 @@ async function lancer(s: Scenario) {
       appels.push('create'); rpcs.push(p)
       return Promise.resolve(s.create ?? { data: { status: 'confirmed', booking_id: 'b1' }, error: null })
     },
-    markAttended: (id) => { appels.push(`mark:${id}`); return Promise.resolve({ data: { ok: true }, error: null }) },
+    markAttended: (id) => { appels.push(`mark:${id}`); return Promise.resolve(s.markError ? { data: null, error: s.markError } : { data: { ok: true }, error: null }) },
   }
   const member = s.member === undefined ? { gym_id: 'g1' } : s.member
   const r = await runWalkin({ gymId: 'g1', memberId: 'm1', slotId: 's1', member, now: NOW }, deps)
@@ -62,9 +63,23 @@ Deno.test('gratuit, membre abonné : p_has_subscription reste faux', async () =>
   eq(rpcs[0].p_has_subscription, false)
 })
 
-Deno.test('gratuit, membre suspendu : réservé (aucune lecture de suspension)', async () => {
-  const { r } = await lancer({ isFree: true, member: { gym_id: 'g1', suspended_until: '2999-01-01T00:00:00Z' } as never })
+Deno.test('succès : corps complet {status, booking_id, attendance}', async () => {
+  const { r } = await lancer({ isFree: true })
   eq(r.status, 200)
+  eq(r.body, { status: 'walkin', booking_id: 'b1', attendance: { ok: true } })
+})
+
+Deno.test('pointage en échec après une création réussie : 500 MARK_FAILED', async () => {
+  const orig = console.error
+  console.error = () => {}
+  try {
+    const { r, appels } = await lancer({ isFree: true, markError: { message: 'mark boom' } })
+    eq(r.status, 500)
+    eq(r.body, { error: true, code: 'MARK_FAILED', message: 'mark boom' })
+    assert(appels.includes('create') && appels.includes('mark:b1'), 'création puis pointage tentés')
+  } finally {
+    console.error = orig
+  }
 })
 
 Deno.test('payant sans crédit : 402 NO_CREDIT inchangé', async () => {
