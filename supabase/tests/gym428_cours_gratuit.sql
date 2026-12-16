@@ -152,6 +152,148 @@ BEGIN
          THEN 'VERT' ELSE 'ROUGE' END);
 END $s1$;
 
+-- ═══ SECTION 2 — TÂCHE 2 : create_booking_atomic (cours gratuit) ════════════════════════
+-- Appels directs de la RPC (rôle du banc = postgres). Les appels qui passent p_expect_free
+-- sont en SQL dynamique : sans la migration ils rougissent au lieu de planter.
+DO $s2$
+DECLARE
+  c_gym     uuid := (SELECT id FROM fx WHERE cle = 'gym');
+  v_free    uuid := (SELECT id FROM fx WHERE cle = 'slot_free');
+  v_paid    uuid := (SELECT id FROM fx WHERE cle = 'slot_paid');
+  v_membres uuid[];
+  v_a uuid; v_b uuid; v_c uuid;
+  v_res_free jsonb; v_res_paid jsonb; v_res jsonb;
+  v_credit_b uuid; v_credit_c uuid;
+  v_used_avant int; v_used_apres int;
+  v_bk uuid; v_bk_c uuid;
+  v_status text; v_deb uuid; v_nb bigint; v_obtenu text;
+  v_u uuid;
+BEGIN
+  PERFORM set_config('search_path', 'public', true);
+
+  SELECT array_agg(m ORDER BY m) INTO v_membres FROM (
+    SELECT mg.member_id AS m
+      FROM public.member_gyms mg JOIN public.profiles p ON p.id = mg.member_id
+     WHERE mg.gym_id = c_gym AND p.role = 'member'
+     ORDER BY mg.member_id LIMIT 3) q;
+  v_a := v_membres[1]; v_b := coalesce(v_membres[2], v_membres[1]); v_c := coalesce(v_membres[3], v_membres[1]);
+
+  -- État voulu, DANS la transaction : plus d'abonnement actif, plus de crédit pour A, B, C.
+  FOREACH v_u IN ARRAY ARRAY[v_a, v_b, v_c] LOOP
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = v_u AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = v_u AND gym_id = c_gym;
+  END LOOP;
+  -- B : 2 crédits (utilisés 0). C : 1 crédit (utilisé 1, celui d'une ancienne annulation tardive).
+  INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+  VALUES (c_gym, v_b, 2, 0, now() + interval '30 days') RETURNING id INTO v_credit_b;
+  INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+  VALUES (c_gym, v_c, 1, 1, now() + interval '30 days') RETURNING id INTO v_credit_c;
+
+  -- 21 gratuit, sans abonnement ni crédit
+  BEGIN
+    v_res_free := public.create_booking_atomic(p_member_id => v_a, p_slot_id => v_free, p_gym_id => c_gym, p_has_subscription => false);
+    SELECT debited_credit_id INTO v_deb FROM public.bookings WHERE id = (v_res_free->>'booking_id')::uuid;
+    v_obtenu := (v_res_free->>'status') || ' ; debited_credit_id ' || coalesce(v_deb::text, 'NULL');
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (21, 'gratuit, membre sans abonnement ni crédit : confirmé, rien de débité',
+    'confirmed ; debited_credit_id NULL', v_obtenu,
+    CASE WHEN v_obtenu = 'confirmed ; debited_credit_id NULL' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 22 gratuit, membre avec crédits : credits_used inchangé
+  BEGIN
+    SELECT credits_used INTO v_used_avant FROM public.member_credits WHERE id = v_credit_b;
+    v_res := public.create_booking_atomic(p_member_id => v_b, p_slot_id => v_free, p_gym_id => c_gym, p_has_subscription => false);
+    SELECT credits_used INTO v_used_apres FROM public.member_credits WHERE id = v_credit_b;
+    v_obtenu := (v_res->>'status') || ' ; credits_used ' || v_used_avant || ' -> ' || v_used_apres;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (22, 'gratuit, membre avec crédits : solde inchangé',
+    'confirmed ; credits_used 0 -> 0', v_obtenu,
+    CASE WHEN v_obtenu = 'confirmed ; credits_used 0 -> 0' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 23 réactivation d'une annulation tardive débitée, sur cours gratuit
+  BEGIN
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, debited_credit_id, cancelled_at, is_late_cancel)
+    VALUES (v_c, v_free, c_gym, 'cancelled', v_c::text || '-' || v_free::text, v_credit_c, now(), true)
+    RETURNING id INTO v_bk_c;
+    v_res := public.create_booking_atomic(p_member_id => v_c, p_slot_id => v_free, p_gym_id => c_gym,
+                                          p_has_subscription => false, p_existing_booking_id => v_bk_c);
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk_c;
+    SELECT credits_used INTO v_used_apres FROM public.member_credits WHERE id = v_credit_c;
+    v_obtenu := v_status || ' ; debited_credit_id ' || coalesce(v_deb::text, 'NULL') || ' ; credits_used ' || v_used_apres;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (23, 'gratuit, réactivation : debited_credit_id remis à NULL, solde inchangé',
+    'confirmed ; debited_credit_id NULL ; credits_used 1', v_obtenu,
+    CASE WHEN v_obtenu = 'confirmed ; debited_credit_id NULL ; credits_used 1' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 24 p_expect_free = true sur le créneau payant : not_free, aucune ligne créée
+  BEGIN
+    EXECUTE 'SELECT public.create_booking_atomic(p_member_id => $1, p_slot_id => $2, p_gym_id => $3, p_has_subscription => false, p_expect_free => true)'
+      INTO v_res USING v_a, v_paid, c_gym;
+    SELECT count(*) INTO v_nb FROM public.bookings WHERE member_id = v_a AND slot_id = v_paid;
+    v_obtenu := coalesce(v_res->>'status', 'null') || ' ; lignes bookings ' || v_nb;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (24, 'p_expect_free sur un cours payant : not_free, aucune écriture',
+    'not_free ; lignes bookings 0', v_obtenu,
+    CASE WHEN v_obtenu = 'not_free ; lignes bookings 0' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 25 payant, membre avec crédits : 1 crédit débité (non-régression)
+  BEGIN
+    SELECT credits_used INTO v_used_avant FROM public.member_credits WHERE id = v_credit_b;
+    v_res_paid := public.create_booking_atomic(p_member_id => v_b, p_slot_id => v_paid, p_gym_id => c_gym, p_has_subscription => false);
+    SELECT credits_used INTO v_used_apres FROM public.member_credits WHERE id = v_credit_b;
+    SELECT debited_credit_id INTO v_deb FROM public.bookings WHERE id = (v_res_paid->>'booking_id')::uuid;
+    v_obtenu := 'credits_used ' || v_used_avant || ' -> ' || v_used_apres
+      || ' ; debited_credit_id ' || CASE WHEN v_deb = v_credit_b THEN 'renseigné' ELSE coalesce(v_deb::text, 'NULL') END;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (25, 'payant, membre avec crédits : 1 crédit débité (non-régression)',
+    'credits_used 0 -> 1 ; debited_credit_id renseigné', v_obtenu,
+    CASE WHEN v_obtenu = 'credits_used 0 -> 1 ; debited_credit_id renseigné' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 26 payant, membre sans crédit : NO_CREDIT (non-régression)
+  BEGIN
+    PERFORM public.create_booking_atomic(p_member_id => v_a, p_slot_id => v_paid, p_gym_id => c_gym, p_has_subscription => false);
+    v_obtenu := 'aucune exception';
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM;
+  END;
+  INSERT INTO r VALUES (26, 'payant, membre sans crédit : NO_CREDIT (non-régression)',
+    'exception NO_CREDIT', v_obtenu,
+    CASE WHEN v_obtenu = 'exception NO_CREDIT' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 27 clé free du retour
+  v_obtenu := 'gratuit ' || coalesce(v_res_free->>'free', 'absent') || ' ; payant ' || coalesce(v_res_paid->>'free', 'absent');
+  INSERT INTO r VALUES (27, 'le retour porte free = true sur gratuit, false sur payant',
+    'gratuit true ; payant false', v_obtenu,
+    CASE WHEN v_obtenu = 'gratuit true ; payant false' THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 28 à 30 ACL de la nouvelle signature
+  FOR i IN 1..3 LOOP
+    DECLARE
+      v_role text := (ARRAY['anon', 'authenticated', 'service_role'])[i];
+      v_att  text := CASE WHEN i = 3 THEN 'true' ELSE 'false' END;
+    BEGIN
+      BEGIN
+        v_obtenu := has_function_privilege(v_role,
+          'public.create_booking_atomic(uuid,uuid,uuid,boolean,uuid,boolean,boolean)', 'EXECUTE')::text;
+      EXCEPTION WHEN OTHERS THEN
+        v_obtenu := 'exception ' || SQLERRM;
+      END;
+      INSERT INTO r VALUES (27 + i, 'EXECUTE sur create_booking_atomic (7 paramètres) pour ' || v_role,
+        v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+    END;
+  END LOOP;
+END $s2$;
+
 SELECT n, cas, attendu, obtenu, verdict FROM r ORDER BY n;
 
 ROLLBACK;
