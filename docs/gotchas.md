@@ -9,5 +9,6 @@
 - Lecture d'une grosse Edge Function par MCP (`get_edge_function`) qui déborde → chercher un mot-clé plutôt que tout lire.
 - `delete-account` refuse un compte de test sans Mollie (409 `SUBSCRIPTION_ENGAGED`) → une formule active a `ends_at` futur, même à paiement unique → clôturer la formule avant de supprimer le compte.
 - `set -- $var` en zsh ne découpe pas les mots (pas de word-splitting), la liste reste un seul argument → appels explicites, ou `${=var}` pour forcer le découpage.
+- `supabase start` réutilise le volume Docker de la session précédente : les migrations ne sont PAS rejouées, l'ancienne base (et ses crons) repart → pour une base neuve, `supabase stop --no-backup` avant `supabase start` (GYM-424).
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
