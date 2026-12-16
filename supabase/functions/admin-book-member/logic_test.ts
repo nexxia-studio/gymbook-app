@@ -4,7 +4,7 @@
 //
 // AUCUNE DÉPENDANCE, AUCUN RÉSEAU : les lectures sont des faux qui comptent leurs appels.
 // `index.ts` appelle `Deno.serve()` au chargement et n'est pas importable.
-import { classifyAdminRpcOutcome, evaluateAdminBookingGuards, type AdminBookingDeps } from './logic.ts'
+import { adminRpcParams, classifyAdminRpcOutcome, evaluateAdminBookingGuards, type AdminBookingDeps } from './logic.ts'
 import { buildCreateBookingRpcParams } from '../_shared/booking-guards.ts'
 
 function assert(cond: boolean, msg: string): void {
@@ -215,4 +215,36 @@ Deno.test('RPC : NO_CREDIT 402, SLOT_NOT_FOUND 404, autre erreur 500, full, conf
   eq([ko.status, ko.body.code, ko.body.message], [500, 'BOOKING_FAILED', 'boom'])
   eq(classifyAdminRpcOutcome({ status: 'full' }, null).kind, 'full')
   eq(classifyAdminRpcOutcome({ status: 'confirmed' }, null).kind, 'confirmed')
+})
+
+// ─── paramètres RPC ──────────────────────────────────────────────────────────────────
+Deno.test('adminRpcParams : forcing vrai transmet p_allow_overbook, faux le laisse absent', async () => {
+  const { d } = await lancer({ isFree: true })
+  if (d.kind !== 'proceed') throw new Error('proceed attendu')
+  const ids = { memberId: 'm', slotId: 's1', gymId: 'g1' }
+  const force = adminRpcParams(d, true, ids)
+  eq(force.p_allow_overbook, true)
+  eq(force.p_expect_free, true)
+  eq(force.p_has_subscription, false)
+  assert(!('p_allow_overbook' in adminRpcParams(d, false, ids)), 'p_allow_overbook absent')
+})
+
+Deno.test('adminRpcParams : une réservation annulée est réactivée via p_existing_booking_id', async () => {
+  const { d } = await lancer({ abonnement: true, existing: { id: 'b9', status: 'cancelled' } })
+  if (d.kind !== 'proceed') throw new Error('proceed attendu')
+  const p = adminRpcParams(d, false, { memberId: 'm', slotId: 's1', gymId: 'g1' })
+  eq(p.p_existing_booking_id, 'b9')
+  eq(p.p_has_subscription, true)
+  eq(p.p_expect_free, false)
+})
+
+// ─── cours payant : ordre SUSPENDED / créneau ────────────────────────────────────────
+Deno.test('payant, membre suspendu et créneau d\'une autre salle : WRONG_GYM', async () => {
+  const autre = { id: 's1', gym_id: 'g2', status: 'open', starts_at: FUTUR, activities: {} }
+  eq(refus((await lancer({ suspendu: true, slot: autre })).d).body.code, 'WRONG_GYM')
+})
+
+Deno.test('payant, membre suspendu et créneau annulé : toujours SUSPENDED', async () => {
+  const annule = { id: 's1', gym_id: 'g1', status: 'cancelled', starts_at: FUTUR, activities: {} }
+  eq(refus((await lancer({ suspendu: true, slot: annule })).d).body.code, 'SUSPENDED')
 })

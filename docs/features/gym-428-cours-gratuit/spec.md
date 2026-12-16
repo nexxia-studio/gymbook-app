@@ -22,7 +22,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 | Chemin | Aujourd'hui | Cours gratuit |
 |---|---|---|
 | `create-booking` | SUSPENDED (avant lecture créneau) → téléphone → doublon → plafond → droits → RPC | créneau + `is_free` lus en tête ; SUSPENDED, plafond et droits sautés ; téléphone et doublon gardés ; RPC `p_expect_free` |
-| `admin-book-member` | gardes 2 (SUSPENDED), 6 (plafond), 7 (droits) | idem create-booking ; surbooking gérant inchangé |
+| `admin-book-member` | gardes 2 (SUSPENDED), 6 (plafond), 7 (droits) | idem create-booking ; surbooking gérant inchangé ; la garde du téléphone ne s'applique pas côté gérant (Q3 : elle reste là où elle existait, côté membre) |
 | `mark-attendance` walk-in | 402 `NO_CREDIT` sans droits | pas de débit, la RPC décide |
 | `create_booking_atomic` | débite si `NOT p_has_subscription` | ne débite jamais si gratuit ; `credit_debited:false`, `free:true` |
 | `waitlist_join_atomic` | ne débite pas | inchangé |

@@ -14,6 +14,7 @@
 //   · pas de contrôle téléphone côté gérant (Q3 ne vise que create-booking).
 import {
   bookingGuardsFor,
+  buildCreateBookingRpcParams,
   type BookingGuards,
   FREE_STATUS_CHANGED,
   isNotFreeResult,
@@ -136,4 +137,24 @@ export function classifyAdminRpcOutcome(
     return refuse(500, 'BOOKING_FAILED', msg)
   }
   return rpcResult?.status === 'full' ? { kind: 'full' } : { kind: 'confirmed' }
+}
+
+/**
+ * Paramètres de `create_booking_atomic` pour une décision `proceed`. Passe TOUJOURS par
+ * `buildCreateBookingRpcParams` avec les gardes de la décision. Seul le gérant passe
+ * `p_allow_overbook`, et seulement s'il force (motif contrôlé par l'appelant) : sinon le
+ * paramètre est absent (défaut false côté RPC).
+ */
+export function adminRpcParams(
+  decision: Extract<AdminGuardDecision, { kind: 'proceed' }>,
+  forcing: boolean,
+  ids: { memberId: string; slotId: string; gymId: string },
+): Record<string, unknown> {
+  return buildCreateBookingRpcParams({
+    ...ids,
+    hasSubscription: decision.hasSubscription,
+    existingBookingId: decision.existingBooking?.status === 'cancelled' ? decision.existingBooking.id : null,
+    guards: decision.guards,
+    allowOverbook: forcing ? true : undefined,
+  })
 }

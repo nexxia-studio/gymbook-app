@@ -36,14 +36,13 @@ import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.
 import { notifier, textes } from '../_shared/notify.ts'
 import {
-  buildCreateBookingRpcParams,
   countFutureConfirmedBookings,
   getMaxActiveBookings,
   hasAccessRights,
   hasAvailableCredits,
   readSlotForBooking,
 } from '../_shared/booking-guards.ts'
-import { classifyAdminRpcOutcome, evaluateAdminBookingGuards } from './logic.ts'
+import { adminRpcParams, classifyAdminRpcOutcome, evaluateAdminBookingGuards } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -257,7 +256,7 @@ Deno.serve(async (req) => {
       readSlot: () => readSlotForBooking(
         admin,
         slotId,
-        'starts_at, ends_at, capacity, bookings_count, status, activities(name, max_overbook, requires_coach), coaches(name)',
+        'starts_at, ends_at, capacity, bookings_count, status, activities(name, max_overbook), coaches(name)',
       ),
       findExisting: async () => {
         const { data: existingRows } = await admin
@@ -311,16 +310,8 @@ Deno.serve(async (req) => {
 
     const { data: rpcResult, error: rpcError } = await admin.rpc(
       'create_booking_atomic',
-      buildCreateBookingRpcParams({
-        memberId,
-        slotId,
-        gymId,
-        hasSubscription,
-        existingBookingId: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
-        guards,
-        // Seul le gérant passe p_allow_overbook, et seulement s'il le demande (motif contrôlé plus haut).
-        allowOverbook: forcing ? true : undefined,
-      }),
+      // Seul le gérant passe p_allow_overbook, et seulement s'il le demande (motif contrôlé plus haut).
+      adminRpcParams(decision, forcing, { memberId, slotId, gymId }),
     )
 
     // not_free testé en premier (409), jamais de nouvelle tentative avec p_expect_free = false.
