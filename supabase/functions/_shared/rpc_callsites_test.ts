@@ -13,12 +13,26 @@
 // reçoit un objet littéral au lieu des paramètres construits, ou s'il n'est plus relié à son
 // constructeur. Ajouter un site = l'ajouter ici ET prouver qu'il passe par le constructeur.
 //
+// LIMITES CONNUES :
+//   · l'analyse est TEXTUELLE (pas d'AST) : un littéral de regex contenant une apostrophe ou un
+//     guillemet, ou un gabarit imbriqué complexe, peut tromper le retrait des commentaires ;
+//   · un nom de RPC construit dynamiquement (concaténation, variable) n'est pas vu ;
+//   · la présence du constructeur est vérifiée PAR FICHIER, pas par site d'appel : un second
+//     appel du même fichier qui contournerait le constructeur passerait si le fichier en appelle un ;
+//   · seuls les fichiers .ts sont lus (ni .tsx, .js ni .mjs).
+//
 // LISTE BLANCHE (état au 16/12/2026, lu dans le dépôt) : fichier → RPC → fichier qui appelle
 // le constructeur des paramètres.
 //   create-booking/logic.ts      create_booking_atomic   (bookViaRpc : constructeur dans le même fichier)
 //   admin-book-member/index.ts   create_booking_atomic   (params = adminRpcParams, dans admin-book-member/logic.ts)
 //   mark-attendance/index.ts     create_booking_atomic   (params construits par runWalkin, mark-attendance/logic.ts)
 //   confirm-waitlist/index.ts    promote_waitlist_atomic (params construits par decidePromotion, confirm-waitlist/logic.ts)
+function eq(actual: unknown, expected: unknown): void {
+  const a = JSON.stringify(actual)
+  const e = JSON.stringify(expected)
+  if (a !== e) throw new Error(`attendu : ${e}\n  obtenu  : ${a}`)
+}
+
 const FUNCTIONS_DIR = new URL('..', import.meta.url)
 
 const RPCS = ['create_booking_atomic', 'promote_waitlist_atomic'] as const
@@ -45,12 +59,63 @@ function literalRegex(rpc: string): RegExp {
   return new RegExp(`['"\`]${rpc}['"\`]`, 'g')
 }
 
-// Lit le code SANS commentaires (les commentaires citent souvent le nom entre accents graves).
-// `//` n'est retiré qu'en début de ligne ou après un espace : une URL dans une chaîne reste intacte.
-async function read(rel: string): Promise<string> {
-  const text = await Deno.readTextFile(new URL(rel, FUNCTIONS_DIR))
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+// Retire les commentaires `//` puis `/* */` en un seul passage qui connaît les chaînes
+// ('...', "...", `...`) : un `//` dans une URL ou un `/*` dans `'image/*'` ne coupent rien, et un
+// `/*` dans un commentaire `//` n'ouvre pas de bloc (recovery-redirect.ts:14).
+export function stripComments(text: string): string {
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    const n = text[i + 1]
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1
+      out += text.slice(i, j + 1)
+      i = j + 1
+    } else if (c === '/' && n === '/') {
+      while (i < text.length && text[i] !== '\n') i++
+    } else if (c === '/' && n === '*') {
+      const end = text.indexOf('*/', i + 2)
+      i = end === -1 ? text.length : end + 2
+    } else {
+      out += c
+      i++
+    }
+  }
+  return out
 }
+
+// Lit le code SANS commentaires (les commentaires citent souvent le nom entre accents graves).
+async function read(rel: string): Promise<string> {
+  return stripComments(await Deno.readTextFile(new URL(rel, FUNCTIONS_DIR)))
+}
+
+// `.rpc(` ou la forme typée `.rpc<T>(`, puis le nom ; le second argument ne doit pas ouvrir `{`.
+function rpcCallRegex(rpc: string): RegExp {
+  return new RegExp(`\\.rpc(?:<[^()]*>)?\\(\\s*['"\`]${rpc}['"\`]\\s*,\\s*(\\S)`, 'g')
+}
+
+Deno.test('stripComments : un /* dans un commentaire // ne mange pas le code qui suit', () => {
+  const src = "// 1. l'AASA déclare `/dopamine/*` pour l'app\nconst a = 'create_booking_atomic'\n"
+  eq(stripComments(src), "\nconst a = 'create_booking_atomic'\n")
+})
+
+Deno.test("stripComments : 'image/*' dans une chaîne est conservé, et le code après aussi", () => {
+  const src = "const t = 'image/*'; const u = \"http://x.test/a\"; /* vrai */ const r = 'promote_waitlist_atomic'"
+  eq(stripComments(src), "const t = 'image/*'; const u = \"http://x.test/a\";  const r = 'promote_waitlist_atomic'")
+})
+
+Deno.test('stripComments : un vrai bloc multi-ligne est retiré', () => {
+  eq(stripComments('a /* x\n y */ b'), 'a  b')
+})
+
+Deno.test('forme typée .rpc<T>( détectée, objet littéral compris', () => {
+  const re = () => rpcCallRegex('create_booking_atomic')
+  eq([...("await admin.rpc<Foo>('create_booking_atomic', params)").matchAll(re())].map((m) => m[1]), ['p'])
+  eq([...("await admin.rpc<Foo>('create_booking_atomic', { a: 1 })").matchAll(re())].map((m) => m[1]), ['{'])
+  eq([...("await admin.rpc('create_booking_atomic', params)").matchAll(re())].length, 1)
+})
 
 Deno.test('create_booking_atomic et promote_waitlist_atomic : appelées seulement depuis la liste blanche', async () => {
   const trouves: string[] = []
@@ -75,9 +140,7 @@ Deno.test('create_booking_atomic et promote_waitlist_atomic : appelées seulemen
 Deno.test('sites autorisés : jamais d\'objet littéral en paramètres, et constructeur appelé', async () => {
   for (const [file, a] of Object.entries(ALLOWED)) {
     const text = await read(file)
-    // `.rpc(` puis le nom ; le second argument ne doit pas ouvrir un objet littéral `{`.
-    const re = new RegExp(`\\.rpc\\(\\s*['"\`]${a.rpc}['"\`]\\s*,\\s*(\\S)`, 'g')
-    for (const m of text.matchAll(re)) {
+    for (const m of text.matchAll(rpcCallRegex(a.rpc))) {
       if (m[1] === '{') throw new Error(`${file} : ${a.rpc} reçoit un objet littéral, pas les paramètres du constructeur`)
     }
     if (!(await read(a.builderIn)).includes(a.builder)) {
