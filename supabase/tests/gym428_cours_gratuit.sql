@@ -1204,121 +1204,27 @@ BEGIN
 END $s4$;
 
 -- ═══ SECTION 5 — TÂCHE 4 bis : reset_noshow_counters ignore les cours gratuits ══════════
--- ATTENTION : reset_noshow_counters() n'a pas de paramètre et agit sur TOUS les profils de TOUTES
--- les salles (UPDATE profiles SET noshow_count = 0 pour chaque profil éligible, partout). Les
--- écritures hors 5ba sont donc possibles ici, annulées par le ROLLBACK final (triggers déployés
--- connus sur profiles : trg_profiles_updated, trg_track_consent ; aucun appel réseau connu). Le banc
--- ne lit que le noshow_count de SES membres de test, jamais les lignes retournées. Staging seulement.
--- Sans la migration 20261217140000 : 61 et 63 rouges (le no_show / l'annulation tardive gratuit récent
--- ancre la date), 62 et 64 à 66 verts (témoin payant, ACL déployées).
+-- reset_noshow_counters() n'a pas de paramètre et met à jour les profils de TOUTES les salles :
+-- écritures hors 5ba exclues des bancs staging. Cas 61 à 63 NON JOUÉS (à vérifier en recette,
+-- voir plan tâche 12) ; cas 67 en lecture seule sur la définition déployée ; 64 à 66 ACL.
+-- Sans la migration 20261217140000 : 67 rouge, 64 à 66 verts (ACL déployées).
 DO $s5$
 DECLARE
-  c_gym     uuid := (SELECT id FROM fx WHERE cle = 'gym');
-  m_a       uuid := (SELECT id FROM fx WHERE cle = 'm_a');
-  m_b       uuid := (SELECT id FROM fx WHERE cle = 'm_b');
-  m_c       uuid := (SELECT id FROM fx WHERE cle = 'm_c');
-  v_manque  boolean := EXISTS (SELECT 1 FROM fx WHERE cle = 'manque_membres');
-  v_act_f   uuid := (SELECT id FROM fx WHERE cle = 'act_free');
-  v_act_p   uuid := (SELECT id FROM fx WHERE cle = 'act_paid');
-  v_att     text;
   v_obtenu  text;
-  v_slot    uuid;
-  v_slot2   uuid;
-  v_cnt     integer;
-  v_rad     integer;
+  v_att     text;
   v_role    text;
+  v_def     text;
   i         int;
+  c_raison  constant text := 'non joué : l''appel met à jour les profils de toutes les salles ; écritures hors 5ba exclues des bancs staging ; à vérifier en recette';
 BEGIN
   PERFORM set_config('search_path', 'public', true);
-  SELECT COALESCE(nr.reset_after_days, 90) INTO v_rad FROM public.noshow_rules nr WHERE nr.gym_id = c_gym;
-  IF NOT FOUND THEN v_rad := 90; END IF;
 
-  -- 61 no_show payant ancien + no_show gratuit récent : la remise à zéro n'est pas repoussée
-  v_att := 'noshow_count 1 -> 0';
-  v_obtenu := NULL;
-  BEGIN
-    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
-    -- le membre ne doit porter aucun autre incident : ses no_show et annulations tardives sont neutralisés
-    UPDATE public.bookings SET status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), is_late_cancel = false
-     WHERE member_id = m_a AND gym_id = c_gym AND (status = 'no_show' OR is_late_cancel IS TRUE);
-    DELETE FROM public.penalties WHERE member_id = m_a AND gym_id = c_gym;
-    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 1, updated_at = now() WHERE id = m_a;
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_p, now() - (v_rad + 5) * interval '1 day', now() - (v_rad + 5) * interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
-    VALUES (m_a, v_slot, c_gym, 'no_show', m_a::text || '-' || v_slot::text);
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_f, now() - interval '1 day', now() - interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot2;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
-    VALUES (m_a, v_slot2, c_gym, 'no_show', m_a::text || '-' || v_slot2::text);
-    PERFORM * FROM public.reset_noshow_counters();
-    SELECT noshow_count INTO v_cnt FROM public.profiles WHERE id = m_a;
-    v_obtenu := 'noshow_count 1 -> ' || v_cnt;
-  EXCEPTION WHEN OTHERS THEN
-    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
-  END;
   INSERT INTO r VALUES (61, 'no_show payant ancien + no_show gratuit récent : la remise à zéro n''est pas repoussée',
-    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
-
-  -- 62 no_show payant ancien + no_show PAYANT récent (témoin) : compteur conservé
-  v_att := 'noshow_count 1 -> 1';
-  v_obtenu := NULL;
-  BEGIN
-    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
-    -- le membre ne doit porter aucun autre incident : ses no_show et annulations tardives sont neutralisés
-    UPDATE public.bookings SET status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), is_late_cancel = false
-     WHERE member_id = m_b AND gym_id = c_gym AND (status = 'no_show' OR is_late_cancel IS TRUE);
-    DELETE FROM public.penalties WHERE member_id = m_b AND gym_id = c_gym;
-    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 1, updated_at = now() WHERE id = m_b;
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_p, now() - (v_rad + 5) * interval '1 day', now() - (v_rad + 5) * interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
-    VALUES (m_b, v_slot, c_gym, 'no_show', m_b::text || '-' || v_slot::text);
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_p, now() - interval '1 day', now() - interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot2;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
-    VALUES (m_b, v_slot2, c_gym, 'no_show', m_b::text || '-' || v_slot2::text);
-    PERFORM * FROM public.reset_noshow_counters();
-    SELECT noshow_count INTO v_cnt FROM public.profiles WHERE id = m_b;
-    v_obtenu := 'noshow_count 1 -> ' || v_cnt;
-  EXCEPTION WHEN OTHERS THEN
-    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
-  END;
+    'noshow_count 1 -> 0', c_raison, 'NON JOUÉ');
   INSERT INTO r VALUES (62, 'no_show payant ancien + no_show PAYANT récent (témoin) : compteur conservé',
-    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
-
-  -- 63 no_show payant ancien + annulation tardive gratuite récente : la remise à zéro n'est pas repoussée
-  v_att := 'noshow_count 1 -> 0';
-  v_obtenu := NULL;
-  BEGIN
-    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
-    -- le membre ne doit porter aucun autre incident : ses no_show et annulations tardives sont neutralisés
-    UPDATE public.bookings SET status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), is_late_cancel = false
-     WHERE member_id = m_c AND gym_id = c_gym AND (status = 'no_show' OR is_late_cancel IS TRUE);
-    DELETE FROM public.penalties WHERE member_id = m_c AND gym_id = c_gym;
-    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 1, updated_at = now() WHERE id = m_c;
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_p, now() - (v_rad + 5) * interval '1 day', now() - (v_rad + 5) * interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
-    VALUES (m_c, v_slot, c_gym, 'no_show', m_c::text || '-' || v_slot::text);
-    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
-    VALUES (c_gym, v_act_f, now() - interval '1 day', now() - interval '1 day' + interval '1 hour', 8, 'scheduled')
-    RETURNING id INTO v_slot2;
-    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, cancelled_at, is_late_cancel)
-    VALUES (m_c, v_slot2, c_gym, 'cancelled', m_c::text || '-' || v_slot2::text, now() - interval '1 day', true);
-    PERFORM * FROM public.reset_noshow_counters();
-    SELECT noshow_count INTO v_cnt FROM public.profiles WHERE id = m_c;
-    v_obtenu := 'noshow_count 1 -> ' || v_cnt;
-  EXCEPTION WHEN OTHERS THEN
-    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
-  END;
+    'noshow_count 1 -> 1', c_raison, 'NON JOUÉ');
   INSERT INTO r VALUES (63, 'no_show payant ancien + annulation tardive gratuite récente : la remise à zéro n''est pas repoussée',
-    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+    'noshow_count 1 -> 0', c_raison, 'NON JOUÉ');
 
   -- 64 à 66 ACL de reset_noshow_counters
   FOR i IN 1..3 LOOP
@@ -1332,6 +1238,17 @@ BEGIN
     INSERT INTO r VALUES (63 + i, 'EXECUTE sur reset_noshow_counters pour ' || v_role,
       v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
   END LOOP;
+  -- 67 lecture seule : la définition déployée exclut les cours gratuits, filtre de salle compris
+  v_att := 'true';
+  BEGIN
+    v_def := pg_get_functiondef('public.reset_noshow_counters'::regproc);
+    v_obtenu := (position('NOT COALESCE(a.is_free, false)' IN v_def) > 0
+                 AND position('a.gym_id = s.gym_id' IN v_def) > 0)::text;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (67, 'définition de reset_noshow_counters : NOT COALESCE(a.is_free, false) et a.gym_id = s.gym_id',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 END $s5$;
 
 SELECT n, cas, attendu, obtenu, verdict FROM r ORDER BY n;

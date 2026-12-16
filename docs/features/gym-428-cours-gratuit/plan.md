@@ -85,7 +85,7 @@ Règles du lot :
   - Fini quand : `deno test --no-check` de `logic_test.ts` et `handler_test.ts` verts.
 
 - [ ] **11. Dashboard : case et repère** (pas [security] : écrit via la policy existante, aucune logique serveur)
-  - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useMemberDiscipline.ts` (`lastNoShowAt`, ~l.102 : ignorer les cours gratuits, aligné sur `reset_noshow_counters`), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
+  - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useMemberDiscipline.ts` (`lastNoShowAt`, ~l.156 : ignorer les cours gratuits, aligné sur `reset_noshow_counters`), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
   - Contenu : case « Cours gratuit (0 crédit) » (modèle `requiresCoach`) ; avertissement si l'activité a des réservations à venir et que la case change (Q4) ; pastille « Gratuit » sur le créneau ; skill `nexxia-design`, thème existant, pas de tiret long.
   - Test d'abord : `apps/dashboard/src/tests/gym428-activity-free.test.ts` (tsx) sur le mapping `useActivities` (is_free lu et écrit) et sur le libellé de pastille.
   - Fini quand : test vert, `npm run build` vert dans `apps/dashboard`.
@@ -94,6 +94,7 @@ Règles du lot :
   - Fichiers : `docs/recettes/gym-428-cours-gratuit.md`
   - Contenu : ordre de déploiement staging après fusion de la PR dans `develop` et `git pull` : migrations 1 → 4 (staging uniquement), puis fonctions `create-booking`, `admin-book-member`, `mark-attendance`, `cancel-booking`, `admin-stop-subscription`. Les migrations précèdent les fonctions (le paramètre `p_expect_free` a un défaut, l'ancien code reste compatible). Prod : uniquement sur GO d'Antoine, le 22/12.
   - Avant d'appliquer chaque migration, sur la base cible : `SELECT oid::regprocedure FROM pg_proc WHERE proname = 'create_booking_atomic';` (exactement une ligne attendue) ; idem pour `promote_waitlist_atomic` (une seule surcharge, `(uuid)`) et `mark_attendance_atomic`. Après application : relire `obj_description` de la fonction (le commentaire déployé doit être conservé, phrase GYM-428 ajoutée).
+  - Vérification manuelle du reset (cas 61 à 63 du banc non jouables, la fonction écrit dans toutes les salles) : après application de la migration 4 bis sur le staging, avec un membre de test de 5ba à `noshow_count` 1, un no_show payant ancien (créneau à plus de `reset_after_days` jours) et un no_show gratuit récent : lancer `reset_noshow_counters()` et vérifier que son compteur passe à 0 ; avec un no_show payant récent à la place, il reste à 1.
   - Fini quand : `/qa gym-428-cours-gratuit` vert sur les scénarios a à h.
 
 ## Dépendances
