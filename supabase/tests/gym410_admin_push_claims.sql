@@ -89,7 +89,7 @@ BEGIN
   ASSERT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.claim_admin_push(uuid,uuid,uuid,text)'::regprocedure), '9. SECURITY DEFINER';
 END $$;
 
--- 10. un membre authentifié d'une autre salle ne voit rien (RLS, sans policy)
+-- 10. le rôle authenticated n'a aucun accès à la table (droits retirés, aucune policy)
 SET LOCAL ROLE authenticated;
 DO $$
 BEGIN

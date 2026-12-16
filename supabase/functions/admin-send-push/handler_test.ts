@@ -168,6 +168,12 @@ Deno.test('GYM-410 : la revendication porte le gérant du JWT et la salle de l�
   eq(m.appels.filter((a) => a.startsWith('claim')), [`claim:admin-1:${GYM}:${MEMBRE}:${CORPS.body}`])
 })
 
+Deno.test('GYM-410 : la clé porte le corps rogné (un espace final ne contourne pas la fenêtre)', async () => {
+  const m = monde()
+  await sendPushWith({ ...CORPS, body: `  ${CORPS.body} \n` }, m.deps)
+  eq(m.appels.filter((a) => a.startsWith('claim')), [`claim:admin-1:${GYM}:${MEMBRE}:${CORPS.body}`])
+})
+
 Deno.test('GYM-410 : aucune revendication avant l’appartenance prouvée', async () => {
   for (const o of [{ user: null }, { caller: { role: 'member', gym_id: GYM } }, { membre: false }]) {
     const m = monde(o)

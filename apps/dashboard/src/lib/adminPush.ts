@@ -47,21 +47,9 @@ export function pushMessageBody(saisie: string): string | null {
   return texte
 }
 
-/**
- * GYM-410 — verrou synchrone contre le double clic. `pushSending` (state React) désactive
- * le bouton, mais seulement au rendu suivant : deux clics dans le même tick lisent encore
- * `false`. Ce verrou, lui, est posé immédiatement.
- */
-export function createSendLock(): { tryAcquire(): boolean; release(): void } {
-  let pris = false
-  return {
-    tryAcquire() {
-      if (pris) return false
-      pris = true
-      return true
-    },
-    release() {
-      pris = false
-    },
-  }
+
+/** GYM-410 — un doublon refusé par le serveur n'a rien envoyé : il ne se journalise pas
+ *  (le journal ne doit pas affirmer un envoi qui n'a pas eu lieu). */
+export function shouldLogPush(outcome: PushOutcome): boolean {
+  return outcome !== 'already_sent'
 }

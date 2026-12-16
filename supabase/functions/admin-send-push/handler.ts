@@ -68,7 +68,11 @@ export async function sendPushWith(corps: unknown, deps: SendPushDeps): Promise<
   // 200 `ok: true`, un dashboard antérieur affiche « envoyé », ce qui est vrai.
   // Clé : le gérant du JWT, la salle de l'appelant, le membre, le corps. Rien du corps
   // de requête hormis le membre (déjà prouvé) et le texte.
-  const claimId = await deps.claim(user.id, caller.gym_id, memberId, body)
+  // ⚠️ Une revendication EN COURS compte déjà : une 2e requête (autre onglet) pendant que la
+  // 1re est dans notifier reçoit « déjà envoyé ». Si la 1re échoue ensuite, rien n'est dans
+  // la boîte alors que l'onglet 2 a affiché un succès. Rare, accepté (GYM-410).
+  // Clé sur le corps rogné : un espace final ne contourne pas la fenêtre.
+  const claimId = await deps.claim(user.id, caller.gym_id, memberId, body.trim())
   if (claimId === null) return { status: 200, body: { ok: true, code: 'ALREADY_SENT_RECENTLY' } }
   // Symétrie : le message n'est pas dans la boîte → la revendication est rendue, sinon le
   // renvoi du gérant serait pris pour un doublon pendant 30 s. Une libération en panne ne

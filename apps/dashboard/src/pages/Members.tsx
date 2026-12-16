@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { edgeErrorMessage } from '@/lib/edgeErrors'
 import { Search, ShieldOff, Bell, MoreVertical, Plus, Check, AlertTriangle, XCircle } from 'lucide-react'
@@ -19,7 +19,7 @@ import { displayEmail, hasPhone } from '@/lib/memberContact'
 import { useGymAdminActions } from '@/hooks/useGymAdminActions'
 import { useGymStore } from '@/stores/useGymStore'
 import { useToastStore } from '@/hooks/useToast'
-import { ADMIN_PUSH_BODY_MAX, createSendLock, pushMessageBody, pushOutcomeKey } from '@/lib/adminPush'
+import { ADMIN_PUSH_BODY_MAX, pushMessageBody, pushOutcomeKey } from '@/lib/adminPush'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 
 function nameToColor(name: string): string {
@@ -429,7 +429,7 @@ export default function Members() {
   const [pushSending, setPushSending] = useState(false)
   // GYM-410 — `pushSending` ne bloque qu'au rendu suivant : deux clics dans le même tick
   // passaient tous deux. Le verrou, lui, est pris immédiatement.
-  const [pushLock] = useState(createSendLock)
+  const pushLockRef = useRef(false)
   // Chiffres du refus SERVEUR. La bannière, elle, s'appuie sur `totalCount` déjà chargé
   // par useMembers — même prédicat que la garde serveur (role='member', deleted_at IS
   // NULL), donc aucune requête supplémentaire et aucun risque de compter autre chose.
@@ -452,7 +452,8 @@ export default function Members() {
   async function handlePushConfirm() {
     const member = pushTarget
     const body = pushMessageBody(pushText)
-    if (!member || body === null || !pushLock.tryAcquire()) return
+    if (!member || body === null || pushLockRef.current) return
+    pushLockRef.current = true
     setPushSending(true)
     try {
       // GYM-219 — le succès n'est plus affirmé sans preuve : le toast suit le résultat.
@@ -469,7 +470,7 @@ export default function Members() {
       addToast(t(pushOutcomeKey(res.outcome)))
       setPushTarget(null)
     } finally {
-      pushLock.release()
+      pushLockRef.current = false
       setPushSending(false)
     }
   }

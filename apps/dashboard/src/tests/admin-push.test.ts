@@ -8,7 +8,7 @@ import i18next, { type TFunction } from 'i18next'
 import fr from '../locales/fr.json'
 import en from '../locales/en.json'
 import { edgeErrorMessage } from '../lib/edgeErrors'
-import { ADMIN_PUSH_BODY_MAX, PUSH_OUTCOMES, createSendLock, pushMessageBody, pushOutcome, pushOutcomeKey } from '../lib/adminPush'
+import { ADMIN_PUSH_BODY_MAX, PUSH_OUTCOMES, pushMessageBody, pushOutcome, pushOutcomeKey, shouldLogPush } from '../lib/adminPush'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -76,12 +76,9 @@ eq('1000 caractères utiles → accepté', pushMessageBody('a'.repeat(1000))?.le
 eq('1000 caractères entourés d’espaces → accepté', pushMessageBody(`  ${'a'.repeat(1000)}  `)?.length, 1000)
 eq('1001 caractères utiles → refusé', pushMessageBody('a'.repeat(1001)), null)
 
-console.log('\nCAS 4 bis : GYM-410, un double clic ne lance qu’un envoi')
-const verrou = createSendLock()
-eq('premier clic → envoi', verrou.tryAcquire(), true)
-eq('second clic dans le même tick → ignoré', verrou.tryAcquire(), false)
-verrou.release()
-eq('après la réponse → un nouvel envoi est possible', verrou.tryAcquire(), true)
+console.log('\nCAS 4 bis : GYM-410, un doublon refusé ne se journalise pas')
+eq('déjà envoyé → pas de ligne au journal', shouldLogPush('already_sent'), false)
+for (const o of PUSH_OUTCOMES.filter((x) => x !== 'already_sent')) eq(`${o} → journalisé`, shouldLogPush(o), true)
 
 console.log('\nCAS 5 : les textes de la modale')
 const CLES_MODALE = ['title', 'label', 'hint', 'send', 'sending', 'cancel']
