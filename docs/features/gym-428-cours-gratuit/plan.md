@@ -36,6 +36,12 @@ Règles du lot :
   - Test d'abord : « no-show gratuit : compteur et penalties inchangés » ; « no_show → attended gratuit : compteur inchangé » ; « no-show payant : pénalité créée (non-régression) ».
   - Fini quand : banc vert.
 
+- [ ] **4 bis. `reset_noshow_counters` : les cours gratuits n'ancrent pas la remise à zéro** [security]
+  - Fichiers : `supabase/migrations/20261217140000_gym428_reset_noshow_free.sql`, banc section 5
+  - Contenu : `last_incident` exclut les réservations dont l'activité est gratuite (`LEFT JOIN activities` filtré sur la salle du créneau, `(no_show OR is_late_cancel) AND NOT COALESCE(is_free, false)`). `eligible` et `updated` inchangés, ACL rejouées. Sinon un no-show gratuit repousserait la remise à zéro, contre la décision « pas de pénalité sur un cours gratuit ».
+  - Test d'abord : « no_show payant ancien + no_show gratuit récent : compteur remis à 0 » ; « no_show payant récent (témoin) : compteur conservé » ; « annulation tardive gratuite récente : compteur remis à 0 ».
+  - Fini quand : banc vert (la fonction agit sur toutes les salles, annulé par le ROLLBACK).
+
 - [ ] **5. Gardes partagées : lecture du caractère gratuit et plafond** [security]
   - Fichiers : `supabase/functions/_shared/booking-guards.ts`, `supabase/functions/_shared/booking-guards_test.ts`
   - Contenu : `readSlotForBooking(admin, slotId)` → `{ slot, isFree }` (jointure `activities(is_free)`, filtre `gym_id` conservé par l'appelant) ; fonction pure `bookingGuardsFor({ isFree })` → liste des gardes à appliquer (`suspended`, `maxBookings`, `accessRights` sautées si gratuit ; `phone`, `duplicate` gardées). `countFutureConfirmedBookings` exclut les réservations dont l'activité est gratuite (Q1).
@@ -68,7 +74,7 @@ Règles du lot :
 
 - [ ] **9. `cancel-booking` : pas de pénalité tardive sur un cours gratuit** [security]
   - Fichiers : `supabase/functions/cancel-booking/index.ts`
-  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit). `cancel-booking` ne rembourse jamais, y compris le repli legacy LIFO, une réservation dont l'activité est gratuite.
+  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit). L'annulation tardive d'un cours gratuit pose `is_late_cancel = false` (sinon elle ancrerait la remise à zéro du compteur, voir 4 bis). `cancel-booking` ne rembourse jamais, y compris le repli legacy LIFO, une réservation dont l'activité est gratuite.
   - Test d'abord : logique pure « annulation tardive gratuite → aucune pénalité » ; « annulation tardive payante → pénalité (non-régression) ».
   - Fini quand : tests verts.
 
@@ -79,7 +85,7 @@ Règles du lot :
   - Fini quand : `deno test --no-check` de `logic_test.ts` et `handler_test.ts` verts.
 
 - [ ] **11. Dashboard : case et repère** (pas [security] : écrit via la policy existante, aucune logique serveur)
-  - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
+  - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useMemberDiscipline.ts` (`lastNoShowAt`, ~l.102 : ignorer les cours gratuits, aligné sur `reset_noshow_counters`), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
   - Contenu : case « Cours gratuit (0 crédit) » (modèle `requiresCoach`) ; avertissement si l'activité a des réservations à venir et que la case change (Q4) ; pastille « Gratuit » sur le créneau ; skill `nexxia-design`, thème existant, pas de tiret long.
   - Test d'abord : `apps/dashboard/src/tests/gym428-activity-free.test.ts` (tsx) sur le mapping `useActivities` (is_free lu et écrit) et sur le libellé de pastille.
   - Fini quand : test vert, `npm run build` vert dans `apps/dashboard`.
