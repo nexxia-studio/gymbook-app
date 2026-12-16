@@ -27,4 +27,4 @@ Base neuve : la commande lit `project_url` (ex. `https://<ref>.supabase.co`) et 
 
 ## Preuve (base locale neuve, 16/12)
 
-`supabase/tests/gym424_aucun_appel_prod.sql` : 7 contrôles verts. Tâches de 16:00 (`send-booking-reminders`, `process-no-shows`) : `succeeded`, `0 rows`, `net._http_response` vide. Base arrêtée (`supabase stop --no-backup`).
+`supabase/tests/gym424_aucun_appel_prod.sql` : 8 contrôles verts (refus de tourner si le coffre-fort contient déjà un secret). Tâches de 16:00 (`send-booking-reminders`, `process-no-shows`) : `succeeded`, `0 rows`, `net._http_response` vide. Base arrêtée (`supabase stop --no-backup`).

@@ -10,6 +10,19 @@
 --
 -- Attendu : `ok` vrai sur toutes les lignes.
 
+\set ON_ERROR_STOP on
+
+-- Garde-fou : le contrôle 5 exécute les vraies commandes cron. Sur une base qui a déjà ses
+-- secrets (staging, prod), il mettrait de vraies requêtes en file : on refuse d'aller plus loin.
+DO $garde$
+BEGIN
+  IF EXISTS (SELECT 1 FROM vault.secrets
+              WHERE name IN ('project_url', 'internal_functions_secret', 'notify_waitlist_url')) THEN
+    RAISE EXCEPTION 'GYM-424 : coffre-fort déjà rempli, ce test ne tourne que sur une base locale neuve';
+  END IF;
+END
+$garde$;
+
 BEGIN;
 
 -- Contrôle 5 : avec un coffre-fort rempli, chaque tâche appelle l'URL lue dans le coffre-fort
