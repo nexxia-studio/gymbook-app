@@ -23,8 +23,9 @@
 -- DURCISSEMENT HORS PÉRIMÈTRE STRICT (défense en profondeur) : les deux UPDATE de member_credits
 --   (excused rembourse, retour redébite) ajoutent AND member_id = v_booking.member_id AND
 --   gym_id = v_booking.gym_id. Chemin normal inchangé (le crédit débité appartient au membre et à la
---   salle de la réservation). Si la ligne n'est pas trouvée, le comportement déployé est conservé :
---   l'UPDATE ne touche rien et v_credit_movement est posé quand même.
+--   salle de la réservation). credit_movement n'est posé (IF FOUND) que si l'UPDATE a touché une ligne :
+--   un crédit étranger ou absent ne laisse annoncer ni remboursement ni débit (NULL). Aucun lecteur
+--   de credit_movement dans le dépôt (mark-attendance renvoie le résultat tel quel).
 -- LIMITE CONNUE (décision cockpit à venir, aucun changement de code ici) : is_free est lu au moment
 --   de l'appel. Si l'activité bascule payant <-> gratuit entre le no-show et son re-pointage
 --   (retour depuis no_show), le compteur n'est pas symétrique : payant -> gratuit laisse un
@@ -106,7 +107,9 @@ BEGIN
       WHERE id = v_booking.debited_credit_id
         AND member_id = v_booking.member_id
         AND gym_id = v_booking.gym_id;
-      v_credit_movement := 'refunded';
+      IF FOUND THEN
+        v_credit_movement := 'refunded';
+      END IF;
     ELSIF v_prev = 'excused' AND p_new_status IN ('attended', 'no_show') THEN
       UPDATE member_credits
       SET credits_used = LEAST(credits_used + 1, credits_total),
@@ -114,7 +117,9 @@ BEGIN
       WHERE id = v_booking.debited_credit_id
         AND member_id = v_booking.member_id
         AND gym_id = v_booking.gym_id;
-      v_credit_movement := 'debited';
+      IF FOUND THEN
+        v_credit_movement := 'debited';
+      END IF;
     END IF;
   END IF;
 

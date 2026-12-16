@@ -1192,7 +1192,7 @@ BEGIN
     v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 
   -- 60 réservation de m_a portant le debited_credit_id d'un crédit de m_b (même salle) : excused ne crédite pas m_b
-  v_att := 'updated ; booking excused ; credit_movement refunded ; credits_used m_b 1 -> 1';
+  v_att := 'updated ; booking excused ; credit_movement NULL ; credits_used m_b 1 -> 1';
   v_obtenu := NULL; v_res := NULL;
   BEGIN
     IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
