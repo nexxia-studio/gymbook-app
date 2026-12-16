@@ -29,7 +29,7 @@ CREATE TABLE public.admin_push_claims (
 
 ALTER TABLE public.admin_push_claims ENABLE ROW LEVEL SECURITY;
 
-CREATE INDEX admin_push_claims_key_idx ON public.admin_push_claims (sender_id, member_id, body_hash, created_at);
+CREATE INDEX admin_push_claims_key_idx ON public.admin_push_claims (sender_id, gym_id, member_id, body_hash, created_at);
 CREATE INDEX admin_push_claims_gym_id_idx ON public.admin_push_claims (gym_id);
 CREATE INDEX admin_push_claims_created_at_idx ON public.admin_push_claims (created_at);
 
@@ -37,8 +37,8 @@ CREATE INDEX admin_push_claims_created_at_idx ON public.admin_push_claims (creat
 REVOKE ALL ON TABLE public.admin_push_claims FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, DELETE ON TABLE public.admin_push_claims TO service_role;
 
--- Rend l'id de la revendication, ou NULL si un message identique (même gérant, même membre,
--- même corps) est revendiqué depuis moins de 30 s. Fenêtre fixe, non réglable par l'appelant.
+-- Rend l'id de la revendication, ou NULL si un message identique (même gérant, même salle,
+-- même membre, même corps) est revendiqué depuis moins de 30 s. Fenêtre fixe, non réglable par l'appelant.
 CREATE FUNCTION public.claim_admin_push(
   p_sender_id uuid,
   p_gym_id    uuid,
@@ -47,7 +47,7 @@ CREATE FUNCTION public.claim_admin_push(
 ) RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_hash text := md5(p_body);
@@ -60,7 +60,7 @@ BEGIN
 
   -- Sérialise les envois identiques : la seconde requête attend la fin de la première.
   PERFORM pg_advisory_xact_lock(
-    hashtextextended('claim_admin_push:' || p_sender_id || ':' || p_member_id || ':' || v_hash, 0)
+    hashtextextended('claim_admin_push:' || p_sender_id || ':' || p_gym_id || ':' || p_member_id || ':' || v_hash, 0)
   );
   -- Lu APRÈS le verrou (now() daterait le début de la transaction, avant l'attente).
   v_now := clock_timestamp();
@@ -68,6 +68,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM admin_push_claims
      WHERE sender_id = p_sender_id
+       AND gym_id = p_gym_id
        AND member_id = p_member_id
        AND body_hash = v_hash
        AND created_at > v_now - interval '30 seconds'

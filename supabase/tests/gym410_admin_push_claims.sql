@@ -14,6 +14,7 @@ BEGIN;
 DO $$
 DECLARE
   v_gym    uuid := gen_random_uuid();
+  v_gym2   uuid := gen_random_uuid();
   v_admin  uuid := gen_random_uuid();
   v_admin2 uuid := gen_random_uuid();
   v_member uuid := gen_random_uuid();
@@ -48,6 +49,22 @@ BEGIN
   -- 4. autre gérant, même texte : accepté (la clé est le gérant, pas la salle)
   c4 := public.claim_admin_push(v_admin2, v_gym, v_member, 'Salle fermée lundi.');
   ASSERT c4 IS NOT NULL, '4. un autre gérant doit passer';
+
+  -- 4 bis. même gérant, autre salle active, même texte : accepté (rien n'est parti là-bas)
+  EXECUTE (
+    SELECT format('INSERT INTO public.nexxia_gyms (id%s) VALUES (%L%s)',
+                  coalesce(string_agg(', ' || quote_ident(column_name), '' ORDER BY ordinal_position), ''),
+                  v_gym2,
+                  coalesce(string_agg(', ' || CASE WHEN data_type IN ('text', 'character varying') THEN quote_literal('banc-gym410-b')
+                                                    WHEN data_type = 'uuid' THEN quote_literal(gen_random_uuid()::text) || '::uuid'
+                                                    WHEN data_type = 'boolean' THEN 'false'
+                                                    ELSE '0' END, '' ORDER BY ordinal_position), ''))
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'nexxia_gyms'
+       AND is_nullable = 'NO' AND column_default IS NULL AND column_name <> 'id'
+  );
+  ASSERT public.claim_admin_push(v_admin, v_gym2, v_member, 'Salle fermée lundi.') IS NOT NULL,
+         '4 bis. une autre salle du même gérant doit passer';
 
   -- 5. revendication libérée (ligne non écrite) : le renvoi passe
   DELETE FROM public.admin_push_claims WHERE id = c1;
