@@ -23,7 +23,7 @@ concurrency:
 
 env:
   DENO_VERSION: 2.9.3
-  NODE_VERSION: '22'
+  NODE_VERSION: '22.23.5'
 
 jobs:
   edge-functions:
@@ -74,7 +74,7 @@ jobs:
           mapfile -t bancs < <(find supabase/functions -name '*_test.ts' | sort)
           deno test --no-check --no-prompt "${bancs[@]}" 2>&1 | tee bancs.log
           status=${PIPESTATUS[0]}
-          summary=$(grep -E '^(ok|FAILED) \|' bancs.log | sed 's/\x1b\[[0-9;]*m//g' | tail -1)
+          summary=$(sed 's/\x1b\[[0-9;]*m//g' bancs.log | grep -E '^(ok|FAILED) \|' | tail -1)
           echo "Bancs : ${#bancs[@]} fichiers, $summary"
           echo "### Bancs Deno : ${#bancs[@]} fichiers, $summary" >> "$GITHUB_STEP_SUMMARY"
           exit $status
