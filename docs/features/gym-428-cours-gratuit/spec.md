@@ -1,6 +1,6 @@
 # Spec — GYM-428 Cours gratuit
 
-**Créée le** : 16/12/2026 · **Statut** : brouillon (questions 1 à 4 à valider par le cockpit) · **Plan** : `plan.md` · **Ticket** : GYM-428
+**Créée le** : 16/12/2026 · **Statut** : validée (cockpit, 16/12) · **Plan** : `plan.md` · **Ticket** : GYM-428
 
 ## Objectif
 Le gérant marque une activité « gratuite » : tout membre de la salle réserve ses créneaux sans abonnement ni crédit, sans rien débiter. Premier usage : running social Dopamine du 26/12 à 11h (staging 21/12, prod 22/12 sur GO d'Antoine).
@@ -28,7 +28,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 | `waitlist_join_atomic` | ne débite pas | inchangé |
 | `promote_waitlist_atomic` | plafond puis débit, `NO_CREDIT` → skipped | gratuit : pas de plafond, pas de débit, promu |
 | `confirm-waitlist`, `notify-waitlist`, `expire_waitlist_confirmations` | ne débitent pas | inchangés (test de non-régression via la RPC) |
-| `cancel-booking` | remboursement ciblé sur `debited_credit_id` ; pénalité d'annulation tardive | rien à rembourser (`debited_credit_id` NULL, post-cutoff) ; pas de pénalité tardive (Q2) |
+| `cancel-booking` | remboursement ciblé sur `debited_credit_id` ; pénalité d'annulation tardive | rien à rembourser (`debited_credit_id` NULL, post-cutoff) ; pas de pénalité tardive (Q2, validée) |
 | `cancel_slot_atomic` | rembourse si `debited_credit_id` non NULL | inchangé, sûr |
 | `admin-stop-subscription` | annule les réservations sans crédit après `ends_at` | exclut les réservations dont l'activité est gratuite |
 | `expire_subscriptions`, `suspend_overdue_subscriptions` | ne touchent pas `bookings` | inchangés |
@@ -40,15 +40,15 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 ## Hors périmètre
 - Mobile (lot 2) : mention « Gratuit » sur la fiche. Explorer confirme que la 1.2.4 ne bloque pas avant l'appel serveur (`apps/mobile/app/session/[id].tsx:435`, `PaymentRequiredSheet` ouvert seulement sur réponse 402).
 - Case « autoriser les suspendus » par activité.
-- Garde `PHONE_REQUIRED` : inchangée (Q3).
-- Policy INSERT membre sur `bookings` (constat ci-dessous) : ticket séparé.
+- Garde `PHONE_REQUIRED` : inchangée (Q3, validée).
+- Policy INSERT membre sur `bookings` (constat ci-dessous) : GYM-430.
 
 ## Critères d'acceptation
 - [ ] `activities.is_free` existe sur le staging, NOT NULL, défaut false ; toutes les activités existantes à false.
 - [ ] Membre sans abonnement ni crédit : create-booking sur un créneau gratuit → 200, `confirmed`, `debited_credit_id` NULL.
 - [ ] Membre à crédits : réservation gratuite → `credits_used` inchangé ; annulation (> délai ou tardive) → `credits_used` inchangé, aucune pénalité.
 - [ ] Membre suspendu (`suspended_until` futur) : gratuit → 200 ; cours payant → 403 `SUSPENDED` inchangé.
-- [ ] Plafond `max_active_bookings` atteint : gratuit accepté ; une réservation gratuite ne compte pas dans le plafond d'un cours payant (Q1).
+- [ ] Plafond `max_active_bookings` atteint : gratuit accepté ; une réservation gratuite ne compte pas dans le plafond d'un cours payant (Q1, validée).
 - [ ] Gratuit complet : liste d'attente ; promotion d'un membre sans droits → `promoted`, `credit_debited:false`.
 - [ ] Arrêt d'abonnement par le gérant : réservations gratuites après la date de fin conservées ; réservations sous abonnement annulées comme avant.
 - [ ] No-show sur gratuit : statut `no_show`, `noshow_count` inchangé, aucune ligne `penalties`. Retour à `attended` : `noshow_count` inchangé.
@@ -79,11 +79,13 @@ h. Gérant : coche « Cours gratuit (0 crédit) », enregistre, voit le repère 
 - Locales FR et EN.
 
 ## Constat hors périmètre (à remonter, ticket séparé)
-- Policy « Créer ses propres réservations » (INSERT, `member_id = auth.uid() AND gym_id = get_my_gym_id()`) : un membre peut insérer une réservation `confirmed` directement par l'API REST, sans create-booking ni crédit. Existait avant GYM-428 ; à fermer (`[security]`).
+- Policy « Créer ses propres réservations » (INSERT, `member_id = auth.uid() AND gym_id = get_my_gym_id()`) : un membre peut insérer une réservation `confirmed` directement par l'API REST, sans create-booking ni crédit. Existait avant GYM-428 ; suivi dans GYM-430.
 - `cancel-booking` ne considère que `status = 'active'` pour l'abonnement (≠ `ACCESS_SUBSCRIPTION_STATUSES`). Sans effet sur le gratuit.
 
-## Questions ouvertes (cockpit)
-- [ ] **Q1** Hypothèse 6 : une réservation gratuite ne compte pas dans le plafond et n'est pas bloquée par lui. Avis : oui (sinon le running social consomme une place du plafond d'un abonné). Tâche 4 isolée, retirable.
-- [ ] **Q2** Annulation tardive d'un cours gratuit : aucune pénalité ? Avis : oui, même logique que la décision 3. Tâche 5.
-- [ ] **Q3** `PHONE_REQUIRED` maintenu sur un cours gratuit ? Avis : oui pour le lot 1 (règle de la salle, pas d'argent en jeu) ; à rouvrir si le but d'acquisition en souffre.
-- [ ] **Q4** Bascule de l'option sur une activité avec réservations à venir : on l'accepte telle quelle (traitement aval selon l'état courant ; crédits déjà débités remboursés normalement) ? Avis : oui, avec un avertissement dans la fenêtre d'activité si des réservations à venir existent.
+## Décisions du cockpit sur les questions ouvertes (16/12/2026)
+- [x] **Q1** Une réservation gratuite ne compte pas dans le plafond de réservations à venir et n'est pas bloquée par lui.
+- [x] **Q2** Annulation tardive d'un cours gratuit : aucune pénalité.
+- [x] **Q3** La garde `PHONE_REQUIRED` reste active sur un cours gratuit.
+- [x] **Q4** Bascule gratuit ou payant acceptée sur une activité avec réservations à venir, avec avertissement dans la fenêtre d'activité.
+- [x] La faille de la policy « Créer ses propres réservations » est suivie dans GYM-430, non corrigée ici. Choix maintenu : caractère gratuit lu sur l'activité, aucune copie sur la réservation.
+- [x] Tests SQL : bancs transactionnels sur le staging (BEGIN … ROLLBACK), exception à `.claude/rules/tests.md` acceptée pour ce lot. Jamais sur la prod.

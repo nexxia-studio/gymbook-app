@@ -5,7 +5,8 @@
 Règles du lot :
 - Corps SQL repris de `pg_get_functiondef` sur le STAGING (lu le 16/12), jamais du dernier fichier de migration. Relire juste avant d'écrire.
 - Chaque migration RPC : `CREATE OR REPLACE` (ou `DROP` + `CREATE` si la signature change), ACL rejouée : `REVOKE ALL … FROM PUBLIC`, `FROM anon`, `FROM authenticated`, `GRANT EXECUTE … TO service_role`.
-- Tests SQL : banc transactionnel `supabase/tests/gym428_cours_gratuit.sql` (BEGIN … ROLLBACK), pratique du dépôt (cf. `gym_booking_quota.sql`), joué sur le staging après application, jamais sur la prod. Tests TS : `deno test --no-check` sur la logique pure, client mocké.
+- Tests SQL : banc transactionnel `supabase/tests/gym428_cours_gratuit.sql` (BEGIN … ROLLBACK), pratique du dépôt (cf. `gym_booking_quota.sql`). Avant fusion, le banc est joué sur le staging en rejouant la migration DANS la transaction (rien ne persiste) ; après fusion dans `develop`, il est rejoué contre les migrations appliquées. Jamais sur la prod. Exception à `.claude/rules/tests.md` validée par le cockpit pour ce lot.
+- Migrations : appliquées au staging APRÈS fusion de la PR dans `develop` et `git pull` (CLAUDE.md, workflow 7). Tests TS : `deno test --no-check` sur la logique pure, client mocké.
 - Aucune nouvelle dépendance.
 - Tâches [security] relues une par une : reviewer puis security-auditor.
 
@@ -15,7 +16,7 @@ Règles du lot :
   - Fichiers : `supabase/migrations/20261217100000_gym428_add_activities_is_free.sql`, `supabase/tests/gym428_cours_gratuit.sql` (création du banc, section 1)
   - Contenu : `ALTER TABLE public.activities ADD COLUMN IF NOT EXISTS is_free boolean NOT NULL DEFAULT false;` + commentaire de colonne. Modèle : `20260815090000_gym229_activity_requires_coach.sql`.
   - Test d'abord (banc) : « la colonne existe, NOT NULL, défaut false » ; « toutes les activités existantes valent false » ; « un membre (rôle authenticated, autre salle) ne peut pas modifier is_free ».
-  - Fini quand : migration appliquée au staging, présente dans `schema_migrations.name`, banc vert.
+  - Fini quand : banc vert sur staging (migration rejouée dans la transaction).
 
 - [ ] **2. `create_booking_atomic` : branche gratuite sous verrou** [security]
   - Fichiers : `supabase/migrations/20261217110000_gym428_create_booking_atomic_free.sql`, banc section 2
@@ -27,7 +28,7 @@ Règles du lot :
   - Fichiers : `supabase/migrations/20261217120000_gym428_promote_waitlist_free.sql`, banc section 3
   - Contenu : après le verrou du créneau, lire `is_free`. Si gratuit : sauter le plafond `BOOKING_LIMIT_REACHED` (Q1) et le débit, `debited_credit_id = NULL`, retour `credit_debited:false`. Payant : le comptage du plafond exclut les réservations dont l'activité est gratuite (Q1).
   - Test d'abord : « promotion gratuite d'un membre sans droits : promoted, aucun débit » ; « promotion gratuite au plafond : promoted » ; « promotion payante d'un membre dont les seules réservations à venir sont gratuites : non bloquée par le plafond » ; « promotion payante sans crédit : skipped NO_CREDIT (non-régression) ».
-  - Fini quand : banc vert. Si Q1 refusée : retirer les deux branches plafond, rien d'autre.
+  - Fini quand : banc vert. Q1 validée.
 
 - [ ] **4. `mark_attendance_atomic` : no-show gratuit sans pénalité** [security]
   - Fichiers : `supabase/migrations/20261217130000_gym428_mark_attendance_free.sql`, banc section 4
@@ -63,7 +64,7 @@ Règles du lot :
   - Fichiers : `supabase/functions/cancel-booking/index.ts`
   - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit).
   - Test d'abord : logique pure « annulation tardive gratuite → aucune pénalité » ; « annulation tardive payante → pénalité (non-régression) ».
-  - Fini quand : tests verts. Si Q2 refusée : tâche abandonnée.
+  - Fini quand : tests verts.
 
 - [ ] **10. `admin-stop-subscription` : garder les réservations gratuites** [security]
   - Fichiers : `supabase/functions/admin-stop-subscription/index.ts`, `logic.ts`, `logic_test.ts`
