@@ -261,10 +261,20 @@ BEGIN
   END IF;
 END $$;
 
+-- GYM-424 : les espaces réservés ${PROJECT_REF} / ${INTERNAL_FUNCTIONS_SECRET} n'étaient
+-- jamais substitués sur une base neuve (supabase start) : la tâche partait vers un hôte
+-- invalide avec un faux secret. URL du projet (`project_url`) et secret lus dans le coffre-fort
+-- de l'environnement ; s'il en manque un, rien n'est appelé. Prod et staging : déjà appliqué,
+-- tâche déployée inchangée.
 SELECT cron.schedule('send-subscription-reminders', '25 * * * *', $CRON$
   SELECT net.http_post(
-    url := 'https://${PROJECT_REF}.supabase.co/functions/v1/send-subscription-reminders',
-    headers := '{"Content-Type":"application/json","X-Internal-Secret":"${INTERNAL_FUNCTIONS_SECRET}"}'::jsonb,
+    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-subscription-reminders',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )
+  FROM (SELECT
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'project_url')               AS project_url,
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'internal_functions_secret') AS secret
+       ) cfg
+  WHERE COALESCE(cfg.project_url, '') <> '' AND COALESCE(cfg.secret, '') <> ''
 $CRON$);

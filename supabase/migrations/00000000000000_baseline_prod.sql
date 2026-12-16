@@ -297,7 +297,11 @@ DECLARE
   expired RECORD;
   next_id UUID;
   delay_minutes INTEGER;
-  fn_url TEXT := 'https://fcjupgvmjkqztxtwymdb.supabase.co/functions/v1/notify-waitlist';
+  -- GYM-424 : l'URL de prod était écrite en dur ici. Elle est lue dans le coffre-fort de
+  -- l'environnement ; absente (base locale, base d'un tiers) → aucun appel. Cette fonction est
+  -- remplacée par 20260707215028_gym108 (même lecture du coffre-fort) : ce correctif ne vaut
+  -- que pour une base neuve rejouée jusqu'ici. Prod et staging : déjà appliquée, non concernées.
+  fn_url TEXT := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'notify_waitlist_url');
 BEGIN
   FOR expired IN
     SELECT id, slot_id, gym_id
@@ -333,12 +337,14 @@ BEGIN
           waitlist_confirmation_deadline = now() + (delay_minutes * INTERVAL '1 minute')
       WHERE id = next_id;
 
-      PERFORM net.http_post(
-        url := fn_url,
-        body := jsonb_build_object('booking_id', next_id),
-        headers := jsonb_build_object('Content-Type', 'application/json'),
-        timeout_milliseconds := 5000
-      );
+      IF COALESCE(fn_url, '') <> '' THEN  -- GYM-424 : rien n'est appelé sans URL du coffre-fort.
+        PERFORM net.http_post(
+          url := fn_url,
+          body := jsonb_build_object('booking_id', next_id),
+          headers := jsonb_build_object('Content-Type', 'application/json'),
+          timeout_milliseconds := 5000
+        );
+      END IF;
     END IF;
   END LOOP;
 END;
@@ -5061,9 +5067,14 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- ============================================================================
--- CRON JOBS (pg_cron)  —  ⚠️ URLs pointent vers la PROD ; à adapter pour staging.
--- Le X-Internal-Secret est masqué : injecter la vraie valeur via
--- ${INTERNAL_FUNCTIONS_SECRET} au déploiement (ne JAMAIS committer le secret réel).
+-- CRON JOBS (pg_cron)
+-- GYM-424 : les deux tâches HTTP visaient l'URL de la PROD écrite en dur, avec un secret
+-- laissé en espace réservé. Toute base créée depuis le dépôt (supabase start, clone d'un
+-- tiers) appelait donc la prod toutes les 15/30 min. Elles lisent désormais l'URL du projet
+-- (`project_url`, ex. https://<ref>.supabase.co) et le secret (`internal_functions_secret`)
+-- dans le coffre-fort de l'environnement ; s'il en manque un, la commande ne sélectionne
+-- aucune ligne et n'appelle rien. Prod et staging : fichier déjà appliqué, tâches déployées
+-- inchangées (chacune vise sa propre URL et lit le secret dans le coffre-fort).
 -- ============================================================================
 SELECT cron.schedule('cleanup-oauth-states',          '0 * * * *',    $$SELECT cleanup_oauth_states()$$);
 SELECT cron.schedule('cleanup-expired-favorites',     '0 2 * * *',    $$SELECT cleanup_expired_favorites()$$);
@@ -5071,16 +5082,26 @@ SELECT cron.schedule('expire-waitlist-confirmations', '* * * * *',    $$SELECT e
 
 SELECT cron.schedule('send-booking-reminders', '*/15 * * * *', $CRON$
   SELECT net.http_post(
-    url := 'https://fcjupgvmjkqztxtwymdb.supabase.co/functions/v1/send-reminders',
-    headers := '{"Content-Type":"application/json","X-Internal-Secret":"${INTERNAL_FUNCTIONS_SECRET}"}'::jsonb,
+    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-reminders',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )
+  FROM (SELECT
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'project_url')               AS project_url,
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'internal_functions_secret') AS secret
+       ) cfg
+  WHERE COALESCE(cfg.project_url, '') <> '' AND COALESCE(cfg.secret, '') <> ''
 $CRON$);
 
 SELECT cron.schedule('process-no-shows', '*/30 * * * *', $CRON$
   SELECT net.http_post(
-    url := 'https://fcjupgvmjkqztxtwymdb.supabase.co/functions/v1/send-noshow-notification',
-    headers := '{"Content-Type":"application/json","X-Internal-Secret":"${INTERNAL_FUNCTIONS_SECRET}"}'::jsonb,
+    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-noshow-notification',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )
+  FROM (SELECT
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'project_url')               AS project_url,
+          (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'internal_functions_secret') AS secret
+       ) cfg
+  WHERE COALESCE(cfg.project_url, '') <> '' AND COALESCE(cfg.secret, '') <> ''
 $CRON$);
