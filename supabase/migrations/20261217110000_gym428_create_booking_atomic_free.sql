@@ -60,9 +60,11 @@ BEGIN
   END IF;
 
   -- GYM-428 : caractère gratuit lu sur l'activité, sous le verrou du créneau.
-  SELECT COALESCE(is_free, false) INTO v_is_free
+  -- FOR SHARE : ferme la fenêtre où le gérant repasse l'activité en payant entre la lecture et le commit.
+  SELECT is_free INTO v_is_free
   FROM activities
-  WHERE id = v_activity_id AND gym_id = v_slot_gym_id;
+  WHERE id = v_activity_id AND gym_id = v_slot_gym_id
+  FOR SHARE;
   v_is_free := COALESCE(v_is_free, false);
 
   -- GYM-428 : l'appelant attendait un cours gratuit, il ne l'est plus. Aucune écriture.
@@ -148,3 +150,6 @@ REVOKE ALL ON FUNCTION public.create_booking_atomic(uuid, uuid, uuid, boolean, u
 REVOKE ALL ON FUNCTION public.create_booking_atomic(uuid, uuid, uuid, boolean, uuid, boolean, boolean) FROM anon;
 REVOKE ALL ON FUNCTION public.create_booking_atomic(uuid, uuid, uuid, boolean, uuid, boolean, boolean) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.create_booking_atomic(uuid, uuid, uuid, boolean, uuid, boolean, boolean) TO service_role;
+
+COMMENT ON FUNCTION public.create_booking_atomic(uuid, uuid, uuid, boolean, uuid, boolean, boolean) IS
+  'GYM-70 / GYM-231 — réservation atomique sous verrou FOR UPDATE du créneau : contrôle de capacité par COUNT live des confirmées, insertion ou réactivation, débit FIFO du crédit dans la même transaction. p_allow_overbook (défaut false) autorise le dépassement dans la limite de activities.max_overbook ; seul admin-book-member le passe à true, sur décision motivée du gérant. Retour ''full'' inchangé quand la place manque, marge comprise. GYM-428 : le caractère gratuit est lu sur l''activité du créneau, sous verrou ; p_expect_free renvoie not_free si l''activité n''est plus gratuite ; aucun débit sur un cours gratuit ; clé free dans le retour.';

@@ -67,9 +67,11 @@ BEGIN
   END IF;
 
   -- GYM-428 : caractère gratuit lu sur l'activité, sous le verrou du créneau.
-  SELECT COALESCE(is_free, false) INTO v_is_free
+  -- FOR SHARE : ferme la fenêtre où le gérant repasse l'activité en payant entre la lecture et le commit.
+  SELECT is_free INTO v_is_free
   FROM activities
-  WHERE id = v_activity_id AND gym_id = v_slot_gym_id;
+  WHERE id = v_activity_id AND gym_id = v_slot_gym_id
+  FOR SHARE;
   v_is_free := COALESCE(v_is_free, false);
 
   SELECT count(*) INTO v_confirmed

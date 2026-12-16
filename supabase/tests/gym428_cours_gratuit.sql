@@ -20,7 +20,8 @@
 --   · chaque cas isolé dans son propre sous-bloc BEGIN … EXCEPTION WHEN OTHERS (ROUGE avec
 --     SQLSTATE et SQLERRM). Aucun VERT ne doit pouvoir venir d'une exception de préparation :
 --     un verdict VERT compare le texte obtenu à un texte attendu précis ;
---   · tout appel à un objet que la migration crée passe par EXECUTE (SQL dynamique) ;
+--   · les appels directs de RPC existantes avant migration sont permis ; EXECUTE (SQL
+--     dynamique) seulement pour une signature ou une colonne qui n'existe pas avant migration ;
 --   · tout rôle usurpé (set_config 'role' et 'request.jwt.claims') est rétabli après le cas,
 --     même en cas d'exception ;
 --   · pas de CREATE FUNCTION, même temporaire ; aucune donnée insérée dans une autre salle.
@@ -382,8 +383,35 @@ DECLARE
 BEGIN
   PERFORM set_config('search_path', 'public', true);
 
+  -- 20 surbooking gérant sur un cours gratuit : confirmé en dépassement, rien de débité
+  v_att := 'confirmed ; overbooked true ; credit_debited false';
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_a AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_a;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_a AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '10 days', now() + interval '10 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text);
+    UPDATE public.activities SET max_overbook = 1 WHERE id = v_act_f;
+    v_res := public.create_booking_atomic(p_member_id => m_a, p_slot_id => v_slot, p_gym_id => c_gym,
+                                          p_has_subscription => false, p_allow_overbook => true);
+    v_obtenu := coalesce(v_res->>'status', 'null') || ' ; overbooked ' || coalesce(v_res->>'overbooked', 'absent')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent');
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  UPDATE public.activities SET max_overbook = 0 WHERE id = v_act_f;
+  INSERT INTO r VALUES (20, 'surbooking gérant sur un cours gratuit : confirmé en dépassement, rien de débité',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
   -- 21 gratuit, membre sans abonnement ni crédit : confirmé, rien de débité
-  v_att := 'confirmed ; debited_credit_id NULL';
+  v_att := 'confirmed ; credit_debited false ; debited_credit_id NULL';
   BEGIN
     IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
     UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_a AND gym_id = c_gym AND status <> 'expired';
@@ -397,7 +425,7 @@ BEGIN
     RETURNING id INTO v_slot;
     v_res_f := public.create_booking_atomic(p_member_id => m_a, p_slot_id => v_slot, p_gym_id => c_gym, p_has_subscription => false);
     SELECT debited_credit_id INTO v_deb FROM public.bookings WHERE id = (v_res_f->>'booking_id')::uuid;
-    v_obtenu := (v_res_f->>'status') || ' ; debited_credit_id ' || coalesce(v_deb::text, 'NULL');
+    v_obtenu := (v_res_f->>'status') || ' ; credit_debited ' || coalesce(v_res_f->>'credit_debited', 'absent') || ' ; debited_credit_id ' || coalesce(v_deb::text, 'NULL');
   EXCEPTION WHEN OTHERS THEN
     v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
   END;
