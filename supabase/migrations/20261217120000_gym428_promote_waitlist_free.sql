@@ -28,14 +28,23 @@
 --   verrou du créneau et la lecture de l'activité : la lecture initiale du statut se faisait
 --   sans verrou, deux appels simultanés lisaient tous deux 'waitlisted' et le second débitait
 --   un deuxième crédit en écrasant debited_credit_id. Si la ligne n'est plus waitlisted : même
---   retour NOT_WAITLISTED, sans écriture. (4) expire_waitlist_confirmations ne prend pas le
---   verrou du créneau : une réservation expirée (waitlist_notified_at renseigné et
+--   retour NOT_WAITLISTED, sans écriture. (4) une réservation expirée (waitlist_notified_at renseigné et
 --   waitlist_confirmation_deadline < now()) renvoie {skipped, WAITLIST_EXPIRED} sans écriture
 --   (même code que confirm-waitlist, 410 WAITLIST_EXPIRED). Les deux UPDATE de promotion
---   ajoutent AND status = 'waitlisted'.
---   Ordre des verrous : créneau, puis activité (FOR SHARE), puis réservation. Même ordre
---   créneau puis réservation que create_booking_atomic, waitlist_join_atomic,
+--   ajoutent AND status = 'waitlisted' et sont contrôlés par ROW_COUNT : 0 ligne =
+--   RAISE 'PROMOTION_CONFLICT', qui annule aussi le débit (la RPC est une seule transaction).
+--   confirm-waitlist la remonte en 500 PROMOTE_FAILED (promoError), sans écriture.
+--   Ordre des verrous de la RPC : créneau, puis activité (FOR SHARE), puis réservation. Même
+--   ordre créneau puis réservation que create_booking_atomic, waitlist_join_atomic,
 --   notify_waitlist_for_free_seats et cancel_slot_atomic.
+--   Le cron expire_waitlist_confirmations ne prend pas le créneau explicitement, mais
+--   indirectement : chaque UPDATE de bookings déclenche trg_update_bookings_count
+--   (baseline_prod.sql:3080, fonction update_slot_bookings_count redéfinie par
+--   20260723135505_gym179_bookings_count_seats.sql) qui met à jour la ligne time_slots. Le cron
+--   verrouille donc la réservation puis le créneau, dans l'ordre inverse de la RPC : un
+--   interblocage (40P01) est possible, Postgres annule l'une des deux transactions sans
+--   écriture partielle. Ce risque existait avant ce lot (même ordre dans l'ancien corps) et
+--   le correctif ne l'aggrave pas.
 -- Signature modifiée : DROP de (uuid), CREATE de (uuid, boolean) ; ACL rejouées sur la nouvelle
 --   signature. Le commentaire de fonction n'existait pas : il est posé en fin de fichier.
 
@@ -64,6 +73,7 @@ DECLARE
   v_is_free      boolean := false;
   v_notified_at  timestamptz;
   v_deadline     timestamptz;
+  v_n            integer;
 BEGIN
   SELECT slot_id, member_id, gym_id, status
     INTO v_slot_id, v_member_id, v_gym_id, v_status
@@ -118,7 +128,7 @@ BEGIN
     RETURN jsonb_build_object('status', 'skipped', 'reason', 'NOT_WAITLISTED');
   END IF;
 
-  -- Confirmation tardive : le cron d'expiration ne prend pas le verrou du créneau.
+  -- Confirmation tardive : réservation expirée mais pas encore annulée par le cron.
   IF v_notified_at IS NOT NULL AND v_deadline < now() THEN
     RETURN jsonb_build_object('status', 'skipped', 'reason', 'WAITLIST_EXPIRED');
   END IF;
@@ -195,6 +205,10 @@ BEGIN
         promoted_from_waitlist_at = now(),
         debited_credit_id = NULL
     WHERE id = p_booking_id AND status = 'waitlisted';
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF v_n = 0 THEN
+      RAISE EXCEPTION 'PROMOTION_CONFLICT';
+    END IF;
   ELSE
     UPDATE bookings
     SET status = 'confirmed',
@@ -203,6 +217,10 @@ BEGIN
         waitlist_confirmation_deadline = NULL,
         promoted_from_waitlist_at = now()
     WHERE id = p_booking_id AND status = 'waitlisted';
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF v_n = 0 THEN
+      RAISE EXCEPTION 'PROMOTION_CONFLICT';
+    END IF;
   END IF;
 
   -- GYM-280 : le promu a quitté la file en laissant sa position à NULL.

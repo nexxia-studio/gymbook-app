@@ -659,6 +659,8 @@ DECLARE
   v_bk      uuid;
   v_occ     uuid;
   v_status  text;
+  v_row_avant jsonb;
+  v_row_apres jsonb;
   v_deb     uuid;
   v_avant   bigint;
   v_apres   bigint;
@@ -1010,7 +1012,8 @@ BEGIN
     v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 
   -- 47 réservation notifiée dont la date limite est passée : WAITLIST_EXPIRED, réservation inchangée
-  v_att := 'skipped ; reason WAITLIST_EXPIRED ; credits_used 0 -> 0 ; booking waitlisted';
+  v_att := 'skipped ; reason WAITLIST_EXPIRED ; credits_used 0 -> 0 ; booking waitlisted ; ligne inchangée';
+  v_row_avant := NULL; v_row_apres := NULL;
   v_obtenu := NULL; v_res := NULL; v_avant := 0; v_apres := 0;
   BEGIN
     IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
@@ -1030,11 +1033,15 @@ BEGIN
     VALUES (m_b, v_slot, c_gym, 'waitlisted', m_b::text || '-' || v_slot::text, 1,
             now() - interval '1 hour', now() - interval '30 minutes') RETURNING id INTO v_bk;
     SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    -- Ligne entière avant l'appel (updated_at exclu : un trigger pourrait le toucher).
+    SELECT to_jsonb(b) - 'updated_at' INTO v_row_avant FROM public.bookings b WHERE b.id = v_bk;
     v_res := public.promote_waitlist_atomic(v_bk);
     SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
     SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    SELECT to_jsonb(b) - 'updated_at' INTO v_row_apres FROM public.bookings b WHERE b.id = v_bk;
     v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
-      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status
+      || ' ; ligne ' || CASE WHEN v_row_avant IS NOT NULL AND v_row_avant = v_row_apres THEN 'inchangée' ELSE 'modifiée' END;
   EXCEPTION WHEN OTHERS THEN
     v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
   END;
