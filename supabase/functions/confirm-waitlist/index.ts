@@ -1,5 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
+import { readSlotForBooking } from '../_shared/booking-guards.ts'
+import { decidePromotion } from './logic.ts'
 import { loadGymBranding, emailSender, emailShell } from '../_shared/gym-branding.ts'
 
 // Embed to-one typé en TABLEAU par le client généré, objet unique à l'exécution.
@@ -99,50 +101,20 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 4. GYM-70c — promotion ATOMIQUE sous verrou créneau : capacité (recount sous FOR UPDATE)
-    // + débit crédit FIFO + confirmation en UNE transaction. NO_CREDIT annule tout (booking reste waitlisted).
-    const { data: promo, error: promoError } = await admin.rpc('promote_waitlist_atomic', {
-      p_booking_id: bookingId,
-    })
-
-    if (promoError) {
-      return errorResponse(500, promoError.message, 'PROMOTE_FAILED')
-    }
-
-    // Non promu → REPRODUIT à l'identique le comportement actuel : erreur renvoyée au caller,
-    // le booking reste 'waitlisted', AUCUNE avance automatique au suivant de la waitlist.
-    if (promo?.status === 'skipped') {
-      if (promo.reason === 'NO_CREDIT') {
-        return jsonResponse({
-          error: true,
-          code: 'PAYMENT_REQUIRED',
-          message: 'Abonnement ou crédit requis pour confirmer cette place',
-        }, 402)
-      }
-      if (promo.reason === 'NOT_WAITLISTED') {
-        return errorResponse(400, 'Réservation non en attente', 'NOT_WAITLISTED')
-      }
-      // GYM-196 — le membre a atteint sa limite de réservations simultanées.
-      // Son tour N'EST PAS perdu : le booking reste 'waitlisted' et rien n'a été modifié.
-      // On ne notifie donc PAS le suivant et on n'annule rien ici — si le membre libère
-      // une place à temps, il peut reconfirmer ; sinon le cron expire-waitlist-confirmations
-      // fera expirer son délai et passera la main naturellement. Aucun mécanisme à ajouter.
-      if (promo.reason === 'BOOKING_LIMIT_REACHED') {
-        const limit = promo.limit as number | undefined
-        return jsonResponse({
-          error: true,
-          code: 'MAX_BOOKINGS_REACHED',
-          message: limit
-            ? `Vous avez déjà ${limit} réservations à venir. Annulez-en une puis reconfirmez cette place avant la fin de votre délai.`
-            : 'Vous avez atteint votre limite de réservations. Annulez-en une puis reconfirmez cette place avant la fin de votre délai.',
-          limit,
-        }, 409)
-      }
-      if (promo.reason === 'FULL') {
-        return errorResponse(409, 'Place déjà prise par un autre membre', 'SLOT_FULL')
-      }
-      return errorResponse(404, 'Créneau introuvable', 'SLOT_NOT_FOUND')
-    }
+    // 4. GYM-428 — décision extraite dans logic.ts (gratuité lue par le serveur sur le créneau
+    // de la réservation, suspension sur cours payant, promotion atomique, mapping des retours).
+    const decision = await decidePromotion(
+      { booking: { id: bookingId, member_id: booking.member_id, slot_id: booking.slot_id }, userId: user.id },
+      {
+        readSlot: () => readSlotForBooking(admin, booking.slot_id),
+        readSuspendedUntil: async () => {
+          const { data: p } = await admin.from('profiles').select('suspended_until').eq('id', user.id).single()
+          return (p?.suspended_until as string | null) ?? null
+        },
+        promote: async (params) => await admin.rpc('promote_waitlist_atomic', params),
+      },
+    )
+    if (decision.kind === 'respond') return jsonResponse(decision.body, decision.status)
 
     // promoted → notifications actuelles (email de confirmation).
     const { data: slot } = await admin
