@@ -32,7 +32,7 @@ Règles du lot :
 
 - [ ] **4. `mark_attendance_atomic` : no-show gratuit sans pénalité** [security]
   - Fichiers : `supabase/migrations/20261217130000_gym428_mark_attendance_free.sql`, banc section 4
-  - Contenu : lire `is_free` via `time_slots`. Gratuit et `no_show` : pas d'incrément de `noshow_count`, pas de `penalties`, `penalty = {action:'none', reason:'free'}`. Gratuit et retour depuis `no_show` : pas de décrément. Branches crédit inchangées (pilotées par `debited_credit_id`).
+  - Contenu : lire `is_free` via `time_slots`. Gratuit et `no_show` : pas d'incrément de `noshow_count`, pas de `penalties`, `penalty` reste NULL et le retour `updated` porte la clé `free`. Gratuit et retour depuis `no_show` : pas de décrément. Branches crédit inchangées (pilotées par `debited_credit_id`).
   - Test d'abord : « no-show gratuit : compteur et penalties inchangés » ; « no_show → attended gratuit : compteur inchangé » ; « no-show payant : pénalité créée (non-régression) ».
   - Fini quand : banc vert.
 
