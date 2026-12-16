@@ -36,11 +36,14 @@ import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.
 import { notifier, textes } from '../_shared/notify.ts'
 import {
+  buildCreateBookingRpcParams,
   countFutureConfirmedBookings,
   getMaxActiveBookings,
   hasAccessRights,
   hasAvailableCredits,
+  readSlotForBooking,
 } from '../_shared/booking-guards.ts'
+import { classifyAdminRpcOutcome, evaluateAdminBookingGuards } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -229,118 +232,54 @@ Deno.serve(async (req) => {
       return errorResponse(400, 'OVERBOOK_REASON_REQUIRED', 'Motif obligatoire pour un dépassement')
     }
 
-    // ── GARDE 1 — le sujet : membre de CETTE salle, non supprimé. ──────────────
-    // Équivalent du « profil introuvable » de create-booking, doublé des contrôles
-    // d'appartenance qu'un chemin agissant sur un tiers impose (modèle admin-lift-suspension).
+    // ── GARDES 1 à 7 — GYM-428 : lecture du sujet, puis toutes les décisions dans logic.ts. ──
+    // Ordre : membre (introuvable, salle, rôle, supprimé), créneau (introuvable, salle),
+    // SUSPENDED, créneau annulé, passé, téléphone (cours gratuit), doublon, plafond (GYM-196),
+    // droits ou crédits (GYM-63), PAYMENT_REQUIRED. Le suspendu garde son refus ferme, porteur
+    // de `suspended_until` : le dashboard propose admin-lift-suspension (GYM-204).
+    //
+    // `isFree` vient UNIQUEMENT de `readSlotForBooking` (service_role), jamais du body. La
+    // salle du membre et celle du créneau sont comparées à la salle du PROFIL du gérant avant
+    // toute décision de gratuité : la garde WRONG_GYM de la RPC est neutralisée ici
+    // (p_gym_id = slot.gym_id), ce contrôle ne doit donc jamais sauter.
+    //
+    // bookings_count : occupation courante, consignée au journal (cf. plus bas). Lue ici,
+    // AVANT l'insert, sinon le trigger trg_update_bookings_count l'aura déjà incrémentée.
+    // GYM-231 — max_overbook : la marge de dépassement de l'ACTIVITÉ, pour DIRE au gérant, dans
+    // le refus FULL, si « inscrire quand même » existe. L'autorité reste la RPC (relue sous verrou).
     const { data: member } = await admin
       .from('profiles')
-      .select('id, gym_id, role, deleted_at, suspended_until, first_name, last_name, email, push_token')
+      .select('id, gym_id, role, deleted_at, suspended_until, phone, first_name, last_name, email, push_token')
       .eq('id', memberId)
       .single()
 
+    const decision = await evaluateAdminBookingGuards({ gymId, member }, {
+      readSlot: () => readSlotForBooking(
+        admin,
+        slotId,
+        'starts_at, ends_at, capacity, bookings_count, status, activities(name, max_overbook, requires_coach), coaches(name)',
+      ),
+      findExisting: async () => {
+        const { data: existingRows } = await admin
+          .from('bookings')
+          .select('id, status')
+          .eq('member_id', memberId)
+          .eq('slot_id', slotId)
+          .limit(1)
+        return existingRows?.[0] ?? null
+      },
+      getMaxActiveBookings: (g) => getMaxActiveBookings(admin, g),
+      countFutureConfirmed: () => countFutureConfirmedBookings(admin, memberId),
+      hasAccessRights: (g) => hasAccessRights(admin, memberId, g),
+      hasAvailableCredits: (g) => hasAvailableCredits(admin, memberId, g),
+    })
+    if (decision.kind === 'refuse') return jsonResponse(decision.body, decision.status)
+
+    // Redondant avec la décision (membre absent refusé là-bas) : sert au typage.
     if (!member) return errorResponse(404, 'MEMBER_NOT_FOUND', 'Membre introuvable')
-    if (member.gym_id !== gymId) return errorResponse(403, 'WRONG_GYM', 'Membre hors de votre salle')
-    if (member.role !== 'member') return errorResponse(403, 'NOT_A_MEMBER', 'Seuls les comptes membres sont concernés')
-    if (member.deleted_at) return errorResponse(409, 'MEMBER_DELETED', 'Compte supprimé')
+    const { slot, existingBooking, guards, hasSubscription } = decision
+    // Réservation annulée : sa ligne est RÉACTIVÉE (pas dupliquée) par la RPC.
 
-    // ── GARDE 2 — suspension no-show (create-booking étape 3, à l'identique). ──
-    // ⚠️ ON NE CONTOURNE PAS. Le refus est ferme, et il porte l'échéance pour que le
-    // dashboard puisse proposer le geste NOMMÉ ET TRACÉ qui existe déjà :
-    // admin-lift-suspension (GYM-204, motif obligatoire + journal gym_admin_actions).
-    // Lever puis inscrire, c'est deux décisions dont l'une laisse une trace — pas un trou.
-    const suspendedUntil = member.suspended_until as string | null
-    if (suspendedUntil !== null && new Date(suspendedUntil) > new Date()) {
-      return jsonResponse({
-        error: true,
-        code: 'SUSPENDED',
-        message: 'Membre suspendu pour no-show',
-        suspended_until: suspendedUntil,
-      }, 403)
-    }
-
-    // ── GARDE 3 — le créneau (create-booking étape 4, à l'identique). ──────────
-    const { data: slot } = await admin
-      .from('time_slots')
-      // bookings_count : occupation courante, consignée au journal (cf. plus bas). Lue ici,
-      // AVANT l'insert, sinon le trigger trg_update_bookings_count l'aura déjà incrémentée.
-      // GYM-231 — max_overbook : la marge de dépassement de l'ACTIVITÉ. Lue ici pour
-      // pouvoir DIRE au gérant, dans le refus FULL, si l'option « inscrire quand même »
-      // existe sur ce cours — la modale ne doit pas proposer un geste que la base
-      // refusera. L'autorité reste la RPC, qui la relit sous verrou.
-      .select('id, gym_id, activity_id, starts_at, ends_at, capacity, bookings_count, status, activities(name, max_overbook), coaches(name)')
-      .eq('id', slotId)
-      .single()
-
-    if (!slot) return errorResponse(404, 'SLOT_NOT_FOUND', 'Créneau introuvable')
-    if (slot.gym_id !== gymId) return errorResponse(403, 'WRONG_GYM', 'Créneau hors de votre salle')
-    if (slot.status === 'cancelled') return errorResponse(422, 'SLOT_CANCELLED', 'Créneau annulé')
-    // Créneau PASSÉ : refus net. Ce n'est pas ce geste-ci qu'il faut, c'est le walk-in
-    // (mark-attendance) — inscrire quelqu'un « pour plus tard » à un cours déjà tenu
-    // produirait une réservation qui ne sera jamais pointée. Même garde que
-    // create-booking (SLOT_PAST), sur la même comparaison.
-    if (new Date(slot.starts_at) < new Date()) {
-      return errorResponse(422, 'SLOT_PAST', 'Créneau déjà passé')
-    }
-
-    // ── GARDE 4 — RETIRÉE le 21/09, EN MÊME TEMPS QUE CELLE DE create-booking. ─
-    // ⚠️ SYMÉTRIE : les deux chemins se comportent pareil, et c'est la raison même pour
-    // laquelle les gardes vivent dans _shared. Un gérant qui inscrit un membre existant
-    // fait le même geste que ce membre — sur une salle au-delà de sa limite, il était
-    // refusé exactement comme lui, avec le même 403 et le même motif de facturation. La
-    // limite de membres garde l'ARRIVÉE d'un membre, pas sa réservation : quand le gérant
-    // AJOUTE un membre (admin-create-member), la garde est là et elle reste.
-
-    // ── GARDE 5 — déjà inscrit ? (create-booking étape 5, à l'identique). ──────
-    const { data: existingRows } = await admin
-      .from('bookings')
-      .select('id, status')
-      .eq('member_id', memberId)
-      .eq('slot_id', slotId)
-      .limit(1)
-
-    const existingBooking = existingRows?.[0] ?? null
-
-    if (existingBooking?.status === 'confirmed') {
-      return errorResponse(409, 'ALREADY_BOOKED', 'Membre déjà inscrit à ce créneau')
-    }
-    if (existingBooking?.status === 'waitlisted') {
-      return errorResponse(409, 'ALREADY_WAITLISTED', "Membre déjà en liste d'attente")
-    }
-    // Un créneau futur ne peut pas porter de réservation pointée : seul 'cancelled'
-    // subsiste ici, et il sera RÉACTIVÉ (pas dupliqué) par la RPC.
-
-    // ── GARDE 6 — plafond de réservations à venir (GYM-196). ───────────────────
-    // ⚠️ APPLIQUÉE ICI, contrairement au walk-in qui l'omet volontairement. Décision
-    // produit d'Antoine : la règle vaut aussi quand c'est le gérant qui inscrit. Le
-    // plafond vient du gym DU CRÉNEAU, désormais lu pour lui-même (il voyageait avant
-    // dans le retour de `checkMemberQuota`). `limit` est renvoyé pour que le dashboard
-    // nomme le nombre.
-    const maxActiveBookings = await getMaxActiveBookings(admin, gymId)
-    if (maxActiveBookings !== null) {
-      const futureCount = await countFutureConfirmedBookings(admin, memberId)
-      if (futureCount >= maxActiveBookings) {
-        return jsonResponse({
-          error: true,
-          code: 'MAX_BOOKINGS_REACHED',
-          message: `Maximum ${maxActiveBookings} réservations simultanées`,
-          limit: maxActiveBookings,
-        }, 400)
-      }
-    }
-
-    // ── GARDE 7 — abonnement OU crédit (GYM-63, create-booking à l'identique). ─
-    const activeSubscription = await hasAccessRights(admin, memberId, gymId)
-    const creditsAvailable = await hasAvailableCredits(admin, memberId, gymId)
-
-    if (!activeSubscription && !creditsAvailable) {
-      // Refus explicite. Le geste suivant existe et le dashboard l'enchaîne : vendre une
-      // formule depuis la fiche membre (admin-sell-plan, GYM-222).
-      return jsonResponse({
-        error: true,
-        code: 'PAYMENT_REQUIRED',
-        message: 'Abonnement ou crédit requis pour réserver ce cours',
-      }, 402)
-    }
 
     // ── CAPACITÉ + INSERTION + DÉBIT — create_booking_atomic (GYM-70). ─────────
     // Verrou FOR UPDATE sur la ligne du créneau, COUNT live des confirmées sous verrou,
@@ -370,27 +309,29 @@ Deno.serve(async (req) => {
       waitlistAtDecision = count ?? 0
     }
 
-    const { data: rpcResult, error: rpcError } = await admin.rpc('create_booking_atomic', {
-      p_member_id: memberId,
-      p_slot_id: slotId,
-      p_gym_id: gymId,
-      p_has_subscription: activeSubscription,
-      p_existing_booking_id: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
-      p_allow_overbook: forcing,
-    })
+    const { data: rpcResult, error: rpcError } = await admin.rpc(
+      'create_booking_atomic',
+      buildCreateBookingRpcParams({
+        memberId,
+        slotId,
+        gymId,
+        hasSubscription,
+        existingBookingId: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
+        guards,
+        // Seul le gérant passe p_allow_overbook, et seulement s'il le demande (motif contrôlé plus haut).
+        allowOverbook: forcing ? true : undefined,
+      }),
+    )
 
-    if (rpcError) {
-      const msg = rpcError.message ?? ''
-      // Course rare : le dernier crédit consommé entre la garde 7 et la RPC.
-      if (msg.includes('NO_CREDIT')) {
-        return errorResponse(402, 'NO_CREDIT', 'Aucun crédit disponible pour ce membre')
+    // not_free testé en premier (409), jamais de nouvelle tentative avec p_expect_free = false.
+    const outcome = classifyAdminRpcOutcome(rpcResult, rpcError)
+    if (outcome.kind === 'refuse') {
+      if (rpcError && outcome.body.code === 'BOOKING_FAILED') {
+        console.error('[admin-book-member] create_booking_atomic failed:', rpcError)
       }
-      if (msg.includes('SLOT_NOT_FOUND')) {
-        return errorResponse(404, 'SLOT_NOT_FOUND', 'Créneau introuvable')
-      }
-      console.error('[admin-book-member] create_booking_atomic failed:', rpcError)
-      return errorResponse(500, 'BOOKING_FAILED', msg)
+      return jsonResponse(outcome.body, outcome.status)
     }
+
 
     // ── COMPLET → on PROPOSE la liste d'attente, on ne l'impose jamais. ────────
     // Différence assumée avec create-booking, qui bascule en liste d'attente sans rien
