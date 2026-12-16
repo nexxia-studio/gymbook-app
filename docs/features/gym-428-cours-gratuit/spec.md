@@ -15,7 +15,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 ## Choix de conception
 - **Lecture autoritative sous verrou.** `create_booking_atomic` et `promote_waitlist_atomic` lisent `activities.is_free` après le `FOR UPDATE` sur `time_slots`. Le client n'envoie jamais le caractère gratuit.
 - **Lecture en direct, pas de copie sur `bookings`.** Les chemins aval (arrêt d'abonnement, no-show, annulation tardive) lisent `is_free` via `bookings → time_slots → activities`. Raison : la policy INSERT membre existante sur `bookings` (voir « Constat hors périmètre ») rendrait une colonne `bookings.is_free` falsifiable sans trigger dédié. Conséquence acceptée : basculer l'option sur une activité qui a des réservations à venir change leur traitement aval (voir Q4).
-- **Fermeture de course.** Les Edge Functions lisent `is_free` (sans verrou) pour lever les gardes SUSPENDED, PAYMENT_REQUIRED et plafond. Elles passent alors `p_expect_free = true` à la RPC. Sous verrou, si l'activité n'est plus gratuite, la RPC renvoie `{status: 'not_free'}` sans rien écrire. La fonction répond 409 `FREE_STATUS_CHANGED` (l'app 1.2.4 affiche son erreur générique). Un membre suspendu ou sans droits ne peut donc pas passer sur un cours redevenu payant.
+- **Fermeture de course.** Les Edge Functions lisent `is_free` (sans verrou) pour lever les gardes SUSPENDED, PAYMENT_REQUIRED et plafond. Elles passent alors `p_expect_free = true` à la RPC. Sous verrou, si l'activité n'est plus gratuite, la RPC renvoie `{status: 'not_free'}` sans rien écrire. La fonction répond 409 `FREE_STATUS_CHANGED` (l'app 1.2.4 n'affiche aucun message pour ce code, voir Limites connues). Un membre suspendu ou sans droits ne peut donc pas passer sur un cours redevenu payant.
 - **Pas de crédit hérité.** En réactivation (`p_existing_booking_id`) d'un cours gratuit, la RPC remet `debited_credit_id` à NULL. Sinon, une ligne annulée tardivement (crédit conservé) puis réactivée sur un cours gratuit garderait un `debited_credit_id` et ouvrirait un remboursement indu via `cancel_slot_atomic` ou `excused`.
 
 ## Symétrie transactionnelle (cartographie explorer + base staging du 16/12)
@@ -29,7 +29,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 | `promote_waitlist_atomic` | plafond puis débit, `NO_CREDIT` → skipped | gratuit : pas de plafond, pas de débit, promu |
 | `confirm-waitlist` | ne débite pas ; appelle la RPC | lit `is_free` ; gratuit : `p_expect_free: true`, `not_free` → 409 `FREE_STATUS_CHANGED` ; payant : refuse un membre suspendu (SUSPENDED) avant la RPC |
 | `notify-waitlist`, `expire_waitlist_confirmations` | ne débitent pas | inchangés (test de non-régression via la RPC) |
-| `cancel-booking` | remboursement ciblé sur `debited_credit_id` ; pénalité d'annulation tardive | rien à rembourser (`debited_credit_id` NULL, post-cutoff) ; pas de pénalité tardive (Q2, validée) |
+| `cancel-booking` | remboursement ciblé sur `debited_credit_id` ; pénalité d'annulation tardive | remboursement ciblé gardé si `debited_credit_id` est renseigné (cours payant débité puis passé en gratuit), repli legacy LIFO bloqué ; pas de pénalité tardive (Q2, validée) |
 | `cancel_slot_atomic` | rembourse si `debited_credit_id` non NULL | inchangé, sûr |
 | `admin-stop-subscription` | annule les réservations sans crédit après `ends_at` | exclut les réservations dont l'activité est gratuite |
 | `expire_subscriptions`, `suspend_overdue_subscriptions` | ne touchent pas `bookings` | inchangés |
@@ -95,3 +95,9 @@ h. Gérant : coche « Cours gratuit (0 crédit) », enregistre, voit le repère 
   - Limite connue (liste d'attente) : après une bascule gratuit vers payant, un membre sans droits ou suspendu peut rester en liste d'attente. Il est notifié, il bloque la place pendant le délai de confirmation, puis il est refusé à la confirmation (402 ou 403). Risque accepté.
 - [x] La faille de la policy « Créer ses propres réservations » est suivie dans GYM-430, non corrigée ici. Choix maintenu : caractère gratuit lu sur l'activité, aucune copie sur la réservation.
 - [x] Tests SQL : bancs transactionnels sur le staging (BEGIN … ROLLBACK), exception à `.claude/rules/tests.md` acceptée pour ce lot. Jamais sur la prod.
+
+## Limites connues
+- Un membre suspendu pendant qu'il était en liste d'attente d'un cours payant bloque la place jusqu'à l'expiration du délai, puis il est refusé à la confirmation.
+- L'app 1.2.4 n'affiche aucun message pour `SUSPENDED` ni `FREE_STATUS_CHANGED` sur `confirm-waitlist` (comme déjà pour `PAYMENT_REQUIRED`). `FREE_STATUS_CHANGED` absent de `EXPECTED_EDGE_CODES` (`apps/mobile/lib/edgeInvoke.ts`) produit du bruit Sentry. Les deux vont au lot 2 mobile.
+- `cancel-booking` : par symétrie avec `mark_attendance` excused et `cancel_slot_atomic`, le remboursement ciblé par `debited_credit_id` est gardé sur un cours gratuit (cas légitime : cours payant débité, passé en gratuit, annulé tôt), avec les conditions d'un cours payant (pas de remboursement en annulation tardive, en liste d'attente, sur créneau passé, ni sous abonnement actif). Le repli legacy LIFO est bloqué sur un cours gratuit.
+- Walk-in `mark-attendance` : refus `NOT_A_MEMBER` (403) et `MEMBER_DELETED` (409), alignés sur `admin-book-member`. Sur un cours payant, un coach ou un compte supprimé disposant de crédits ne peut plus être pointé en walk-in ni re-pointé (changement de comportement assumé).

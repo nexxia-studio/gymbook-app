@@ -15,3 +15,9 @@ paths:
 - E2E (Playwright) : un fichier par parcours utilisateur de la spec, sélecteurs par rôle ou `data-testid`, jamais par classe CSS.
 - Interdit : `test.skip`, `test.only`, `--no-verify`, `expect(true).toBe(true)`, `sleep()` fixe pour attendre l'UI.
 - Le cycle rouge → vert est celui du skill `test-driven-development` ; ne pas le réinventer ici.
+
+## Edge Functions (Deno)
+- Tous les tests des fonctions en une commande : `cd supabase/functions && deno test --no-check --allow-read` (permission de lecture requise par `_shared/rpc_callsites_test.ts`, qui lit les sources ; aucun réseau). Un fichier seul : `deno test --no-check --allow-read <chemin>_test.ts`.
+- `--no-check` : le typage se vérifie à part, avec `deno check <fonction>/index.ts` sur chaque `index.ts` modifié.
+- Les décisions se testent dans `logic.ts` (importable) ; `index.ts` appelle `Deno.serve()` au chargement et ne s'importe pas.
+
