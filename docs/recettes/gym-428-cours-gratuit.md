@@ -78,11 +78,8 @@ Si un scénario échoue sur le staging :
 Les tests SQL du banc `supabase/tests/gym428_cours_gratuit.sql` ont été joués sur le staging, en transaction annulée (BEGIN ... ROLLBACK), avec l'accord d'Antoine, à titre exceptionnel pour ce lot. Jamais sur la prod. Les cas 61 à 63 ne sont pas jouables ainsi (voir ci-dessus).
 
 ## Défauts antérieurs relevés, hors lot
-- Crédit écrasé par une annulation concurrente : `setCreditUsed` écrit une valeur absolue.
-- Remboursement non atomique.
-- `debited_credit_id` hérité sur une ligne réactivée.
-- Notification manquante à la sortie de liste d'attente.
-- Interblocage possible entre le cron et la promotion.
-- Messages d'erreur bruts renvoyés au client sur d'autres fonctions.
-- Contrôle `deleted_at` côté gérant : GYM-411.
-- Policy INSERT membre sur `bookings` : GYM-430.
+- GYM-432 (crédits, priorité haute) : débit écrasé par `setCreditUsed`, remboursement non atomique, `debited_credit_id` hérité sur une ligne réactivée.
+- GYM-433 : liste d'attente (notification manquante à la sortie, interblocage cron et promotion) et messages d'erreur bruts.
+- GYM-430 : règle de création de réservation (policy INSERT membre sur `bookings`).
+- GYM-411 : contrôle `deleted_at` côté gérant.
+- Lot 2 mobile : décrit dans GYM-428.
