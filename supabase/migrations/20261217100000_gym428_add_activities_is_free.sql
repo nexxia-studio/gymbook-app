@@ -19,8 +19,4 @@
 ALTER TABLE public.activities
   ADD COLUMN IF NOT EXISTS is_free boolean NOT NULL DEFAULT false;
 
-COMMENT ON COLUMN public.activities.is_free IS
-  'GYM-428 — true = cours gratuit : les créneaux se réservent sans abonnement ni crédit, aucun
-   crédit débité, aucune pénalité de no-show ni d''annulation tardive, ouvert aux membres
-   suspendus, hors plafond de réservations à venir. Lu côté serveur sur l''activité du créneau,
-   jamais fourni par le client. false par défaut : comportement historique.';
+COMMENT ON COLUMN public.activities.is_free IS 'GYM-428 : true = cours gratuit, les créneaux se réservent sans abonnement ni crédit, aucun crédit débité, aucune pénalité de no-show ni d''annulation tardive, ouvert aux membres suspendus, hors plafond de réservations à venir. Lu côté serveur sur l''activité du créneau, jamais fourni par le client. false par défaut : comportement historique.';
