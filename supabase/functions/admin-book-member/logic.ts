@@ -11,14 +11,12 @@
 //     garde WRONG_GYM de la RPC est neutralisée ici (p_gym_id = slot.gym_id) ;
 //   · l'appelant construit les paramètres RPC avec `buildCreateBookingRpcParams` à partir
 //     des `guards` renvoyées ici ;
-//   · le téléphone n'est contrôlé QUE sur un cours gratuit (spec Q3). Sur un cours payant le
-//     gérant inscrit sans ce contrôle, comme avant GYM-428.
+//   · pas de contrôle téléphone côté gérant (Q3 ne vise que create-booking).
 import {
   bookingGuardsFor,
   type BookingGuards,
   FREE_STATUS_CHANGED,
   isNotFreeResult,
-  telephoneRequisManquant,
 } from '../_shared/booking-guards.ts'
 
 export interface AdminBookingDeps {
@@ -36,7 +34,6 @@ export interface AdminTargetMember {
   role: string | null
   deleted_at: string | null
   suspended_until: string | null
-  phone: unknown
 }
 
 export type Refusal = { kind: 'refuse'; status: number; body: Record<string, unknown> }
@@ -58,7 +55,7 @@ function refuse(status: number, code: string, message: string, extra: Record<str
 
 /**
  * Ordre : membre (introuvable, salle, rôle, supprimé), créneau (introuvable, salle),
- * SUSPENDED (si gardé), créneau annulé, créneau passé, téléphone (cours gratuit seulement),
+ * SUSPENDED (si gardé), créneau annulé, créneau passé,
  * doublon, plafond (si gardé), droits ou crédits (si gardés), PAYMENT_REQUIRED (si gardé).
  * L'authentification, le rôle du gérant et la lecture du membre sont traités avant, par
  * l'appelant ; `gymId` est la salle du PROFIL du gérant.
@@ -92,14 +89,7 @@ export async function evaluateAdminBookingGuards(
   if (slot.status === 'cancelled') return refuse(422, 'SLOT_CANCELLED', 'Créneau annulé')
   if (new Date(slot.starts_at) < now) return refuse(422, 'SLOT_PAST', 'Créneau déjà passé')
 
-  // Q3 : téléphone exigé sur un cours gratuit. Cours payant : pas de contrôle (inchangé).
-  if (isFree && guards.phone && telephoneRequisManquant(slot.activities, member.phone)) {
-    return refuse(
-      400,
-      'PHONE_REQUIRED',
-      "Ce membre n'a pas de numéro de téléphone : la salle doit pouvoir le joindre pour l'Open Gym. Renseignez-le sur sa fiche avant de l'inscrire.",
-    )
-  }
+  // Q3 : PHONE_REQUIRED reste côté membre (create-booking). Le gérant n'a jamais eu ce contrôle : pas de refus ici, gratuit ou non.
 
   const existingBooking = await deps.findExisting()
   if (guards.duplicate) {

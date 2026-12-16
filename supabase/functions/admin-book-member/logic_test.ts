@@ -108,11 +108,9 @@ Deno.test('sans demande de surbooking, p_allow_overbook n\'est pas transmis', as
   eq(params.p_expect_free, false)
 })
 
-Deno.test('gratuit Open Gym sans téléphone : refusé PHONE_REQUIRED', async () => {
+Deno.test('gratuit, membre sans téléphone, inscrit par le gérant : réservé', async () => {
   const { d } = await lancer({ isFree: true, requiresCoach: false, phone: null })
-  const r = refus(d)
-  eq(r.status, 400)
-  eq(r.body.code, 'PHONE_REQUIRED')
+  eq(d.kind, 'proceed')
 })
 
 Deno.test('gratuit : doublon, créneau annulé, passé et créneau introuvable restent refusés', async () => {
@@ -155,7 +153,7 @@ Deno.test('payant avec abonnement : réservé, hasSubscription vrai, p_expect_fr
   eq(d.guards.expectFree, false)
 })
 
-Deno.test('payant Open Gym sans téléphone : réservé comme avant (le gérant inscrit sans le contrôle)', async () => {
+Deno.test('payant Open Gym sans téléphone : réservé comme avant', async () => {
   const { d } = await lancer({ requiresCoach: false, phone: null, abonnement: true })
   eq(d.kind, 'proceed')
 })
@@ -182,7 +180,7 @@ Deno.test('créneau d\'une autre salle, même gratuit : WRONG_GYM, aucune lectur
 Deno.test('membre d\'une autre salle : WRONG_GYM avant même la lecture du créneau', async () => {
   const { d, appels } = await lancer({
     isFree: true,
-    member: { gym_id: 'g2', role: 'member', deleted_at: null, suspended_until: null, phone: '1' },
+    member: { gym_id: 'g2', role: 'member', deleted_at: null, suspended_until: null },
   })
   eq(refus(d).body.code, 'WRONG_GYM')
   assert(!appels.includes('readSlot'), 'créneau non lu')
@@ -190,7 +188,7 @@ Deno.test('membre d\'une autre salle : WRONG_GYM avant même la lecture du crén
 
 Deno.test('membre introuvable, non membre, supprimé : mêmes refus qu\'avant', async () => {
   eq(refus((await lancer({ member: null })).d).body.code, 'MEMBER_NOT_FOUND')
-  const base = { gym_id: 'g1', suspended_until: null, phone: '1' }
+  const base = { gym_id: 'g1', suspended_until: null }
   eq(refus((await lancer({ member: { ...base, role: 'coach', deleted_at: null } })).d).body.code, 'NOT_A_MEMBER')
   const r = refus((await lancer({ member: { ...base, role: 'member', deleted_at: PASSE } })).d)
   eq(r.body.code, 'MEMBER_DELETED')

@@ -234,7 +234,7 @@ Deno.serve(async (req) => {
 
     // ── GARDES 1 à 7 — GYM-428 : lecture du sujet, puis toutes les décisions dans logic.ts. ──
     // Ordre : membre (introuvable, salle, rôle, supprimé), créneau (introuvable, salle),
-    // SUSPENDED, créneau annulé, passé, téléphone (cours gratuit), doublon, plafond (GYM-196),
+    // SUSPENDED, créneau annulé, passé, doublon, plafond (GYM-196),
     // droits ou crédits (GYM-63), PAYMENT_REQUIRED. Le suspendu garde son refus ferme, porteur
     // de `suspended_until` : le dashboard propose admin-lift-suspension (GYM-204).
     //
@@ -249,7 +249,7 @@ Deno.serve(async (req) => {
     // le refus FULL, si « inscrire quand même » existe. L'autorité reste la RPC (relue sous verrou).
     const { data: member } = await admin
       .from('profiles')
-      .select('id, gym_id, role, deleted_at, suspended_until, phone, first_name, last_name, email, push_token')
+      .select('id, gym_id, role, deleted_at, suspended_until, first_name, last_name, email, push_token')
       .eq('id', memberId)
       .single()
 
