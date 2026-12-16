@@ -36,6 +36,7 @@ export type Database = {
           sort_order: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           color?: string | null
@@ -98,6 +99,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           created_at?: string | null
@@ -126,6 +128,31 @@ export type Database = {
           },
         ]
       }
+      app_version_policy: {
+        Row: {
+          bundle_id: string
+          min_version: string
+          platform: string
+          store_url: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bundle_id: string
+          min_version?: string
+          platform: string
+          store_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bundle_id?: string
+          min_version?: string
+          platform?: string
+          store_url?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
@@ -140,6 +167,7 @@ export type Database = {
           resource_id: string | null
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -207,6 +235,7 @@ export type Database = {
           waitlist_notified_at: string | null
           waitlist_position: number | null
         }
+        ComputedFields: never
         Insert: {
           booked_at?: string | null
           cancel_reason?: string | null
@@ -296,6 +325,7 @@ export type Database = {
           coach_id: string
           site_id: string
         }
+        ComputedFields: never
         Insert: {
           coach_id: string
           site_id: string
@@ -335,6 +365,7 @@ export type Database = {
           specialties: string[] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           bio?: string | null
@@ -389,6 +420,7 @@ export type Database = {
           user_id: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           consent_type: string
           created_at?: string | null
@@ -430,6 +462,7 @@ export type Database = {
           member_id: string
           reason: string
         }
+        ComputedFields: never
         Insert: {
           applied_delta: number
           created_at?: string | null
@@ -484,6 +517,7 @@ export type Database = {
           local_time: string
           member_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           added_at?: string
@@ -541,6 +575,7 @@ export type Database = {
           status: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string | null
@@ -597,6 +632,7 @@ export type Database = {
           reason: string | null
           target_id: string
         }
+        ComputedFields: never
         Insert: {
           action_type: string
           admin_id: string
@@ -650,6 +686,7 @@ export type Database = {
           push_sent: boolean | null
           sent_at: string | null
         }
+        ComputedFields: never
         Insert: {
           communication_id: string
           email_sent?: boolean | null
@@ -700,6 +737,7 @@ export type Database = {
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string | null
@@ -764,6 +802,7 @@ export type Database = {
           scope: string[] | null
           status: string | null
         }
+        ComputedFields: never
         Insert: {
           access_token_vault_id?: string | null
           connected_at?: string | null
@@ -812,6 +851,7 @@ export type Database = {
           name: string
           plan_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -861,6 +901,7 @@ export type Database = {
           type: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           billing_type?: string | null
@@ -931,6 +972,7 @@ export type Database = {
           sort_order: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           address: string
@@ -979,6 +1021,69 @@ export type Database = {
           },
         ]
       }
+      gym_staff: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          gym_id: string
+          id: string
+          revoked_at: string | null
+          revoked_by: string | null
+          role: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          gym_id: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          role: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          gym_id?: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          role?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gym_staff_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gym_staff_gym_id_fkey"
+            columns: ["gym_id"]
+            isOneToOne: false
+            referencedRelation: "nexxia_gyms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gym_staff_revoked_by_fkey"
+            columns: ["revoked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gym_staff_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gym_transactions: {
         Row: {
           amount_cents: number
@@ -1000,6 +1105,7 @@ export type Database = {
           total_cents: number
           vat_cents: number | null
         }
+        ComputedFields: never
         Insert: {
           amount_cents: number
           created_at?: string | null
@@ -1075,6 +1181,7 @@ export type Database = {
           target_gym_id: string | null
           target_user_id: string
         }
+        ComputedFields: never
         Insert: {
           ended_at?: string | null
           id?: string
@@ -1130,6 +1237,7 @@ export type Database = {
           user_agent: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           email?: string | null
@@ -1178,6 +1286,7 @@ export type Database = {
           reviewed_by: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           certificate_expires_at?: string | null
           certificate_url?: string | null
@@ -1255,10 +1364,31 @@ export type Database = {
           member_id: string
           plan_id: string | null
           updated_at: string | null
+          gym_plans: {
+            active: boolean | null
+            billing_type: string | null
+            created_at: string | null
+            credit_count: number | null
+            currency: string | null
+            description: string | null
+            duration_months: number | null
+            features: string[] | null
+            gym_id: string
+            id: string
+            is_popular: boolean | null
+            name: string
+            once_per_member: boolean
+            price_cents: number
+            site_access: string | null
+            sort_order: number | null
+            type: string
+            updated_at: string | null
+          } | null
         }
+        ComputedFields: "gym_plans"
         Insert: {
           created_at?: string | null
-          credits_remaining?: number | null
+          credits_remaining?: never
           credits_total?: number
           credits_used?: number
           expires_at?: string | null
@@ -1270,7 +1400,7 @@ export type Database = {
         }
         Update: {
           created_at?: string | null
-          credits_remaining?: number | null
+          credits_remaining?: never
           credits_total?: number
           credits_used?: number
           expires_at?: string | null
@@ -1303,6 +1433,7 @@ export type Database = {
           joined_at: string
           member_id: string
         }
+        ComputedFields: never
         Insert: {
           gym_id: string
           joined_at?: string
@@ -1367,6 +1498,7 @@ export type Database = {
           suspended_until: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number | null
           auto_renew?: boolean | null
@@ -1491,6 +1623,7 @@ export type Database = {
           refresh_token: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           connected_at?: string | null
@@ -1545,6 +1678,7 @@ export type Database = {
           mollie_mandate_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           gym_id: string
@@ -1590,6 +1724,7 @@ export type Database = {
           id: string
           state: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           expires_at: string
@@ -1623,6 +1758,7 @@ export type Database = {
           id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           config?: Json | null
           enabled?: boolean | null
@@ -1693,6 +1829,9 @@ export type Database = {
           supported_languages: string[] | null
           timezone: string | null
           trial_ends_at: string | null
+          trial_reminder_j0_sent_at: string | null
+          trial_reminder_j3_sent_at: string | null
+          trial_reminder_j7_sent_at: string | null
           trial_started_at: string | null
           updated_at: string | null
           vat_exempt: boolean
@@ -1701,6 +1840,7 @@ export type Database = {
           vat_rate: number
           waitlist_confirmation_minutes: number
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           booking_horizon_days?: number
@@ -1744,6 +1884,9 @@ export type Database = {
           supported_languages?: string[] | null
           timezone?: string | null
           trial_ends_at?: string | null
+          trial_reminder_j0_sent_at?: string | null
+          trial_reminder_j3_sent_at?: string | null
+          trial_reminder_j7_sent_at?: string | null
           trial_started_at?: string | null
           updated_at?: string | null
           vat_exempt?: boolean
@@ -1795,6 +1938,9 @@ export type Database = {
           supported_languages?: string[] | null
           timezone?: string | null
           trial_ends_at?: string | null
+          trial_reminder_j0_sent_at?: string | null
+          trial_reminder_j3_sent_at?: string | null
+          trial_reminder_j7_sent_at?: string | null
           trial_started_at?: string | null
           updated_at?: string | null
           vat_exempt?: boolean
@@ -1822,6 +1968,7 @@ export type Database = {
           total_cents: number
           vat_cents: number | null
         }
+        ComputedFields: never
         Insert: {
           amount_cents: number
           created_at?: string | null
@@ -1896,6 +2043,7 @@ export type Database = {
           qr_checkin_enabled: boolean | null
           trial_days: number | null
         }
+        ComputedFields: never
         Insert: {
           analytics_enabled?: boolean | null
           android_app_enabled?: boolean | null
@@ -1966,6 +2114,7 @@ export type Database = {
           status: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount_cents: number
           billing_cycle?: string | null
@@ -2029,6 +2178,7 @@ export type Database = {
           warning_1_at: number | null
           warning_2_at: number | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           created_at?: string | null
@@ -2083,6 +2233,7 @@ export type Database = {
           title: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string | null
@@ -2138,6 +2289,7 @@ export type Database = {
           id: string
           state: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           expires_at: string
@@ -2187,6 +2339,7 @@ export type Database = {
           status: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           checkout_url?: string | null
@@ -2263,6 +2416,7 @@ export type Database = {
           notes: string | null
           type: string
         }
+        ComputedFields: never
         Insert: {
           applied_at?: string | null
           booking_id?: string | null
@@ -2353,6 +2507,7 @@ export type Database = {
           two_factor_required: boolean | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           access_badge_code?: string | null
           address_line?: string | null
@@ -2463,6 +2618,7 @@ export type Database = {
           identifier: string
           window_start: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           attempts?: number | null
@@ -2502,6 +2658,7 @@ export type Database = {
           timezone: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           capacity: number
@@ -2579,6 +2736,7 @@ export type Database = {
           status: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           ends_at?: string | null
@@ -2639,6 +2797,7 @@ export type Database = {
           target_admin_id: string | null
           target_gym_id: string
         }
+        ComputedFields: never
         Insert: {
           action_type: string
           created_at?: string | null
@@ -2705,6 +2864,7 @@ export type Database = {
           updated_at: string | null
           waitlist_count: number | null
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           bookings_count?: number | null
@@ -2799,6 +2959,7 @@ export type Database = {
           push_token: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           app_version?: string | null
@@ -2838,7 +2999,7 @@ export type Database = {
       webhook_failures: {
         Row: {
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           function_name: string
           gym_id: string | null
           id: string
@@ -2847,9 +3008,10 @@ export type Database = {
           resolved_at: string | null
           stage: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           function_name: string
           gym_id?: string | null
           id?: string
@@ -2860,7 +3022,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           function_name?: string
           gym_id?: string | null
           id?: string
@@ -2955,9 +3117,16 @@ export type Database = {
         Returns: boolean
       }
       claim_app_gym: { Args: { p_gym_id: string }; Returns: Json }
-      cleanup_oauth_states: { Args: never; Returns: undefined }
+      cleanup_oauth_states: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      close_expired_trials: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       cockpit_list_gyms: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           creee_le: string
           creneaux_a_venir: number
@@ -2974,6 +3143,27 @@ export type Database = {
           slug: string
           statut: string
         }[]
+      }
+      cockpit_set_commission_override: {
+        Args: {
+          p_cb_rate: number
+          p_gym_id: string
+          p_reason: string
+          p_sepa_rate: number
+        }
+        Returns: Json
+      }
+      cockpit_set_plan: {
+        Args: { p_gym_id: string; p_plan: string; p_reason: string }
+        Returns: Json
+      }
+      cockpit_set_status: {
+        Args: { p_gym_id: string; p_reason: string; p_status: string }
+        Returns: Json
+      }
+      cockpit_set_trial_end: {
+        Args: { p_gym_id: string; p_reason: string; p_trial_ends_at: string }
+        Returns: Json
       }
       create_booking_atomic: {
         Args: {
@@ -3014,7 +3204,7 @@ export type Database = {
         Returns: string
       }
       expire_subscriptions: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           ends_at: string
           gym_id: string
@@ -3023,7 +3213,10 @@ export type Database = {
           plan_name: string
         }[]
       }
-      expire_waitlist_confirmations: { Args: never; Returns: undefined }
+      expire_waitlist_confirmations: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       get_communication_recipients: {
         Args: { p_gym_id: string; p_segment?: string }
         Returns: {
@@ -3044,10 +3237,10 @@ export type Database = {
           status: string
         }[]
       }
-      get_my_gym_id: { Args: never; Returns: string }
-      get_my_role: { Args: never; Returns: string }
+      get_my_gym_id: { Args: Record<PropertyKey, never>; Returns: string }
+      get_my_role: { Args: Record<PropertyKey, never>; Returns: string }
       get_pending_reminders: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           activity_name: string
           booking_id: string
@@ -3063,7 +3256,7 @@ export type Database = {
         }[]
       }
       get_pending_sepa_prenotifications: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           amount: number
           days_remaining: number
@@ -3079,7 +3272,7 @@ export type Database = {
         }[]
       }
       get_pending_subscription_reminders: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           days_remaining: number
           ends_at: string
@@ -3094,6 +3287,21 @@ export type Database = {
           subscription_id: string
         }[]
       }
+      get_pending_trial_reminders: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          admin_email: string
+          admin_first_name: string
+          admin_id: string
+          days_remaining: number
+          gym_id: string
+          gym_name: string
+          gym_slug: string
+          langue: string
+          stage: string
+          trial_ends_at: string
+        }[]
+      }
       gym_has_feature: {
         Args: { p_feature: string; p_gym_id: string }
         Returns: boolean
@@ -3106,9 +3314,38 @@ export type Database = {
         Args: { p_gym_id: string }
         Returns: string[]
       }
+      gym_plans: {
+        Args: { "": Database["public"]["Tables"]["member_credits"]["Row"] }
+        Returns: {
+          active: boolean | null
+          billing_type: string | null
+          created_at: string | null
+          credit_count: number | null
+          currency: string | null
+          description: string | null
+          duration_months: number | null
+          features: string[] | null
+          gym_id: string
+          id: string
+          is_popular: boolean | null
+          name: string
+          once_per_member: boolean
+          price_cents: number
+          site_access: string | null
+          sort_order: number | null
+          type: string
+          updated_at: string | null
+        }
+        SetofOptions: {
+          from: "member_credits"
+          to: "gym_plans"
+          isOneToOne: true
+          isSetofReturn: true
+        }
+      }
       gym_slugify: { Args: { p_text: string }; Returns: string }
-      is_gym_admin: { Args: never; Returns: boolean }
-      is_super_admin: { Args: never; Returns: boolean }
+      is_gym_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_super_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       join_gym_self_serve: { Args: { p_slug: string }; Returns: Json }
       mark_attendance_atomic: {
         Args: { p_booking_id: string; p_new_status: string }
@@ -3126,10 +3363,14 @@ export type Database = {
         Args: { p_reminder_type: string; p_subscription_id: string }
         Returns: undefined
       }
-      member_gyms_autoheal: { Args: never; Returns: Json }
-      member_gyms_drift: { Args: never; Returns: Json }
+      mark_trial_reminder_sent: {
+        Args: { p_gym_id: string; p_stage: string }
+        Returns: boolean
+      }
+      member_gyms_autoheal: { Args: Record<PropertyKey, never>; Returns: Json }
+      member_gyms_drift: { Args: Record<PropertyKey, never>; Returns: Json }
       my_gym_memberships: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           gym_id: string
           is_active: boolean
@@ -3144,8 +3385,23 @@ export type Database = {
         Args: { p_slot_id: string }
         Returns: Json
       }
+      payment_alert_mark: {
+        Args: { p_action: string; p_detail?: Json; p_gym_id: string }
+        Returns: boolean
+      }
+      payment_alerts_pending: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          action: string
+          detail: Json
+          gym_id: string
+          gym_name: string
+          gym_slug: string
+        }[]
+      }
+      payment_incident_state: { Args: { p_gym_id: string }; Returns: Json }
       process_no_shows: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           finalized_booking_id: string
           gym_id: string
@@ -3195,10 +3451,41 @@ export type Database = {
           starts_at: string
         }[]
       }
+      purge_read_notifications: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      renewal_alert_mark: {
+        Args: {
+          p_action: string
+          p_detail?: Json
+          p_gym_id?: string
+          p_mollie_subscription_id: string
+          p_motif: string
+        }
+        Returns: boolean
+      }
+      renewal_alerts_pending: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          action: string
+          detail: Json
+          gym_id: string
+          gym_name: string
+          gym_slug: string
+          mollie_subscription_id: string
+          motif: string
+          subscription_id: string
+        }[]
+      }
+      renewal_incident_state: {
+        Args: { p_subscription_id: string }
+        Returns: Json
+      }
       reorder_waitlist: { Args: { p_slot_id: string }; Returns: undefined }
       request_account_deletion: { Args: { p_user_id: string }; Returns: string }
       reset_noshow_counters: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           gym_id: string
           last_absence_at: string
@@ -3238,7 +3525,7 @@ export type Database = {
         Args: { p_completed: boolean; p_gym_id: string; p_step: number }
         Returns: undefined
       }
-      show_limit: { Args: never; Returns: number }
+      show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       suspend_overdue_subscriptions: {
         Args: { p_grace_days?: number }
@@ -3253,6 +3540,7 @@ export type Database = {
         }[]
       }
       switch_active_gym: { Args: { p_gym_id: string }; Returns: Json }
+      touch_last_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
       update_mollie_vault_token: {
         Args: { p_new_secret: string; p_vault_id: string }
         Returns: undefined
