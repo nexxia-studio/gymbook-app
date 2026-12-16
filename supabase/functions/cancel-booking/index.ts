@@ -4,18 +4,14 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
+// GYM-428 — « gratuit » lu côté serveur sur l'activité du créneau ; décisions dans logic.ts.
+import { readSlotForBooking } from '../_shared/booking-guards.ts'
+import { ownershipError, runCreditRefund, shouldApplyPenalty } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
-
-// GYM-70c — horodatage d'application de la migration gym70b_credit_symmetry.
-// Un booking créé AVANT ce cutoff n'a pas de debited_credit_id (traçage absent) → fallback legacy
-// LIFO. Créé APRÈS sans traçage → réservé sous abonnement → aucun remboursement crédit.
-// Valeur = version RÉELLE de gym70b dans schema_migrations de PROD (fcjupgvmjkqztxtwymdb),
-// re-stampée par le MCP au déploiement du train n°1 : 20260708184950 → 2026-07-08T18:49:50Z.
-const GYM70B_MIGRATION_CUTOFF = '2026-07-08T18:49:50Z'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -89,11 +85,13 @@ Deno.serve(async (req) => {
     console.log('[cancel-booking] Booking found:', booking?.id, booking?.status, 'member_id:', booking?.member_id)
     if (bookingError) console.log('[cancel-booking] Booking query error:', bookingError)
 
-    if (!booking) return errorResponse(404, 'Réservation introuvable', 'BOOKING_NOT_FOUND')
-    if (booking.member_id !== user.id) {
-      console.log('[cancel-booking] FORBIDDEN — booking.member_id', booking.member_id, '!== user.id', user.id)
-      return errorResponse(403, 'Accès refusé', 'FORBIDDEN')
+    // GYM-428 — identité AVANT toute décision liée à la gratuité (lue plus bas, avec le créneau).
+    const denied = ownershipError(booking, user.id)
+    if (denied) {
+      if (denied.status === 403) console.log('[cancel-booking] FORBIDDEN — booking.member_id', booking?.member_id, '!== user.id', user.id)
+      return errorResponse(denied.status, denied.message, denied.code)
     }
+    if (!booking) return errorResponse(404, 'Réservation introuvable', 'BOOKING_NOT_FOUND')
     if (!['confirmed', 'waitlisted'].includes(booking.status)) {
       return errorResponse(400, 'Réservation non annulable', 'ALREADY_CANCELLED')
     }
@@ -105,13 +103,9 @@ Deno.serve(async (req) => {
     const wasWaitlisted = booking.status === 'waitlisted'
 
     // 3. Get slot
-    const { data: slot, error: slotError } = await admin
-      .from('time_slots')
-      .select('id, starts_at, ends_at, gym_id, activities(name), coaches(name)')
-      .eq('id', booking.slot_id)
-      .single()
-
-    if (slotError) console.log('[cancel-booking] Slot query error:', slotError)
+    // GYM-428 — `isFree` : activité du créneau filtrée sur la salle du créneau, lue côté serveur.
+    // Créneau ou activité illisible/absente/d'une autre salle = payant (comportement d'avant).
+    const { slot, isFree } = await readSlotForBooking(admin, booking.slot_id, 'starts_at, ends_at, activities(name), coaches(name)')
     if (!slot) return errorResponse(404, 'Créneau introuvable', 'SLOT_NOT_FOUND')
 
     // 4. Calculate late cancel (only meaningful for confirmed bookings)
@@ -141,38 +135,30 @@ Deno.serve(async (req) => {
     // Refund si : booking 'confirmed' + slot futur + > 2h avant (un crédit a réellement été débité)
     // Pas de refund si : 'waitlisted' (rien n'avait été débité), late cancel (< 2h), slot passé, ou abonnement actif
     // ============================================================
-    const { data: activeSubscription } = await admin
-      .from('member_subscriptions')
-      .select('id')
-      .eq('member_id', booking.member_id)
-      .eq('gym_id', booking.gym_id)
-      .eq('status', 'active')
-      .maybeSingle()
-
-    // GYM-70b — remboursement CIBLÉ sur la ligne réellement débitée (tracée à la réservation).
-    // Éligibilité GYM-64 INCHANGÉE : jamais 'waitlisted', ni late cancel, ni slot passé, ni abonnement actif.
-    const shouldRefund = !wasWaitlisted && !isLateCancellation && !isSlotPassed
-
-    if (!activeSubscription && shouldRefund) {
-      if (booking.debited_credit_id) {
-        // Ciblage exact : la ligne débitée à la réservation.
-        const { data: dc } = await admin
-          .from('member_credits')
-          .select('id, credits_used')
-          .eq('id', booking.debited_credit_id)
+    // GYM-428 — cours gratuit : jamais de remboursement (ni ciblé, ni repli legacy LIFO). Voir logic.ts.
+    await runCreditRefund({ booking, isFree, wasWaitlisted, isLateCancellation, isSlotPassed }, {
+      hasActiveSubscription: async () => {
+        const { data } = await admin
+          .from('member_subscriptions')
+          .select('id')
+          .eq('member_id', booking.member_id)
+          .eq('gym_id', booking.gym_id)
+          .eq('status', 'active')
           .maybeSingle()
-        if (dc) {
-          await admin
-            .from('member_credits')
-            .update({ credits_used: Math.max(0, dc.credits_used - 1), updated_at: new Date().toISOString() })
-            .eq('id', dc.id)
-        }
-        // debited_credit_id → NULL : empêche tout double remboursement (idempotence de l'annulation).
+        return !!data
+      },
+      readCredit: async (id) => {
+        const { data } = await admin.from('member_credits').select('id, credits_used').eq('id', id).maybeSingle()
+        return data
+      },
+      setCreditUsed: async (id, creditsUsed) => {
+        await admin.from('member_credits').update({ credits_used: creditsUsed, updated_at: new Date().toISOString() }).eq('id', id)
+      },
+      clearDebitedCredit: async () => {
         await admin.from('bookings').update({ debited_credit_id: null }).eq('id', bookingId)
-        console.log('[cancel-booking] Crédit remboursé (ligne débitée tracée):', booking.debited_credit_id)
-      } else if (booking.booked_at && new Date(booking.booked_at).getTime() < new Date(GYM70B_MIGRATION_CUTOFF).getTime()) {
-        // Legacy (booking d'AVANT le cutoff GYM-70b, jamais tracé) : ligne la plus récente credits_used > 0 (LIFO).
-        const { data: legacy } = await admin
+      },
+      findLegacyCredit: async () => {
+        const { data } = await admin
           .from('member_credits')
           .select('id, credits_used')
           .eq('member_id', booking.member_id)
@@ -181,23 +167,9 @@ Deno.serve(async (req) => {
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle()
-        if (legacy) {
-          await admin
-            .from('member_credits')
-            .update({ credits_used: Math.max(0, legacy.credits_used - 1), updated_at: new Date().toISOString() })
-            .eq('id', legacy.id)
-          console.log('[cancel-booking] Crédit remboursé (fallback legacy LIFO):', legacy.id)
-        } else {
-          console.warn('[cancel-booking] Aucune ligne crédit à rembourser (legacy sans crédit utilisé) — annulation poursuivie')
-        }
-      } else {
-        // Post-cutoff SANS traçage → réservation payée par abonnement → AUCUN remboursement crédit.
-        console.log('[cancel-booking] Pas de remboursement crédit (réservation sous abonnement post-migration)')
-      }
-    } else if (!activeSubscription) {
-      console.log('[cancel-booking] Crédit non remboursé:',
-        wasWaitlisted ? '(waitlist)' : isSlotPassed ? '(slot passé)' : isLateCancellation ? '(désistement tardif < 2h)' : '(non éligible)')
-    }
+        return data
+      },
+    })
     // ============================================================
 
     // 5a. Waitlist cancellation — simple path: cancel + reorder, no penalty, no promotion
@@ -269,7 +241,8 @@ Deno.serve(async (req) => {
     //
     //    La fonction est atomique : compteur, pénalité et suspension dans une seule
     //    transaction, là où ce bloc faisait trois écritures séparées.
-    if (isLateCancellation && !isSlotPassed && profile) {
+    // GYM-428 (Q2) — jamais de pénalité sur un cours gratuit ; `is_late_cancel` reste fidèle aux faits.
+    if (profile && shouldApplyPenalty({ isLateCancellation, isSlotPassed, hasProfile: true, isFree })) {
       const { data: penalty, error: penaltyError } = await admin.rpc('apply_noshow_penalty', {
         p_member_id: user.id,
         p_gym_id: profile.gym_id,
