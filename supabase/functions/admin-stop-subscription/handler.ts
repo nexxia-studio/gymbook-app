@@ -66,7 +66,7 @@ export interface StopDeps {
   lireAbonnement(id: string): Promise<{ error: string | null; sub: StopSubscriptionRow | null }>
   lireFuseau(gymId: string): Promise<string | null>
   /** Réservations du membre dans la salle, bornées EN SQL : créneau à `ends_at` ou après, sans crédit débité. */
-  lireReservations(q: { member_id: string; gym_id: string; ends_at: string }): Promise<{ error: string | null; rows: BookingCandidate[] }>
+  lireReservations(q: { member_id: string; gym_id: string; ends_at: string; subscription_id: string }): Promise<{ error: string | null; rows: BookingCandidate[] }>
   jetonMollie(gymId: string): Promise<string | null>
   /** GET .../subscriptions/{id}/payments. Lecture seule. */
   molliePaiements(ref: MollieRef): Promise<MollieHttp>
@@ -211,7 +211,7 @@ export async function stopSubscriptionWith(
     if (arreteDepuis < RESUME_GRACE_MS) {
       return ok({ ok: true, already: true, ends_at: finLue, cancelled_bookings: [], failed_bookings: [] })
     }
-    const restantes = await deps.lireReservations({ member_id: sub.member_id, gym_id: gymId, ends_at: finLue })
+    const restantes = await deps.lireReservations({ member_id: sub.member_id, gym_id: gymId, ends_at: finLue, subscription_id: sub.id })
     if (restantes.error) {
       deps.log('error', 'lecture des réservations impossible (reprise)', { subscription_id: sub.id, error: restantes.error })
       return refus(500, 'SERVER_ERROR', 'Lecture des réservations impossible : réessayez')
@@ -258,7 +258,7 @@ export async function stopSubscriptionWith(
   // ── 6. Réservations concernées. Lues AVANT Mollie : si cette lecture échoue, rien n'a
   //    encore changé nulle part. La requête est bornée en SQL ; le filtre pur repasse
   //    derrière, pour que la règle ne dépende pas d'une clause oubliée.
-  const reservations = await deps.lireReservations({ member_id: sub.member_id, gym_id: gymId, ends_at: endsAt })
+  const reservations = await deps.lireReservations({ member_id: sub.member_id, gym_id: gymId, ends_at: endsAt, subscription_id: sub.id })
   if (reservations.error) {
     deps.log('error', 'lecture des réservations impossible', { subscription_id: sub.id, error: reservations.error })
     return refus(500, 'SERVER_ERROR', 'Lecture des réservations impossible : l\'abonnement n\'a pas été modifié')

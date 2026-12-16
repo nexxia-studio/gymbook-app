@@ -188,7 +188,7 @@ Deno.test('compte supprimé, cours gratuit : 409 MEMBER_DELETED sans lecture de 
 })
 
 Deno.test('coach ou gérant : 403 NOT_A_MEMBER sans lecture de gratuité ni RPC', async () => {
-  for (const role of ['coach', 'admin']) {
+  for (const role of ['coach', 'gym_admin', 'super_admin']) {
     const { r, appels } = await lancer({ isFree: true, member: { gym_id: 'g1', role, deleted_at: null } })
     eq(r.status, 403)
     eq(r.body, { error: true, code: 'NOT_A_MEMBER', message: 'Seuls les comptes membres sont concernés' })

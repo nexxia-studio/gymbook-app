@@ -54,7 +54,7 @@ function refus(out: Awaited<ReturnType<typeof lancer>>['out']) {
   return out
 }
 
-Deno.test('gratuit et suspendu : promu, p_expect_free true, suspension non lue', async () => {
+Deno.test('gratuit et suspendu : promu, p_expect_free true, suspension ignorée', async () => {
   const { out, appels, params } = await lancer({ isFree: true, suspendu: true })
   eq(out.kind, 'promoted')
   eq(params?.p_expect_free, true)

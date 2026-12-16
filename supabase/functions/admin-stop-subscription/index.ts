@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
 
       // Bornée EN SQL : jointure interne sur le créneau, créneau à la date de fin ou après,
       // aucun crédit débité. Sans ces bornes, tout l'historique actif du membre remontait.
-      async lireReservations({ member_id, gym_id, ends_at }) {
+      async lireReservations({ member_id, gym_id, ends_at, subscription_id }) {
         const { data, error } = await admin
           .from('bookings')
           .select('id, slot_id, status, debited_credit_id, time_slots!inner(starts_at, gym_id, activity_id, activities(name))')
@@ -143,11 +143,12 @@ Deno.serve(async (req) => {
         })
         // GYM-428 : gratuit ou payant, décidé ici côté serveur, en une lecture groupée filtrée
         // sur la salle. Échec de lecture : tout reste payant (annulé), l'erreur est journalisée.
+        // Même format que `deps.log` (plus bas) ; `deps.log` n'est pas accessible depuis cette méthode de l'objet.
         const flagged = await flagFreeBookings(rows, async (ids) => {
           const { data: acts, error: actError } = await admin
             .from('activities').select('id, gym_id, is_free').in('id', ids).eq('gym_id', gym_id)
           return { error: actError ? actError.message : null, rows: (acts ?? []) as { id: string; gym_id: string | null; is_free: boolean | null }[] }
-        }, (message, detail) => console.error(`[${FN}] ${message}:`, JSON.stringify(detail)))
+        }, (message, detail) => console.error(`[${FN}] ${message}:`, JSON.stringify({ ...detail, subscription_id, gym_id, activity_ids_requested: new Set(rows.map((r) => r.activity_id).filter(Boolean)).size })))
         return { error: null, rows: flagged }
       },
 

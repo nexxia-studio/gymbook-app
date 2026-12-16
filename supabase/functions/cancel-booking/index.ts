@@ -338,7 +338,9 @@ Deno.serve(async (req) => {
 
     // 9. Cancellation confirmation email
     if (resendKey && profile?.email) {
-      const lateWarning = penaltyApplies
+      // Un avertissement séparé n'est parti que si la pénalité a RÉELLEMENT produit une sanction
+      // (RPC en erreur ou sous le 1er seuil : rien n'a été envoyé).
+      const lateWarning = (noshowResult?.level === 'warning' || noshowResult?.level === 'suspension')
         ? '<p style="color:#EF4444;font-weight:bold;margin-top:16px;">Annulation tardive détectée, voir l\'avertissement séparé.</p>'
         : ''
       await sendEmail(gym, resendKey, profile.email,

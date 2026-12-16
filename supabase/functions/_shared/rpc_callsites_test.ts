@@ -62,7 +62,7 @@ function literalRegex(rpc: string): RegExp {
 // Retire les commentaires `//` puis `/* */` en un seul passage qui connaît les chaînes
 // ('...', "...", `...`) : un `//` dans une URL ou un `/*` dans `'image/*'` ne coupent rien, et un
 // `/*` dans un commentaire `//` n'ouvre pas de bloc (recovery-redirect.ts:14).
-export function stripComments(text: string): string {
+function stripComments(text: string): string {
   let out = ''
   let i = 0
   while (i < text.length) {

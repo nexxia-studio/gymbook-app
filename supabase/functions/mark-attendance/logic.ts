@@ -48,8 +48,8 @@ export async function runWalkin(
 
   // 1. Le membre doit appartenir à la salle de l'appelant (avant toute lecture du créneau).
   if (!member || member.gym_id !== gymId) return fail(403, 'WRONG_GYM', 'Membre hors de votre salle')
-  // Mêmes refus que admin-book-member/logic.ts. Avant GYM-428, le 402 NO_CREDIT bloquait ces
-  // comptes par effet de bord sur un cours gratuit ; ce contrôle précède aussi le re-pointage.
+  // Mêmes refus que admin-book-member/logic.ts. Sur un cours gratuit, l'absence de crédit ne bloque plus ces
+  // comptes ; le refus est explicite, et ce contrôle précède le re-pointage.
   if (member.role !== 'member') return fail(403, 'NOT_A_MEMBER', 'Seuls les comptes membres sont concernés')
   if (member.deleted_at) return fail(409, 'MEMBER_DELETED', 'Compte supprimé')
 

@@ -78,6 +78,21 @@ Deno.test('gratuit avec debited_credit_id, annulé tard : pas de remboursement, 
   eq(appels, ['sub'])
 })
 
+Deno.test("gratuit avec debited_credit_id, en liste d'attente : pas de remboursement, comme un cours payant", async () => {
+  const { appels } = await lancer({ isFree: true, debited: 'c1', wasWaitlisted: true })
+  eq(appels, ['sub'])
+})
+
+Deno.test('gratuit avec debited_credit_id, abonnement actif : pas de remboursement, comme un cours payant', async () => {
+  const { appels } = await lancer({ isFree: true, debited: 'c1', abonnement: true })
+  eq(appels, ['sub'])
+})
+
+Deno.test('gratuit avec debited_credit_id, créneau passé : pas de remboursement, comme un cours payant', async () => {
+  const { appels } = await lancer({ isFree: true, debited: 'c1', isSlotPassed: true })
+  eq(appels, ['sub'])
+})
+
 Deno.test('gratuit avec booked_at antérieur au cutoff : pas de repli LIFO', async () => {
   const { appels } = await lancer({ isFree: true, bookedAt: AVANT_CUTOFF })
   eq(appels, [])
