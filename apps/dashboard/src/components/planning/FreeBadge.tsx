@@ -12,3 +12,15 @@ export function FreeBadge({ isFree, compact }: { isFree?: boolean; compact?: boo
     </span>
   )
 }
+
+/** GYM-428 — ligne « Tarif : Gratuit » de la grille d'infos du tiroir (même forme que Date, Heure, Capacité). */
+export function SlotTariffRow({ isFree }: { isFree?: boolean }) {
+  const { t } = useTranslation()
+  if (!isFree) return null
+  return (
+    <div>
+      <p className="font-body text-xs text-muted">{t('planning.tariff')}</p>
+      <p className="font-body text-sm font-medium text-dark">{t('planning.free_badge')}</p>
+    </div>
+  )
+}

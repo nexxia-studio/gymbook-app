@@ -101,6 +101,10 @@ export function useMemberDiscipline(memberId: string | null) {
           .select('id, status, is_late_cancel, time_slots(starts_at, activities(is_free))')
           .eq('member_id', memberId)
           .or('status.eq.no_show,is_late_cancel.is.true')
+          // Les 200 plus récents : updated_at est posé au pointage no_show ou à l'annulation
+          // tardive (le tri sur time_slots.starts_at, colonne embarquée, ne trie pas les parents).
+          // nulls en dernier : desc les place en tête par défaut.
+          .order('updated_at', { ascending: false, nullsFirst: false })
           .limit(200),
       ])
 
