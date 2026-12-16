@@ -1,3 +1,5 @@
+import type { ToastVariant } from '../hooks/useToast'
+
 // GYM-408 — ce que le dashboard dit après un message du gérant à un membre.
 //
 // La boîte de réception est la vérité : dès que `admin-send-push` rend `ok: true`, le
@@ -52,4 +54,11 @@ export function pushMessageBody(saisie: string): string | null {
  *  (le journal ne doit pas affirmer un envoi qui n'a pas eu lieu). */
 export function shouldLogPush(outcome: PushOutcome): boolean {
   return outcome !== 'already_sent'
+}
+
+/** GYM-410 (recette) — « déjà envoyé » en avertissement : même couleur que « envoyé », le
+ *  gérant croyait avoir envoyé un second message. Variante existante du thème, pas de
+ *  nouvelle couleur. */
+export function pushOutcomeToastVariant(outcome: PushOutcome): ToastVariant {
+  return outcome === 'already_sent' ? 'warning' : 'success'
 }
