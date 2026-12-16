@@ -82,4 +82,4 @@ Les tests SQL du banc `supabase/tests/gym428_cours_gratuit.sql` ont été joués
 - GYM-433 : liste d'attente (notification manquante à la sortie, interblocage cron et promotion) et messages d'erreur bruts.
 - GYM-430 : règle de création de réservation (policy INSERT membre sur `bookings`).
 - GYM-411 : contrôle `deleted_at` côté gérant.
-- Lot 2 mobile : décrit dans GYM-428.
+- Lot 2 mobile : GYM-435.
