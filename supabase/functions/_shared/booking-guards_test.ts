@@ -378,7 +378,8 @@ Deno.test('countFutureConfirmedBookings : mêmes filtres qu\'avant (membre, conf
   assert(chain.some(([c, a]) => c === 'gte' && a[0] === 'time_slots.starts_at' && typeof a[1] === 'string'), 'filtre date')
   const sel = chain.find(([c]) => c === 'select')![1][0] as string
   assert(sel.includes('time_slots!inner('), `jointure inner : ${sel}`)
-  assert(/time_slots!inner\([^)]*\bgym_id\b/.test(sel), `gym_id dans l'embed time_slots : ${sel}`)
+  const embedSlot = sel.slice(sel.indexOf('time_slots!inner(')).replace(/activities\([^)]*\)/, '')
+  assert(/\bgym_id\b/.test(embedSlot), `gym_id au niveau de l'embed time_slots : ${sel}`)
   assert(sel.includes('activities(is_free, gym_id)'), `activities(is_free, gym_id) : ${sel}`)
 })
 

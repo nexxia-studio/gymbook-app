@@ -173,12 +173,15 @@ export async function countFutureConfirmedBookings(
   supabase: SupabaseClient,
   memberId: string,
 ): Promise<number> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('bookings')
     .select('id, time_slots!inner(starts_at, gym_id, activities(is_free, gym_id))')
     .eq('member_id', memberId)
     .eq('status', 'confirmed')
     .gte('time_slots.starts_at', new Date().toISOString())
+
+  // Repli déployé conservé : lecture en échec → 0 (plafond non appliqué). Mais on le dit.
+  if (error) console.error('[booking-guards] countFutureConfirmedBookings read failed', { memberId, message: error.message })
 
   const rows = (data ?? []) as { time_slots: unknown }[]
   return rows.filter((row) => {
@@ -214,7 +217,8 @@ export function activityIsFree(activity: unknown, gymId: string | undefined | nu
  * Lit le créneau puis le caractère gratuit de son activité, en deux requêtes : le filtre
  * `activities.gym_id = time_slots.gym_id` ne s'exprime pas en embed PostgREST.
  *
- * `extraColumns` : colonnes propres à l'appelant (`starts_at, capacity, activities(name)…`) ;
+ * `extraColumns` : constante de l'appelant, jamais une entrée utilisateur (elle est insérée
+ * telle quelle dans le select). Colonnes propres à l'appelant (`starts_at, capacity, activities(name)…`) ;
  * `id, gym_id, activity_id` sont toujours lues. Créneau introuvable → `{ slot: null,
  * isFree: false }`. Erreur de lecture de l'activité → payant.
  */
@@ -225,12 +229,14 @@ export async function readSlotForBooking(
   // deno-lint-ignore no-explicit-any
 ): Promise<{ slot: any | null; isFree: boolean }> {
   const columns = ['id', 'gym_id', 'activity_id', extraColumns.trim()].filter(Boolean).join(', ')
-  const { data: slot } = await supabase
+  const { data: slot, error: slotError } = await supabase
     .from('time_slots')
     .select(columns)
     .eq('id', slotId)
     .single()
 
+  // Repli conservé : créneau illisible = introuvable (l'appelant répond 404). Mais on le dit.
+  if (slotError) console.error('[booking-guards] readSlotForBooking slot read failed', { slotId, message: slotError.message })
   if (!slot) return { slot: null, isFree: false }
 
   // deno-lint-ignore no-explicit-any
@@ -243,6 +249,8 @@ export async function readSlotForBooking(
     .eq('id', activityId)
     .eq('gym_id', gymId)
     .maybeSingle()
+
+  if (error) console.error('[booking-guards] readSlotForBooking activity read failed (treated as paid)', { slotId, message: error.message })
 
   return { slot, isFree: !error && activityIsFree(activity, gymId) }
 }
