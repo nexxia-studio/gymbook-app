@@ -56,7 +56,7 @@ Règles du lot :
 
 - [ ] **6 bis. `confirm-waitlist`** [security]
   - Fichiers : `supabase/functions/confirm-waitlist/index.ts` (+ logique pure testée)
-  - Contenu : lire `is_free` de l'activité du créneau (filtre salle). Gratuit : appeler `promote_waitlist_atomic` avec `p_expect_free: true` et mapper `{status:'not_free'}` → 409 `FREE_STATUS_CHANGED`. Payant : refuser un membre suspendu (403 `SUSPENDED`) avant la RPC. Invariant : gardes sautées ⇒ `p_expect_free === true`. La RPC garde aussi `WRONG_GYM` côté base.
+  - Contenu : lire `is_free` de l'activité du créneau (filtre salle). Gratuit : appeler `promote_waitlist_atomic` avec `p_expect_free: true` et mapper `{status:'not_free'}` → 409 `FREE_STATUS_CHANGED`. Payant : refuser un membre suspendu (403 `SUSPENDED`) avant la RPC. Invariant : gardes sautées ⇒ `p_expect_free === true`. La RPC garde aussi `WRONG_GYM` côté base. Retours : 403 `SUSPENDED` sur un cours payant ; 403 `FORBIDDEN` pour un compte supprimé ou une autre salle active ; 503 `PROFILE_UNAVAILABLE` ; 410 `WAITLIST_EXPIRED` renvoyé par la RPC, sans annulation (c'est le cron qui annule) ; 404 `BOOKING_NOT_FOUND` ; 403 `WRONG_GYM` ; 409 `FREE_STATUS_CHANGED` ; dans la branche d'expiration, 0 ligne touchée donne 400 `NOT_WAITLISTED` si la réservation est confirmée, 410 si elle est annulée. Si le profil est illisible : 503 `PROFILE_UNAVAILABLE`.
   - Test d'abord (deno) : « gratuit + suspendu → RPC appelée avec p_expect_free: true » ; « payant + suspendu → 403 SUSPENDED, RPC non appelée » ; « not_free → 409 FREE_STATUS_CHANGED ».
   - Fini quand : tests verts, `deno check` vert.
 
@@ -74,13 +74,13 @@ Règles du lot :
 
 - [ ] **9. `cancel-booking` : pas de pénalité tardive sur un cours gratuit** [security]
   - Fichiers : `supabase/functions/cancel-booking/index.ts`
-  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement : piloté par `debited_credit_id`. `is_late_cancel` reste fidèle aux faits (true) ; seule `apply_noshow_penalty` est sautée sur un cours gratuit (la remise à zéro l'ignore côté serveur, voir 4 bis). Règle de remboursement sur un cours gratuit : le remboursement ciblé par `debited_credit_id` est gardé (par symétrie avec `mark_attendance` excused et `cancel_slot_atomic` ; cas légitime : cours payant débité, passé en gratuit, annulé tôt), avec les conditions d'un cours payant (aucun remboursement en annulation tardive, en liste d'attente, créneau passé ou abonnement actif) ; seul le repli legacy LIFO est bloqué. La ligne « annulation tardive » de l'email n'apparaît que si une pénalité a été appliquée.
+  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement : piloté par `debited_credit_id`. `is_late_cancel` reste fidèle aux faits (true) ; seule `apply_noshow_penalty` est sautée sur un cours gratuit (la remise à zéro l'ignore côté serveur, voir 4 bis). Règle de remboursement sur un cours gratuit : le remboursement ciblé par `debited_credit_id` est gardé (par symétrie avec `mark_attendance` excused et `cancel_slot_atomic` ; cas légitime : cours payant débité, passé en gratuit, annulé tôt), avec les conditions d'un cours payant (aucun remboursement en annulation tardive, en liste d'attente, créneau passé ou abonnement actif) ; seul le repli legacy LIFO est bloqué. La ligne « annulation tardive » de l'email n'apparaît que si un avertissement séparé est réellement parti, soit `noshowResult?.level` égal à `warning` ou `suspension` (pas si la RPC est en erreur ni sous le 1er seuil).
   - Test d'abord : logique pure « annulation tardive gratuite → aucune pénalité » ; « annulation tardive payante → pénalité (non-régression) ».
   - Fini quand : tests verts.
 
 - [ ] **10. `admin-stop-subscription` : garder les réservations gratuites** [security]
   - Fichiers : `supabase/functions/admin-stop-subscription/index.ts`, `logic.ts`, `logic_test.ts`
-  - Contenu : `lireReservations` sélectionne `activities(name, is_free)` ; `BookingCandidate.is_free` ; `bookingsToCancel` exclut `is_free = true`.
+  - Contenu : `lireReservations` sélectionne `activities(name, is_free)` (écart assumé : les activités sont lues à part, avec un filtre de salle, et non par l'embed `activities(name, is_free)`, pour qu'une erreur de lecture donne « tout annulé, avec console.error » et non une 500) ; `BookingCandidate.is_free` ; `bookingsToCancel` exclut `is_free = true`.
   - Test d'abord : « une réservation gratuite après la date de fin n'est pas annulée » ; « une réservation sous abonnement après la date de fin est annulée (non-régression) ».
   - Fini quand : `deno test --no-check` de `logic_test.ts` et `handler_test.ts` verts.
 
@@ -97,6 +97,7 @@ Règles du lot :
   - Recette du reset, avec les 3 cas 61, 62 et 63 du banc (non jouables : l'appel manuel écrit pour de bon dans toutes les salles du staging, équivalent du passage quotidien du cron) : après application de la migration 4 bis sur le staging, avec un membre de test de 5ba à `noshow_count` 1, un no_show payant ancien (créneau à plus de `reset_after_days` jours) et un no_show gratuit récent : lancer `reset_noshow_counters()` et vérifier que son compteur passe à 0 ; avec un no_show payant récent à la place (cas 62), il reste à 1 ; avec une annulation tardive gratuite récente à la place du no_show gratuit (cas 63), il passe à 0.
   - Tests des fonctions, commande unique (depuis la racine du dépôt) : `cd supabase/functions && deno test --no-check --allow-read` (340 tests, tous les `*_test.ts` du dossier, dont `_shared/rpc_callsites_test.ts` qui lit les sources). Puis `deno check <fonction>/index.ts` pour chaque fonction modifiée.
   - Recette : double appel de `confirm-waitlist` (deux requêtes parallèles) sur la même réservation d'un cours payant, puis vérifier qu'un seul crédit a été débité (`credits_used` +1, `debited_credit_id` cohérent).
+  - Recette : « quitter la liste d'attente pendant une promotion » : non reproductible à la main (fenêtre de quelques millisecondes entre la promotion et l'annulation) ; couvert par le test unitaire `decideWaitlistLeave` (0 ligne touchée, 409 `BOOKING_STATE_CHANGED`).
   - Fini quand : `/qa gym-428-cours-gratuit` vert sur les scénarios a à h.
 
 ## Dépendances
