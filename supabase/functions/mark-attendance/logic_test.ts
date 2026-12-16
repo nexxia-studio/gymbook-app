@@ -20,7 +20,7 @@ const NOW = new Date('2026-12-16T10:00:00Z')
 interface Scenario {
   isFree?: boolean
   slot?: Record<string, unknown> | null
-  member?: { gym_id: string | null; role?: string; deleted_at?: string | null } | null
+  member?: { gym_id: string | null; role: string | null; deleted_at: string | null } | null
   existing?: { id: string; status: string } | null
   abonnement?: boolean
   markError?: { message: string }
@@ -111,7 +111,7 @@ Deno.test('not_free prime sur une erreur RPC', async () => {
 })
 
 Deno.test('membre d\'une autre salle : 403 WRONG_GYM, créneau non lu', async () => {
-  const { r, appels } = await lancer({ isFree: true, member: { gym_id: 'g2' } })
+  const { r, appels } = await lancer({ isFree: true, member: { gym_id: 'g2', role: 'member', deleted_at: null } })
   eq(r.status, 403)
   eq((r.body as { message: string }).message, 'Membre hors de votre salle')
   eq(appels, [])

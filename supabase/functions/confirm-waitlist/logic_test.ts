@@ -213,7 +213,7 @@ Deno.test("expiration : 0 ligne et statut illisible, 500 sans notification", () 
   eq(r.kind, 'respond')
   if (r.kind === 'respond') {
     eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED')
-    assert(!/[—–]/.test(r.body.message), 'pas de tiret long dans le message')
+    assert(!/[—–]/.test(String(r.body.message)), 'pas de tiret long dans le message')
   }
 })
 
@@ -222,6 +222,6 @@ Deno.test("expiration : erreur SQL, 500 sans notification", () => {
   eq(r.kind, 'respond')
   if (r.kind === 'respond') {
     eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED')
-    assert(!r.body.message.includes('boom'), 'le message SQL brut ne doit pas fuiter au client')
+    assert(!String(r.body.message).includes('boom'), 'le message SQL brut ne doit pas fuiter au client')
   }
 })

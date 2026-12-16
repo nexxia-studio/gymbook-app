@@ -4,7 +4,7 @@
 //
 // AUCUNE DÉPENDANCE, AUCUN RÉSEAU : les lectures sont des faux qui comptent leurs appels.
 // `index.ts` appelle `Deno.serve()` au chargement et n'est pas importable.
-import { adminRpcParams, classifyAdminRpcOutcome, evaluateAdminBookingGuards, type AdminBookingDeps } from './logic.ts'
+import { adminRpcParams, classifyAdminRpcOutcome, evaluateAdminBookingGuards, type AdminBookingDeps, type AdminTargetMember } from './logic.ts'
 import { buildCreateBookingRpcParams } from '../_shared/booking-guards.ts'
 
 function assert(cond: boolean, msg: string): void {
@@ -22,7 +22,7 @@ const PASSE = '2000-01-01T10:00:00Z'
 interface Scenario {
   isFree?: boolean
   slot?: Record<string, unknown> | null
-  member?: Record<string, unknown> | null
+  member?: AdminTargetMember | null
   suspendu?: boolean
   phone?: string | null
   requiresCoach?: boolean

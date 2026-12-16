@@ -166,7 +166,8 @@ Deno.test('payant : ordre de lecture inchangé (créneau, doublon, plafond, droi
 
 // ─── résultat de la RPC ──────────────────────────────────────────────────────────────
 Deno.test('not_free : 409 FREE_STATUS_CHANGED, testé avant tout autre traitement', () => {
-  const o = classifyRpcOutcome({ status: 'not_free', booking_id: 'x' }, null)
+  const rpc = { status: 'not_free', booking_id: 'x' }
+  const o = classifyRpcOutcome(rpc, null)
   if (o.kind !== 'refuse') throw new Error('refus attendu')
   eq(o.status, 409)
   eq(o.body.code, 'FREE_STATUS_CHANGED')
@@ -187,7 +188,8 @@ Deno.test('NO_CREDIT : 402 PAYMENT_REQUIRED ; autre erreur : 500 BOOKING_FAILED'
 
 Deno.test('full et confirmed sont distingués', () => {
   eq(classifyRpcOutcome({ status: 'full' }, null).kind, 'full')
-  eq(classifyRpcOutcome({ status: 'confirmed', booking_id: 'b' }, null).kind, 'confirmed')
+  const confirmed = { status: 'confirmed', booking_id: 'b' }
+  eq(classifyRpcOutcome(confirmed, null).kind, 'confirmed')
 })
 
 // ─── ordre des contrôles pour un membre suspendu sur un cours payant ─────────────────
