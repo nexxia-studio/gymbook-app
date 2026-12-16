@@ -253,7 +253,7 @@ Deno.serve(async (req) => {
 
       const { data: member } = await admin
         .from('profiles')
-        .select('id, gym_id, role')
+        .select('id, gym_id, role, deleted_at')
         .eq('id', memberId)
         .single()
 

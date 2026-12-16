@@ -7,7 +7,7 @@
 //   · `isFree` vient UNIQUEMENT de `deps.readSlot` (service_role, `readSlotForBooking`),
 //     jamais du body ;
 //   · le rôle du gérant est contrôlé par l'appelant ; la salle du membre puis celle du
-//     créneau sont contrôlées ICI, avant toute décision liée à la gratuité ;
+//     créneau sont contrôlées ICI (puis rôle membre et compte non supprimé), avant toute décision liée à la gratuité ;
 //   · les paramètres de `create_booking_atomic` passent par `buildCreateBookingRpcParams`
 //     avec les gardes de `bookingGuardsFor` ;
 //   · `not_free` (409) est testé en premier, sans nouvelle tentative ;
@@ -40,7 +40,7 @@ function fail(status: number, code: string, message: string): WalkinResult {
 }
 
 export async function runWalkin(
-  input: { gymId: string; memberId: string; slotId: string; member: { gym_id: string | null } | null; now?: Date },
+  input: { gymId: string; memberId: string; slotId: string; member: { gym_id: string | null; role: string | null; deleted_at: string | null } | null; now?: Date },
   deps: WalkinDeps,
 ): Promise<WalkinResult> {
   const { gymId, memberId, slotId, member } = input
@@ -48,6 +48,10 @@ export async function runWalkin(
 
   // 1. Le membre doit appartenir à la salle de l'appelant (avant toute lecture du créneau).
   if (!member || member.gym_id !== gymId) return fail(403, 'WRONG_GYM', 'Membre hors de votre salle')
+  // Mêmes refus que admin-book-member/logic.ts. Avant GYM-428, le 402 NO_CREDIT bloquait ces
+  // comptes par effet de bord sur un cours gratuit ; ce contrôle précède aussi le re-pointage.
+  if (member.role !== 'member') return fail(403, 'NOT_A_MEMBER', 'Seuls les comptes membres sont concernés')
+  if (member.deleted_at) return fail(409, 'MEMBER_DELETED', 'Compte supprimé')
 
   // 2. Le créneau : appartenance AVANT toute décision liée à la gratuité, non annulé, pas trop ancien.
   const { slot, isFree } = await deps.readSlot()

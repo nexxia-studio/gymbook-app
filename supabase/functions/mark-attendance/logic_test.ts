@@ -20,7 +20,7 @@ const NOW = new Date('2026-12-16T10:00:00Z')
 interface Scenario {
   isFree?: boolean
   slot?: Record<string, unknown> | null
-  member?: { gym_id: string | null } | null
+  member?: { gym_id: string | null; role?: string; deleted_at?: string | null } | null
   existing?: { id: string; status: string } | null
   abonnement?: boolean
   markError?: { message: string }
@@ -43,7 +43,7 @@ async function lancer(s: Scenario) {
     },
     markAttended: (id) => { appels.push(`mark:${id}`); return Promise.resolve(s.markError ? { data: null, error: s.markError } : { data: { ok: true }, error: null }) },
   }
-  const member = s.member === undefined ? { gym_id: 'g1' } : s.member
+  const member = s.member === undefined ? { gym_id: 'g1', role: 'member', deleted_at: null } : s.member
   const r = await runWalkin({ gymId: 'g1', memberId: 'm1', slotId: 's1', member, now: NOW }, deps)
   return { r, appels, rpcs }
 }
@@ -178,4 +178,30 @@ Deno.test('échec RPC autre : 500 BOOKING_FAILED', async () => {
 Deno.test('aucune clé p_allow_overbook : le walk-in ne force jamais', async () => {
   const { rpcs } = await lancer({ isFree: true })
   assert(!('p_allow_overbook' in rpcs[0]), 'pas de surbooking')
+})
+
+Deno.test('compte supprimé, cours gratuit : 409 MEMBER_DELETED sans lecture de gratuité ni RPC', async () => {
+  const { r, appels } = await lancer({ isFree: true, member: { gym_id: 'g1', role: 'member', deleted_at: '2026-12-01T00:00:00Z' } })
+  eq(r.status, 409)
+  eq(r.body, { error: true, code: 'MEMBER_DELETED', message: 'Compte supprimé' })
+  eq(appels, [])
+})
+
+Deno.test('coach ou gérant : 403 NOT_A_MEMBER sans lecture de gratuité ni RPC', async () => {
+  for (const role of ['coach', 'admin']) {
+    const { r, appels } = await lancer({ isFree: true, member: { gym_id: 'g1', role, deleted_at: null } })
+    eq(r.status, 403)
+    eq(r.body, { error: true, code: 'NOT_A_MEMBER', message: 'Seuls les comptes membres sont concernés' })
+    eq(appels, [])
+  }
+})
+
+Deno.test('compte supprimé avec une réservation déjà pointée : refus avant le re-pointage', async () => {
+  const { r, appels } = await lancer({
+    isFree: true,
+    member: { gym_id: 'g1', role: 'member', deleted_at: '2026-12-01T00:00:00Z' },
+    existing: { id: 'x', status: 'no_show' },
+  })
+  eq(r.status, 409)
+  assert(!appels.some((a) => a.startsWith('mark:')), 'aucun re-pointage')
 })
