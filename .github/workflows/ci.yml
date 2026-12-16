@@ -1,0 +1,133 @@
+# GYM-362 : CI minimale. Rend les preuves de qualité reproductibles au lieu de déclaratives.
+#
+# Chaque job AFFICHE le nombre de fichiers vérifiés (GYM-350) : un exit 0 sur 0 fichier
+# n'est pas une preuve. Voir docs/ops/preuves-controle-de-types.md.
+#
+# Hors périmètre, à ne pas croire couvert : bancs RLS et SQL (demandent une base), et surtout
+# le déploiement. Une CI verte ne dit rien de ce qui tourne en production.
+#
+# Aucun secret, aucun accès Supabase (prod ou staging).
+
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DENO_VERSION: 2.9.3
+  NODE_VERSION: '22'
+
+jobs:
+  edge-functions:
+    name: Edge Functions (deno check + bancs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+
+      # Pas de cache Deno : les imports esm.sh ne sont pas versionnés finement, on veut
+      # résoudre comme au déploiement. Mesuré à ~15 s à froid.
+      - name: deno check sur TOUTES les fonctions
+        run: |
+          shopt -s nullglob
+          dirs=0; n=0; fail=0
+          for d in supabase/functions/*/; do
+            name=$(basename "$d")
+            [ "$name" = "_shared" ] && continue
+            dirs=$((dirs+1))
+            if [ ! -f "$d/index.ts" ]; then
+              echo "::error::$name n'a pas d'index.ts, non vérifiée"; fail=$((fail+1)); continue
+            fi
+            n=$((n+1))
+            deno check -q "$d/index.ts" || { echo "::error::deno check en échec : $name"; fail=$((fail+1)); }
+          done
+          echo "deno check : $n fonctions vérifiées sur $dirs dossiers, $fail en échec"
+          echo "### Edge Functions : $n vérifiées, $fail en échec" >> "$GITHUB_STEP_SUMMARY"
+          [ "$n" -gt 0 ] && [ "$fail" -eq 0 ]
+
+      # Les bancs sont lancés en --no-check (comme l'indique leur en-tête) : sous `deno test`,
+      # la vérification de types de certains bancs bute sur `npm:@types/node`. Le contrôle de
+      # types des bancs est fait ici par `deno check`, qui passe.
+      - name: deno check des bancs
+        run: |
+          mapfile -t bancs < <(find supabase/functions -name '*_test.ts' | sort)
+          echo "deno check : ${#bancs[@]} bancs"
+          [ "${#bancs[@]}" -gt 0 ]
+          deno check -q "${bancs[@]}"
+
+      # Les bancs à corps de module affichent « 0 passed » mais rendent exit 1 en cas
+      # d'échec (GYM-350 §4). Le code de sortie fait foi.
+      - name: Bancs Deno
+        run: |
+          mapfile -t bancs < <(find supabase/functions -name '*_test.ts' | sort)
+          deno test --no-check --no-prompt "${bancs[@]}" 2>&1 | tee bancs.log
+          status=${PIPESTATUS[0]}
+          summary=$(grep -E '^(ok|FAILED) \|' bancs.log | sed 's/\x1b\[[0-9;]*m//g' | tail -1)
+          echo "Bancs : ${#bancs[@]} fichiers, $summary"
+          echo "### Bancs Deno : ${#bancs[@]} fichiers, $summary" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+  dashboard:
+    name: Dashboard (tsc --build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # JAMAIS --noEmit ici : le tsconfig racine a "files": [] et ne contrôle rien (GYM-350).
+      # --force : ignore un éventuel tsbuildinfo et liste tous les fichiers.
+      - name: tsc --build
+        run: |
+          status=0
+          npx tsc --build --force --listFiles > tsc.log 2>&1 || status=$?
+          grep -E 'error TS' tsc.log || true
+          n=$(grep -v node_modules tsc.log | grep -v 'error TS' | grep -E '\.(ts|tsx)$' | sort -u | wc -l)
+          echo "tsc --build : $n fichiers du dashboard vérifiés"
+          echo "### Dashboard : $n fichiers vérifiés" >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" -eq 0 ] && [ "$n" -gt 0 ]
+
+  mobile:
+    name: Mobile (tsc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # --noEmit est valable ici : include réel (GYM-350 §2). On compte hors node_modules.
+      - name: tsc
+        run: |
+          status=0
+          npx tsc --noEmit --listFiles > tsc.log 2>&1 || status=$?
+          grep -E 'error TS' tsc.log || true
+          n=$(grep -v node_modules tsc.log | grep -v 'error TS' | grep -E '\.(ts|tsx)$' | sort -u | wc -l)
+          echo "tsc : $n fichiers du mobile vérifiés"
+          echo "### Mobile : $n fichiers vérifiés" >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" -eq 0 ] && [ "$n" -gt 0 ]
