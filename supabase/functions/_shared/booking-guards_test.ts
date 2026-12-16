@@ -149,3 +149,243 @@ console.log('\nCAS 4 — GYM-387 : Open Gym ET téléphone vide')
 
 console.log(failures === 0 ? '\n✅ banc complet — 0 échec\n' : `\n❌ ${failures} échec(s)\n`)
 if (failures > 0) throw new Error(`${failures} échec(s)`)
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// GYM-428 — COURS GRATUIT. Suite `Deno.test` (la partie ci-dessus est un script de module).
+//     deno test --no-check supabase/functions/_shared/booking-guards_test.ts
+// ════════════════════════════════════════════════════════════════════════════════════════
+import {
+  activityIsFree,
+  bookingGuardsFor,
+  buildCreateBookingRpcParams,
+  buildPromoteWaitlistRpcParams,
+  countFutureConfirmedBookings,
+  FREE_STATUS_CHANGED,
+  isNotFreeResult,
+  readSlotForBooking,
+} from './booking-guards.ts'
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error(msg)
+}
+function assertEq(actual: unknown, expected: unknown, msg = ''): void {
+  const a = JSON.stringify(actual)
+  const e = JSON.stringify(expected)
+  if (a !== e) throw new Error(`${msg} — attendu ${e}, reçu ${a}`)
+}
+function assertThrows(fn: () => unknown, msg: string): void {
+  try { fn() } catch { return }
+  throw new Error(`${msg} — aurait dû lever`)
+}
+
+type Call = { table: string; chain: [string, unknown[]][] }
+/** Faux client enregistreur : une réponse par table, chaîne d'appels consignée. */
+// deno-lint-ignore no-explicit-any
+function enregistreur(reponses: Record<string, any>, calls: Call[]): any {
+  return {
+    from(table: string) {
+      const call: Call = { table, chain: [] }
+      calls.push(call)
+      // deno-lint-ignore no-explicit-any
+      const b: any = new Proxy({}, {
+        get(_t, name: string) {
+          if (name === 'then') {
+            return (res: (v: unknown) => unknown) => res(reponses[table])
+          }
+          return (...args: unknown[]) => {
+            call.chain.push([name, args])
+            if (name === 'single' || name === 'maybeSingle') return Promise.resolve(reponses[table])
+            return b
+          }
+        },
+      })
+      return b
+    },
+  }
+}
+
+Deno.test('activityIsFree : gratuit seulement si is_free vaut true ET la salle correspond', () => {
+  assert(activityIsFree({ is_free: true, gym_id: 'g1' }, 'g1') === true, 'gratuit, même salle')
+  assert(activityIsFree({ is_free: true, gym_id: 'g2' }, 'g1') === false, 'autre salle = payant')
+  assert(activityIsFree({ is_free: false, gym_id: 'g1' }, 'g1') === false, 'false = payant')
+  assert(activityIsFree({ is_free: null, gym_id: 'g1' }, 'g1') === false, 'null = payant')
+  assert(activityIsFree({ gym_id: 'g1' }, 'g1') === false, 'colonne non lue = payant')
+  assert(activityIsFree(null, 'g1') === false, 'activité absente = payant')
+  assert(activityIsFree([{ is_free: true, gym_id: 'g1' }], 'g1') === true, 'embed en tableau')
+  assert(activityIsFree({ is_free: 'true', gym_id: 'g1' }, 'g1') === false, 'pas de truthy : strictement true')
+})
+
+Deno.test('readSlotForBooking : lit le caractère gratuit sur l\'activité filtrée par la salle du créneau', async () => {
+  const calls: Call[] = []
+  const slotRow = { id: 's1', gym_id: 'g1', activity_id: 'a1', starts_at: 'x' }
+  const client = enregistreur({
+    time_slots: { data: slotRow },
+    activities: { data: { id: 'a1', gym_id: 'g1', is_free: true } },
+  }, calls)
+
+  const r = await readSlotForBooking(client, 's1', 'starts_at')
+
+  assertEq(r.slot, slotRow, 'slot rendu tel quel')
+  assert(r.isFree === true, 'gratuit')
+  const act = calls.find((c) => c.table === 'activities')!
+  assert(act.chain.some(([n, a]) => n === 'eq' && a[0] === 'id' && a[1] === 'a1'), 'filtre id activité')
+  assert(act.chain.some(([n, a]) => n === 'eq' && a[0] === 'gym_id' && a[1] === 'g1'), 'filtre gym_id = salle du créneau')
+  const sel = calls.find((c) => c.table === 'time_slots')!.chain.find(([n]) => n === 'select')![1][0] as string
+  assert(/\bgym_id\b/.test(sel) && /\bactivity_id\b/.test(sel) && /starts_at/.test(sel), 'colonnes minimales + celles de l\'appelant')
+})
+
+Deno.test('readSlotForBooking : activité absente, d\'une autre salle ou lecture en échec = payant', async () => {
+  const slotRow = { id: 's1', gym_id: 'g1', activity_id: 'a1' }
+
+  const absente = await readSlotForBooking(enregistreur({
+    time_slots: { data: slotRow }, activities: { data: null },
+  }, []), 's1')
+  assert(absente.isFree === false, 'activité absente')
+
+  const autreSalle = await readSlotForBooking(enregistreur({
+    time_slots: { data: slotRow }, activities: { data: { id: 'a1', gym_id: 'g2', is_free: true } },
+  }, []), 's1')
+  assert(autreSalle.isFree === false, 'activité d\'une autre salle')
+
+  const enEchec = await readSlotForBooking(enregistreur({
+    time_slots: { data: slotRow }, activities: { data: null, error: { message: 'boom' } },
+  }, []), 's1')
+  assert(enEchec.isFree === false, 'lecture en échec')
+})
+
+Deno.test('readSlotForBooking : créneau introuvable → slot null, payant, aucune lecture d\'activité', async () => {
+  const calls: Call[] = []
+  const r = await readSlotForBooking(enregistreur({ time_slots: { data: null } }, calls), 's1')
+
+  assert(r.slot === null && r.isFree === false, 'rien')
+  assert(!calls.some((c) => c.table === 'activities'), 'pas de lecture activité')
+})
+
+Deno.test('bookingGuardsFor : un cours gratuit saute SUSPENDED, plafond, droits et PAYMENT_REQUIRED', () => {
+  const g = bookingGuardsFor({ isFree: true })
+
+  assertEq(
+    [g.suspended, g.maxBookings, g.accessRights, g.paymentRequired],
+    [false, false, false, false],
+  )
+  assert(g.expectFree === true, 'expectFree')
+})
+
+Deno.test('bookingGuardsFor : un cours gratuit garde téléphone et doublon', () => {
+  const g = bookingGuardsFor({ isFree: true })
+
+  assert(g.phone === true && g.duplicate === true, 'phone + doublon')
+})
+
+Deno.test('bookingGuardsFor : un cours payant garde toutes les gardes, expectFree false', () => {
+  const g = bookingGuardsFor({ isFree: false })
+
+  assertEq(
+    [g.suspended, g.maxBookings, g.accessRights, g.paymentRequired, g.phone, g.duplicate],
+    [true, true, true, true, true, true],
+  )
+  assert(g.expectFree === false, 'expectFree')
+})
+
+Deno.test('bookingGuardsFor : un isFree non strictement true est traité comme payant', () => {
+  // deno-lint-ignore no-explicit-any
+  const g = bookingGuardsFor({ isFree: undefined as any })
+
+  assert(g.suspended === true && g.expectFree === false, 'payant')
+})
+
+Deno.test('invariant : toute garde sautée implique p_expect_free === true dans les paramètres RPC', () => {
+  for (const isFree of [true, false]) {
+    const guards = bookingGuardsFor({ isFree })
+    const sauteeAuMoinsUne = !guards.suspended || !guards.maxBookings || !guards.accessRights || !guards.paymentRequired
+
+    const create = buildCreateBookingRpcParams({
+      memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: false, existingBookingId: null, guards,
+    })
+    const promote = buildPromoteWaitlistRpcParams({ bookingId: 'b', guards })
+
+    if (sauteeAuMoinsUne) {
+      assert(create.p_expect_free === true, 'create : garde sautée ⇒ p_expect_free true')
+      assert(promote.p_expect_free === true, 'promote : garde sautée ⇒ p_expect_free true')
+    }
+    assert(create.p_expect_free === guards.expectFree, 'create reflète expectFree')
+    assert(promote.p_expect_free === guards.expectFree, 'promote reflète expectFree')
+  }
+})
+
+Deno.test('buildCreateBookingRpcParams : refuse des gardes incohérentes (garde sautée sans expectFree)', () => {
+  const incoherent = { ...bookingGuardsFor({ isFree: false }), suspended: false }
+
+  assertThrows(() => buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: false, existingBookingId: null, guards: incoherent,
+  }), 'create')
+  assertThrows(() => buildPromoteWaitlistRpcParams({ bookingId: 'b', guards: incoherent }), 'promote')
+})
+
+Deno.test('buildCreateBookingRpcParams : paramètres historiques conservés, allowOverbook seulement si fourni', () => {
+  const guards = bookingGuardsFor({ isFree: false })
+
+  const membre = buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: true, existingBookingId: 'old', guards,
+  })
+  const gerant = buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: true, existingBookingId: null, guards, allowOverbook: true,
+  })
+
+  assertEq(membre, {
+    p_member_id: 'm', p_slot_id: 's', p_gym_id: 'g', p_has_subscription: true,
+    p_existing_booking_id: 'old', p_expect_free: false,
+  })
+  assert(!('p_allow_overbook' in membre), 'pas de p_allow_overbook côté membre')
+  assert(gerant.p_allow_overbook === true && gerant.p_existing_booking_id === null, 'gérant')
+})
+
+Deno.test('buildCreateBookingRpcParams : sur un cours gratuit, p_has_subscription est false (la RPC ne débite pas)', () => {
+  const p = buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: false, existingBookingId: null,
+    guards: bookingGuardsFor({ isFree: true }),
+  })
+
+  assert(p.p_expect_free === true && p.p_has_subscription === false, 'gratuit')
+})
+
+Deno.test('isNotFreeResult / FREE_STATUS_CHANGED : not_free → 409 FREE_STATUS_CHANGED', () => {
+  assert(isNotFreeResult({ status: 'not_free' }) === true, 'not_free')
+  assert(isNotFreeResult({ status: 'confirmed' }) === false, 'confirmed')
+  assert(isNotFreeResult(null) === false && isNotFreeResult(undefined) === false, 'vide')
+  assertEq([FREE_STATUS_CHANGED.status, FREE_STATUS_CHANGED.code], [409, 'FREE_STATUS_CHANGED'])
+  assert(!FREE_STATUS_CHANGED.message.includes('—'), 'pas de tiret long')
+})
+
+Deno.test('countFutureConfirmedBookings : mêmes filtres qu\'avant (membre, confirmed, à venir) et exclut les cours gratuits de la salle', async () => {
+  const calls: Call[] = []
+  const rows = [
+    { time_slots: { gym_id: 'g1', activities: { is_free: false, gym_id: 'g1' } } },
+    { time_slots: { gym_id: 'g1', activities: { is_free: true, gym_id: 'g1' } } },
+    { time_slots: { gym_id: 'g1', activities: [{ is_free: true, gym_id: 'g1' }] } },
+    // gratuit déclaré par une activité d'une autre salle : ne compte pas comme gratuit
+    { time_slots: { gym_id: 'g1', activities: { is_free: true, gym_id: 'g2' } } },
+    // embed absent : payant
+    { time_slots: { gym_id: 'g1', activities: null } },
+  ]
+  const client = enregistreur({ bookings: { data: rows, error: null } }, calls)
+
+  const n = await countFutureConfirmedBookings(client, 'm1')
+
+  assertEq(n, 3, 'payant + autre salle + embed absent')
+  const chain = calls[0].chain
+  assert(calls[0].table === 'bookings', 'table')
+  assert(chain.some(([c, a]) => c === 'eq' && a[0] === 'member_id' && a[1] === 'm1'), 'filtre membre')
+  assert(chain.some(([c, a]) => c === 'eq' && a[0] === 'status' && a[1] === 'confirmed'), 'filtre statut')
+  assert(chain.some(([c, a]) => c === 'gte' && a[0] === 'time_slots.starts_at' && typeof a[1] === 'string'), 'filtre date')
+  const sel = chain.find(([c]) => c === 'select')![1][0] as string
+  assert(sel.includes('time_slots!inner') && sel.includes('starts_at') && sel.includes('is_free'), 'select inner + is_free')
+})
+
+Deno.test('countFutureConfirmedBookings : lecture en échec → 0 (même repli que l\'ancien count ?? 0)', async () => {
+  const n = await countFutureConfirmedBookings(
+    enregistreur({ bookings: { data: null, error: { message: 'x' } } }, []), 'm1',
+  )
+
+  assertEq(n, 0)
+})
