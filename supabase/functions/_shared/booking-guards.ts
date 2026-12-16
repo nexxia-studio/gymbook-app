@@ -316,7 +316,9 @@ export function buildCreateBookingRpcParams(input: {
     p_member_id: input.memberId,
     p_slot_id: input.slotId,
     p_gym_id: input.gymId,
-    p_has_subscription: input.hasSubscription,
+    // Audit : droits non lus (accessRights false) ⇒ jamais `true` ici, sinon la RPC croirait
+    // à un abonnement qu'on n'a pas vérifié.
+    p_has_subscription: input.guards.accessRights ? input.hasSubscription : false,
     p_existing_booking_id: input.existingBookingId,
     p_expect_free: input.guards.expectFree,
   }

@@ -390,3 +390,17 @@ Deno.test('countFutureConfirmedBookings : lecture en échec → 0 (même repli q
 
   assertEq(n, 0)
 })
+
+Deno.test('buildCreateBookingRpcParams : p_has_subscription forcé à false quand accessRights est false', () => {
+  const gratuit = buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: true, existingBookingId: null,
+    guards: bookingGuardsFor({ isFree: true }),
+  })
+  const payant = buildCreateBookingRpcParams({
+    memberId: 'm', slotId: 's', gymId: 'g', hasSubscription: true, existingBookingId: null,
+    guards: bookingGuardsFor({ isFree: false }),
+  })
+
+  assert(gratuit.p_has_subscription === false, 'gratuit : false même si l\'appelant passe true')
+  assert(payant.p_has_subscription === true, 'payant : valeur de l\'appelant conservée')
+})
