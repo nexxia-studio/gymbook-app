@@ -8,7 +8,7 @@ import i18next, { type TFunction } from 'i18next'
 import fr from '../locales/fr.json'
 import en from '../locales/en.json'
 import { edgeErrorMessage } from '../lib/edgeErrors'
-import { ADMIN_PUSH_BODY_MAX, PUSH_OUTCOMES, pushMessageBody, pushOutcome, pushOutcomeKey } from '../lib/adminPush'
+import { ADMIN_PUSH_BODY_MAX, PUSH_OUTCOMES, createSendLock, pushMessageBody, pushOutcome, pushOutcomeKey } from '../lib/adminPush'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -41,6 +41,9 @@ eq('refus absent mais push non parti', pushOutcome({ ok: true, push_sent: false 
 eq('push_sent non booléen', pushOutcome({ ok: true, push_sent: 'yes', push_refus: null }), 'push_failed')
 // Fonction antérieure à GYM-408 : `{ ok: true }` seul n'était rendu qu'après un push accepté.
 eq('fonction antérieure : { ok: true } seul', pushOutcome({ ok: true }), 'sent')
+// GYM-410 : doublon refusé par le serveur dans les 30 s, affiché comme un succès.
+eq('doublon récent → déjà envoyé', pushOutcome({ ok: true, code: 'ALREADY_SENT_RECENTLY' }), 'already_sent')
+eq('doublon récent prime sur un push_sent', pushOutcome({ ok: true, code: 'ALREADY_SENT_RECENTLY', push_sent: true }), 'already_sent')
 
 console.log('\nCAS 2 : les textes, en français et en anglais')
 const attenduFr: Record<string, string> = {
@@ -48,6 +51,7 @@ const attenduFr: Record<string, string> = {
   no_token: "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
   plan_off: "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
   push_failed: "Message envoyé dans l'app. La notification n'a pas pu partir.",
+  already_sent: 'Message déjà envoyé.',
 }
 for (const o of PUSH_OUTCOMES) {
   eq(`fr : ${o}`, tFr(pushOutcomeKey(o)), attenduFr[o])
@@ -71,6 +75,13 @@ eq('espaces internes gardés', pushMessageBody('Ligne 1\n\nLigne 2'), 'Ligne 1\n
 eq('1000 caractères utiles → accepté', pushMessageBody('a'.repeat(1000))?.length, 1000)
 eq('1000 caractères entourés d’espaces → accepté', pushMessageBody(`  ${'a'.repeat(1000)}  `)?.length, 1000)
 eq('1001 caractères utiles → refusé', pushMessageBody('a'.repeat(1001)), null)
+
+console.log('\nCAS 4 bis : GYM-410, un double clic ne lance qu’un envoi')
+const verrou = createSendLock()
+eq('premier clic → envoi', verrou.tryAcquire(), true)
+eq('second clic dans le même tick → ignoré', verrou.tryAcquire(), false)
+verrou.release()
+eq('après la réponse → un nouvel envoi est possible', verrou.tryAcquire(), true)
 
 console.log('\nCAS 5 : les textes de la modale')
 const CLES_MODALE = ['title', 'label', 'hint', 'send', 'sending', 'cancel']

@@ -586,7 +586,8 @@
       "sent": "Message envoyé.",
       "no_token": "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
       "plan_off": "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
-      "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir."
+      "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir.",
+      "already_sent": "Message déjà envoyé."
     },
     "add_member": "Ajouter un membre",
     "add": {
