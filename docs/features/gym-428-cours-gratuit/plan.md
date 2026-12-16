@@ -1,0 +1,90 @@
+# Plan — GYM-428 Cours gratuit
+
+**Spec** : `spec.md` · **Branche** : `feature/gym-428-cours-gratuit` · **Créé le** : 16/12/2026 · **Échéance** : staging 21/12, prod 22/12 (GO d'Antoine)
+
+Règles du lot :
+- Corps SQL repris de `pg_get_functiondef` sur le STAGING (lu le 16/12), jamais du dernier fichier de migration. Relire juste avant d'écrire.
+- Chaque migration RPC : `CREATE OR REPLACE` (ou `DROP` + `CREATE` si la signature change), ACL rejouée : `REVOKE ALL … FROM PUBLIC`, `FROM anon`, `FROM authenticated`, `GRANT EXECUTE … TO service_role`.
+- Tests SQL : banc transactionnel `supabase/tests/gym428_cours_gratuit.sql` (BEGIN … ROLLBACK), pratique du dépôt (cf. `gym_booking_quota.sql`), joué sur le staging après application, jamais sur la prod. Tests TS : `deno test --no-check` sur la logique pure, client mocké.
+- Aucune nouvelle dépendance.
+- Tâches [security] relues une par une : reviewer puis security-auditor.
+
+## Tâches
+
+- [ ] **1. Ajouter `activities.is_free`** [security]
+  - Fichiers : `supabase/migrations/20261217100000_gym428_add_activities_is_free.sql`, `supabase/tests/gym428_cours_gratuit.sql` (création du banc, section 1)
+  - Contenu : `ALTER TABLE public.activities ADD COLUMN IF NOT EXISTS is_free boolean NOT NULL DEFAULT false;` + commentaire de colonne. Modèle : `20260815090000_gym229_activity_requires_coach.sql`.
+  - Test d'abord (banc) : « la colonne existe, NOT NULL, défaut false » ; « toutes les activités existantes valent false » ; « un membre (rôle authenticated, autre salle) ne peut pas modifier is_free ».
+  - Fini quand : migration appliquée au staging, présente dans `schema_migrations.name`, banc vert.
+
+- [ ] **2. `create_booking_atomic` : branche gratuite sous verrou** [security]
+  - Fichiers : `supabase/migrations/20261217110000_gym428_create_booking_atomic_free.sql`, banc section 2
+  - Contenu : nouveau paramètre `p_expect_free boolean DEFAULT false` (7 paramètres : `DROP` de la signature à 6, appels nommés compatibles). Après le `FOR UPDATE` sur `time_slots`, lire `activities.is_free`. Si `p_expect_free AND NOT v_is_free` → `RETURN {status:'not_free'}` avant toute écriture. Si gratuit : pas de `debit_credit_fifo`, `debited_credit_id = NULL` en réactivation, retour `credit_debited:false, free:true`. Payant : corps inchangé.
+  - Test d'abord : « gratuit sans droits : confirmé, aucun débit » ; « gratuit avec crédits : credits_used inchangé » ; « réactivation d'une ligne avec debited_credit_id : remis à NULL » ; « p_expect_free sur un cours payant : not_free, aucune ligne » ; « payant sans abonnement : débite (non-régression) » ; « payant sans crédit : NO_CREDIT » ; « anon et authenticated n'ont pas EXECUTE ».
+  - Fini quand : banc vert sur staging.
+
+- [ ] **3. `promote_waitlist_atomic` : promotion gratuite sans débit ni plafond** [security]
+  - Fichiers : `supabase/migrations/20261217120000_gym428_promote_waitlist_free.sql`, banc section 3
+  - Contenu : après le verrou du créneau, lire `is_free`. Si gratuit : sauter le plafond `BOOKING_LIMIT_REACHED` (Q1) et le débit, `debited_credit_id = NULL`, retour `credit_debited:false`. Payant : le comptage du plafond exclut les réservations dont l'activité est gratuite (Q1).
+  - Test d'abord : « promotion gratuite d'un membre sans droits : promoted, aucun débit » ; « promotion gratuite au plafond : promoted » ; « promotion payante d'un membre dont les seules réservations à venir sont gratuites : non bloquée par le plafond » ; « promotion payante sans crédit : skipped NO_CREDIT (non-régression) ».
+  - Fini quand : banc vert. Si Q1 refusée : retirer les deux branches plafond, rien d'autre.
+
+- [ ] **4. `mark_attendance_atomic` : no-show gratuit sans pénalité** [security]
+  - Fichiers : `supabase/migrations/20261217130000_gym428_mark_attendance_free.sql`, banc section 4
+  - Contenu : lire `is_free` via `time_slots`. Gratuit et `no_show` : pas d'incrément de `noshow_count`, pas de `penalties`, `penalty = {action:'none', reason:'free'}`. Gratuit et retour depuis `no_show` : pas de décrément. Branches crédit inchangées (pilotées par `debited_credit_id`).
+  - Test d'abord : « no-show gratuit : compteur et penalties inchangés » ; « no_show → attended gratuit : compteur inchangé » ; « no-show payant : pénalité créée (non-régression) ».
+  - Fini quand : banc vert.
+
+- [ ] **5. Gardes partagées : lecture du caractère gratuit et plafond** [security]
+  - Fichiers : `supabase/functions/_shared/booking-guards.ts`, `supabase/functions/_shared/booking-guards_test.ts`
+  - Contenu : `readSlotForBooking(admin, slotId)` → `{ slot, isFree }` (jointure `activities(is_free)`, filtre `gym_id` conservé par l'appelant) ; fonction pure `bookingGuardsFor({ isFree })` → liste des gardes à appliquer (`suspended`, `maxBookings`, `accessRights` sautées si gratuit ; `phone`, `duplicate` gardées). `countFutureConfirmedBookings` exclut les réservations dont l'activité est gratuite (Q1).
+  - Test d'abord : « un cours gratuit saute SUSPENDED, plafond et droits » ; « un cours gratuit garde téléphone et doublon » ; « un cours payant garde toutes les gardes » ; test du filtre de comptage avec client mocké.
+  - Fini quand : `deno test --no-check supabase/functions/_shared/booking-guards_test.ts` vert, `deno check` des appelants vert.
+
+- [ ] **6. `create-booking`** [security]
+  - Fichiers : `supabase/functions/create-booking/index.ts`
+  - Contenu : lire le créneau (et `is_free`) AVANT la garde SUSPENDED ; appliquer `bookingGuardsFor` ; passer `p_expect_free: isFree` ; `not_free` → 409 `FREE_STATUS_CHANGED`. Ordre et codes des gardes payantes inchangés.
+  - Test d'abord : extraction de la décision dans une fonction pure testée (`create-booking/logic.ts` + `logic_test.ts`) : « suspendu + gratuit → RPC appelée avec p_expect_free » ; « suspendu + payant → 403 SUSPENDED » ; « sans droits + payant → 402 PAYMENT_REQUIRED ».
+  - Fini quand : tests verts, `deno check` vert.
+
+- [ ] **7. `admin-book-member`** [security]
+  - Fichiers : `supabase/functions/admin-book-member/index.ts` (+ réutilisation de la logique de la tâche 6)
+  - Contenu : même traitement ; GARDE 2 après lecture du créneau ; `p_allow_overbook` inchangé.
+  - Test d'abord : mêmes trois cas côté gérant.
+  - Fini quand : tests verts, `deno check` vert.
+
+- [ ] **8. `mark-attendance` walk-in** [security]
+  - Fichiers : `supabase/functions/mark-attendance/index.ts`
+  - Contenu : lire `is_free` ; si gratuit, pas de 402 `NO_CREDIT` côté fonction et `p_expect_free: true` ; la RPC ne débite pas.
+  - Test d'abord : logique pure « walk-in gratuit sans droits → RPC appelée, pas de 402 ».
+  - Fini quand : tests verts.
+
+- [ ] **9. `cancel-booking` : pas de pénalité tardive sur un cours gratuit** [security]
+  - Fichiers : `supabase/functions/cancel-booking/index.ts`
+  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit).
+  - Test d'abord : logique pure « annulation tardive gratuite → aucune pénalité » ; « annulation tardive payante → pénalité (non-régression) ».
+  - Fini quand : tests verts. Si Q2 refusée : tâche abandonnée.
+
+- [ ] **10. `admin-stop-subscription` : garder les réservations gratuites** [security]
+  - Fichiers : `supabase/functions/admin-stop-subscription/index.ts`, `logic.ts`, `logic_test.ts`
+  - Contenu : `lireReservations` sélectionne `activities(name, is_free)` ; `BookingCandidate.is_free` ; `bookingsToCancel` exclut `is_free = true`.
+  - Test d'abord : « une réservation gratuite après la date de fin n'est pas annulée » ; « une réservation sous abonnement après la date de fin est annulée (non-régression) ».
+  - Fini quand : `deno test --no-check` de `logic_test.ts` et `handler_test.ts` verts.
+
+- [ ] **11. Dashboard : case et repère** (pas [security] : écrit via la policy existante, aucune logique serveur)
+  - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
+  - Contenu : case « Cours gratuit (0 crédit) » (modèle `requiresCoach`) ; avertissement si l'activité a des réservations à venir et que la case change (Q4) ; pastille « Gratuit » sur le créneau ; skill `nexxia-design`, thème existant, pas de tiret long.
+  - Test d'abord : `apps/dashboard/src/tests/gym428-activity-free.test.ts` (tsx) sur le mapping `useActivities` (is_free lu et écrit) et sur le libellé de pastille.
+  - Fini quand : test vert, `npm run build` vert dans `apps/dashboard`.
+
+- [ ] **12. Recette et déploiement staging**
+  - Fichiers : `docs/recettes/gym-428-cours-gratuit.md`
+  - Contenu : ordre de déploiement staging après fusion de la PR dans `develop` et `git pull` : migrations 1 → 4 (staging uniquement), puis fonctions `create-booking`, `admin-book-member`, `mark-attendance`, `cancel-booking`, `admin-stop-subscription`. Les migrations précèdent les fonctions (le paramètre `p_expect_free` a un défaut, l'ancien code reste compatible). Prod : uniquement sur GO d'Antoine, le 22/12.
+  - Fini quand : `/qa gym-428-cours-gratuit` vert sur les scénarios a à h.
+
+## Dépendances
+1 → 2, 3, 4 → 5 → 6, 7, 8 · 9, 10 après 1 · 11 après 1 · 12 en dernier.
+
+## Corrections QA
+
+## Terminé
