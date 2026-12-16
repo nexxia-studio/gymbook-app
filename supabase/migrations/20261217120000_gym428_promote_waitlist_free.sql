@@ -23,6 +23,19 @@
 --   verrou (bascule du gérant pendant la fenêtre de confirmation), renvoie {status: not_free}
 --   sans écriture. Seul appelant dans le dépôt : confirm-waitlist, par nom (p_booking_id) ;
 --   aucune fonction SQL ne l'appelle. Les appels à un argument restent valides (défaut).
+-- Deux corrections hors périmètre strict (défauts antérieurs, corrigés ici parce que la RPC est
+--   réécrite dans ce lot) : (3) la réservation est relue SOUS VERROU (FOR UPDATE) après le
+--   verrou du créneau et la lecture de l'activité : la lecture initiale du statut se faisait
+--   sans verrou, deux appels simultanés lisaient tous deux 'waitlisted' et le second débitait
+--   un deuxième crédit en écrasant debited_credit_id. Si la ligne n'est plus waitlisted : même
+--   retour NOT_WAITLISTED, sans écriture. (4) expire_waitlist_confirmations ne prend pas le
+--   verrou du créneau : une réservation expirée (waitlist_notified_at renseigné et
+--   waitlist_confirmation_deadline < now()) renvoie {skipped, WAITLIST_EXPIRED} sans écriture
+--   (même code que confirm-waitlist, 410 WAITLIST_EXPIRED). Les deux UPDATE de promotion
+--   ajoutent AND status = 'waitlisted'.
+--   Ordre des verrous : créneau, puis activité (FOR SHARE), puis réservation. Même ordre
+--   créneau puis réservation que create_booking_atomic, waitlist_join_atomic,
+--   notify_waitlist_for_free_seats et cancel_slot_atomic.
 -- Signature modifiée : DROP de (uuid), CREATE de (uuid, boolean) ; ACL rejouées sur la nouvelle
 --   signature. Le commentaire de fonction n'existait pas : il est posé en fin de fichier.
 
@@ -49,6 +62,8 @@ DECLARE
   v_activity_id  uuid;
   v_slot_gym_id  uuid;
   v_is_free      boolean := false;
+  v_notified_at  timestamptz;
+  v_deadline     timestamptz;
 BEGIN
   SELECT slot_id, member_id, gym_id, status
     INTO v_slot_id, v_member_id, v_gym_id, v_status
@@ -88,6 +103,25 @@ BEGIN
   WHERE id = v_activity_id AND gym_id = v_slot_gym_id
   FOR SHARE;
   v_is_free := COALESCE(v_is_free, false);
+
+  -- Relecture de la réservation SOUS VERROU (le premier SELECT n'en prenait pas).
+  SELECT status, waitlist_notified_at, waitlist_confirmation_deadline
+    INTO v_status, v_notified_at, v_deadline
+  FROM bookings
+  WHERE id = p_booking_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'BOOKING_NOT_FOUND');
+  END IF;
+  IF v_status <> 'waitlisted' THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'NOT_WAITLISTED');
+  END IF;
+
+  -- Confirmation tardive : le cron d'expiration ne prend pas le verrou du créneau.
+  IF v_notified_at IS NOT NULL AND v_deadline < now() THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'WAITLIST_EXPIRED');
+  END IF;
 
   -- GYM-428 : l'appelant attendait un cours gratuit, il ne l'est plus. Aucune écriture.
   IF p_expect_free AND NOT v_is_free THEN
@@ -160,7 +194,7 @@ BEGIN
         waitlist_confirmation_deadline = NULL,
         promoted_from_waitlist_at = now(),
         debited_credit_id = NULL
-    WHERE id = p_booking_id;
+    WHERE id = p_booking_id AND status = 'waitlisted';
   ELSE
     UPDATE bookings
     SET status = 'confirmed',
@@ -168,7 +202,7 @@ BEGIN
         waitlist_notified_at = NULL,
         waitlist_confirmation_deadline = NULL,
         promoted_from_waitlist_at = now()
-    WHERE id = p_booking_id;
+    WHERE id = p_booking_id AND status = 'waitlisted';
   END IF;
 
   -- GYM-280 : le promu a quitté la file en laissant sa position à NULL.
