@@ -27,7 +27,8 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 | `create_booking_atomic` | débite si `NOT p_has_subscription` | ne débite jamais si gratuit ; `credit_debited:false`, `free:true` |
 | `waitlist_join_atomic` | ne débite pas | inchangé |
 | `promote_waitlist_atomic` | plafond puis débit, `NO_CREDIT` → skipped | gratuit : pas de plafond, pas de débit, promu |
-| `confirm-waitlist`, `notify-waitlist`, `expire_waitlist_confirmations` | ne débitent pas | inchangés (test de non-régression via la RPC) |
+| `confirm-waitlist` | ne débite pas ; appelle la RPC | lit `is_free` ; gratuit : `p_expect_free: true`, `not_free` → 409 `FREE_STATUS_CHANGED` ; payant : refuse un membre suspendu (SUSPENDED) avant la RPC |
+| `notify-waitlist`, `expire_waitlist_confirmations` | ne débitent pas | inchangés (test de non-régression via la RPC) |
 | `cancel-booking` | remboursement ciblé sur `debited_credit_id` ; pénalité d'annulation tardive | rien à rembourser (`debited_credit_id` NULL, post-cutoff) ; pas de pénalité tardive (Q2, validée) |
 | `cancel_slot_atomic` | rembourse si `debited_credit_id` non NULL | inchangé, sûr |
 | `admin-stop-subscription` | annule les réservations sans crédit après `ends_at` | exclut les réservations dont l'activité est gratuite |

@@ -23,7 +23,9 @@
 --     dynamique) seulement pour une signature ou une colonne qui n'existe pas avant migration ;
 --   · tout rôle usurpé (set_config 'role' et 'request.jwt.claims') est rétabli après le cas,
 --     même en cas d'exception ;
---   · pas de CREATE FUNCTION, même temporaire ; aucune donnée insérée dans une autre salle.
+--   · pas de CREATE FUNCTION, même temporaire ; aucune donnée insérée dans une autre salle,
+--     SAUF le cas 43 (une réservation de test porte le gym_id d'une autre salle, annulée par le
+--     ROLLBACK, exception validée par le cockpit) ; les autres salles ne sont lues qu'en lecture.
 --
 -- COMMENT LE JOUER (staging buovgpokubrkejunmauq UNIQUEMENT, JAMAIS la prod) :
 --   Exception à .claude/rules/tests.md validée par le cockpit pour ce lot : jeu sur le
@@ -661,6 +663,8 @@ DECLARE
   v_obtenu  text;
   v_att     text;
   v_role    text;
+  v_autre   uuid;
+  v_act_ext uuid;
   i         int;
 BEGIN
   PERFORM set_config('search_path', 'public', true);
@@ -932,12 +936,97 @@ BEGIN
   INSERT INTO r VALUES (42, 'promotion gratuite avec debited_credit_id hérité (crédit 1/1) : remis à NULL, solde inchangé',
     v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 
+  -- 43 réservation d'une autre salle sur un créneau de 5ba : WRONG_GYM, aucune écriture
+  -- (la ligne waitlisted porte le gym_id d'une autre salle, lu dans nexxia_gyms ; rollback du banc)
+  v_att := 'skipped ; reason WRONG_GYM ; booking waitlisted';
+  v_obtenu := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_a AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_a;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_a AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    SELECT id INTO v_autre FROM public.nexxia_gyms WHERE id <> c_gym ORDER BY id LIMIT 1;
+    IF v_autre IS NULL THEN RAISE EXCEPTION 'aucune autre salle'; END IF;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '90 days', now() + interval '90 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_a, v_slot, v_autre, 'waitlisted', m_a::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none') || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (43, 'réservation d''une autre salle sur un créneau de 5ba : WRONG_GYM, aucune écriture',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 44 p_expect_free sur un cours payant : not_free, réservation toujours en attente, crédits inchangés
+  v_att := 'not_free ; booking waitlisted ; credits_used 0 -> 0';
+  v_obtenu := NULL; v_res := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_b AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_b;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_b AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_b, 2, 0, now() + interval '30 days') RETURNING id INTO v_credit;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '91 days', now() + interval '91 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_b, v_slot, c_gym, 'waitlisted', m_b::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    EXECUTE 'SELECT public.promote_waitlist_atomic(p_booking_id => $1, p_expect_free => true)' INTO v_res USING v_bk;
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := coalesce(v_res->>'status', 'null') || ' ; booking ' || v_status || ' ; credits_used ' || v_avant || ' -> ' || v_apres;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (44, 'p_expect_free sur un cours payant : not_free, aucune écriture',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 45 créneau de 5ba dont l'activité est GRATUITE mais d'une autre salle : traité payant
+  -- (membre sans crédit : NO_CREDIT). Lecture seule de l'activité étrangère.
+  v_att := 'skipped ; reason NO_CREDIT ; booking waitlisted';
+  v_obtenu := NULL; v_res := NULL; v_act_ext := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_c AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_c;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_c AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    EXECUTE 'SELECT id FROM public.activities WHERE gym_id <> $1 AND is_free ORDER BY id LIMIT 1' INTO v_act_ext USING c_gym;
+    IF v_act_ext IS NULL THEN RAISE EXCEPTION 'aucune activité gratuite dans une autre salle'; END IF;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_ext, now() + interval '92 days', now() + interval '92 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_c, v_slot, c_gym, 'waitlisted', m_c::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none') || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (45, 'activité gratuite d''une autre salle sur un créneau de 5ba : traitée payante, NO_CREDIT',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
   -- 37 à 39 ACL de promote_waitlist_atomic
   FOR i IN 1..3 LOOP
     v_role := (ARRAY['anon', 'authenticated', 'service_role'])[i];
     v_att := CASE WHEN i = 3 THEN 'true' ELSE 'false' END;
     BEGIN
-      v_obtenu := has_function_privilege(v_role, 'public.promote_waitlist_atomic(uuid)', 'EXECUTE')::text;
+      v_obtenu := has_function_privilege(v_role, 'public.promote_waitlist_atomic(uuid,boolean)', 'EXECUTE')::text;
     EXCEPTION WHEN OTHERS THEN
       v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
     END;

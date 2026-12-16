@@ -16,9 +16,19 @@
 -- Garde tenant : is_free n'est lu que sur une activité de la MÊME salle que le créneau ; une
 --   activité d'une autre salle donne v_is_free = false (payant, sûr). Dans le comptage du
 --   plafond, la jointure activities (LEFT JOIN) porte aussi sur la salle : activité absente ou hors salle = payante.
--- Signature et attributs inchangés (CREATE OR REPLACE), ACL rejouées.
+-- Durcissements (audit sécurité) : (1) garde de salle : si bookings.gym_id diffère de la salle
+--   du créneau verrouillé, la RPC renvoie {skipped, WRONG_GYM} sans écriture. (2) p_expect_free
+--   (défaut false), comme create_booking_atomic : l'appelant qui a validé ses gardes dans
+--   l'hypothèse « cours gratuit » le passe à true ; si l'activité n'est plus gratuite sous
+--   verrou (bascule du gérant pendant la fenêtre de confirmation), renvoie {status: not_free}
+--   sans écriture. Seul appelant dans le dépôt : confirm-waitlist, par nom (p_booking_id) ;
+--   aucune fonction SQL ne l'appelle. Les appels à un argument restent valides (défaut).
+-- Signature modifiée : DROP de (uuid), CREATE de (uuid, boolean) ; ACL rejouées sur la nouvelle
+--   signature. Le commentaire de fonction n'existait pas : il est posé en fin de fichier.
 
-CREATE OR REPLACE FUNCTION public.promote_waitlist_atomic(p_booking_id uuid)
+DROP FUNCTION IF EXISTS public.promote_waitlist_atomic(uuid);
+
+CREATE FUNCTION public.promote_waitlist_atomic(p_booking_id uuid, p_expect_free boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -62,6 +72,11 @@ BEGIN
     RETURN jsonb_build_object('status', 'skipped', 'reason', 'SLOT_NOT_FOUND');
   END IF;
 
+  -- Garde de salle : la réservation doit appartenir à la salle du créneau verrouillé.
+  IF v_gym_id IS DISTINCT FROM v_slot_gym_id THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'WRONG_GYM');
+  END IF;
+
   IF v_slot_status = 'cancelled' THEN
     RETURN jsonb_build_object('status', 'skipped', 'reason', 'SLOT_CANCELLED');
   END IF;
@@ -73,6 +88,11 @@ BEGIN
   WHERE id = v_activity_id AND gym_id = v_slot_gym_id
   FOR SHARE;
   v_is_free := COALESCE(v_is_free, false);
+
+  -- GYM-428 : l'appelant attendait un cours gratuit, il ne l'est plus. Aucune écriture.
+  IF p_expect_free AND NOT v_is_free THEN
+    RETURN jsonb_build_object('status', 'not_free');
+  END IF;
 
   SELECT count(*) INTO v_confirmed
   FROM bookings
@@ -164,7 +184,10 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid) FROM anon;
-REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid) FROM authenticated;
-GRANT EXECUTE ON FUNCTION public.promote_waitlist_atomic(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) FROM anon;
+REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) TO service_role;
+
+COMMENT ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) IS
+  'Promotion atomique d''une réservation en liste d''attente, sous verrou du créneau. GYM-428 : la gratuité est lue sur l''activité du créneau sous verrou, le plafond de réservations est sauté et aucun crédit n''est débité sur un cours gratuit ; p_expect_free renvoie not_free si l''activité n''est plus gratuite ; garde WRONG_GYM si la réservation n''est pas de la salle du créneau.';

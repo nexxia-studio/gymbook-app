@@ -48,6 +48,12 @@ Règles du lot :
   - Test d'abord : extraction de la décision dans une fonction pure testée (`create-booking/logic.ts` + `logic_test.ts`) : « suspendu + gratuit → RPC appelée avec p_expect_free » ; « suspendu + payant → 403 SUSPENDED » ; « sans droits + payant → 402 PAYMENT_REQUIRED ».
   - Fini quand : tests verts, `deno check` vert.
 
+- [ ] **6 bis. `confirm-waitlist`** [security]
+  - Fichiers : `supabase/functions/confirm-waitlist/index.ts` (+ logique pure testée)
+  - Contenu : lire `is_free` de l'activité du créneau (filtre salle). Gratuit : appeler `promote_waitlist_atomic` avec `p_expect_free: true` et mapper `{status:'not_free'}` → 409 `FREE_STATUS_CHANGED`. Payant : refuser un membre suspendu (403 `SUSPENDED`) avant la RPC. Invariant : gardes sautées ⇒ `p_expect_free === true`. La RPC garde aussi `WRONG_GYM` côté base.
+  - Test d'abord (deno) : « gratuit + suspendu → RPC appelée avec p_expect_free: true » ; « payant + suspendu → 403 SUSPENDED, RPC non appelée » ; « not_free → 409 FREE_STATUS_CHANGED ».
+  - Fini quand : tests verts, `deno check` vert.
+
 - [ ] **7. `admin-book-member`** [security]
   - Fichiers : `supabase/functions/admin-book-member/index.ts` (+ réutilisation de la logique de la tâche 6)
   - Contenu : même traitement ; GARDE 2 après lecture du créneau ; `p_allow_overbook` inchangé.
@@ -62,7 +68,7 @@ Règles du lot :
 
 - [ ] **9. `cancel-booking` : pas de pénalité tardive sur un cours gratuit** [security]
   - Fichiers : `supabase/functions/cancel-booking/index.ts`
-  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit).
+  - Contenu : lire `activities(is_free)` avec le créneau (select existant l.~108) ; si gratuit, ne pas appeler `apply_noshow_penalty` (Q2). Remboursement inchangé (piloté par `debited_credit_id`, NULL sur gratuit). `cancel-booking` ne rembourse jamais, y compris le repli legacy LIFO, une réservation dont l'activité est gratuite.
   - Test d'abord : logique pure « annulation tardive gratuite → aucune pénalité » ; « annulation tardive payante → pénalité (non-régression) ».
   - Fini quand : tests verts.
 
