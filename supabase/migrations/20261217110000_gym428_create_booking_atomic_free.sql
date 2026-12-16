@@ -15,8 +15,12 @@
 -- Garde tenant : is_free n'est lu que sur une activité de la MÊME salle que le créneau ; une
 --   activité d'une autre salle donne v_is_free = false (payant, sûr). Pas de cas de banc (il
 --   faudrait insérer une activité dans une autre salle).
--- Constat pré-existant, hors plan, NON modifié : la lecture de max_overbook (bloc GYM-231) ne
---   filtre pas sur la salle.
+-- Durcissements ajoutés après audit (défauts pré-existants, corrigés ici) : (1) p_gym_id doit
+--   être la salle du créneau, sinon WRONG_GYM, avant toute écriture ; la lecture de max_overbook
+--   filtre sur la salle du créneau. (2) La réactivation ne touche qu'une ligne 'cancelled' du
+--   MÊME membre et du MÊME créneau ; sinon BOOKING_NOT_FOUND. Les trois appelants
+--   (create-booking, admin-book-member, mark-attendance) ne passent p_existing_booking_id que
+--   pour une ligne cancelled lue par (member_id, slot_id).
 -- Compatibilité : les appels nommés à 5 ou 6 paramètres (et les appels positionnels des
 --   bancs SQL) restent valides grâce aux valeurs par défaut ; les Edge Functions actuelles
 --   continuent de fonctionner avant leur redéploiement (p_expect_free = false, cours payants
@@ -59,6 +63,11 @@ BEGIN
     RAISE EXCEPTION 'SLOT_NOT_FOUND';
   END IF;
 
+  -- Le créneau verrouillé doit appartenir à la salle annoncée par l'appelant.
+  IF p_gym_id IS DISTINCT FROM v_slot_gym_id THEN
+    RAISE EXCEPTION 'WRONG_GYM';
+  END IF;
+
   -- GYM-428 : caractère gratuit lu sur l'activité, sous le verrou du créneau.
   -- FOR SHARE : ferme la fenêtre où le gérant repasse l'activité en payant entre la lecture et le commit.
   SELECT is_free INTO v_is_free
@@ -85,7 +94,7 @@ BEGIN
 
     SELECT max_overbook INTO v_max_overbook
     FROM activities
-    WHERE id = v_activity_id;
+    WHERE id = v_activity_id AND gym_id = v_slot_gym_id;
 
     IF v_confirmed >= v_capacity + COALESCE(v_max_overbook, 0) THEN
       RETURN jsonb_build_object('status', 'full');
@@ -108,6 +117,7 @@ BEGIN
           waitlist_position = NULL,
           debited_credit_id = NULL
       WHERE id = p_existing_booking_id
+        AND slot_id = p_slot_id AND member_id = p_member_id AND status = 'cancelled'
       RETURNING id INTO v_booking_id;
     ELSE
       UPDATE bookings
@@ -117,6 +127,7 @@ BEGIN
           is_late_cancel = false,
           waitlist_position = NULL
       WHERE id = p_existing_booking_id
+        AND slot_id = p_slot_id AND member_id = p_member_id AND status = 'cancelled'
       RETURNING id INTO v_booking_id;
     END IF;
 

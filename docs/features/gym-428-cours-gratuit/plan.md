@@ -81,7 +81,7 @@ Règles du lot :
 - [ ] **12. Recette et déploiement staging**
   - Fichiers : `docs/recettes/gym-428-cours-gratuit.md`
   - Contenu : ordre de déploiement staging après fusion de la PR dans `develop` et `git pull` : migrations 1 → 4 (staging uniquement), puis fonctions `create-booking`, `admin-book-member`, `mark-attendance`, `cancel-booking`, `admin-stop-subscription`. Les migrations précèdent les fonctions (le paramètre `p_expect_free` a un défaut, l'ancien code reste compatible). Prod : uniquement sur GO d'Antoine, le 22/12.
-  - Avant d'appliquer chaque migration, sur la base cible : `SELECT oid::regprocedure FROM pg_proc WHERE proname = 'create_booking_atomic';` (exactement une ligne attendue). Après application : relire `obj_description` de la fonction (le commentaire déployé doit être conservé, phrase GYM-428 ajoutée).
+  - Avant d'appliquer chaque migration, sur la base cible : `SELECT oid::regprocedure FROM pg_proc WHERE proname = 'create_booking_atomic';` (exactement une ligne attendue) ; idem pour `promote_waitlist_atomic` (une seule surcharge, `(uuid)`) et `mark_attendance_atomic`. Après application : relire `obj_description` de la fonction (le commentaire déployé doit être conservé, phrase GYM-428 ajoutée).
   - Fini quand : `/qa gym-428-cours-gratuit` vert sur les scénarios a à h.
 
 ## Dépendances

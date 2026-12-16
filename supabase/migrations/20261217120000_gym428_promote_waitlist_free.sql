@@ -15,7 +15,7 @@
 --   NOT v_is_free, debited_credit_id = NULL en gratuit, 'credit_debited' et clé 'free' du retour.
 -- Garde tenant : is_free n'est lu que sur une activité de la MÊME salle que le créneau ; une
 --   activité d'une autre salle donne v_is_free = false (payant, sûr). Dans le comptage du
---   plafond, la jointure activities porte aussi sur la salle : activité hors salle = payante.
+--   plafond, la jointure activities (LEFT JOIN) porte aussi sur la salle : activité absente ou hors salle = payante.
 -- Signature et attributs inchangés (CREATE OR REPLACE), ACL rejouées.
 
 CREATE OR REPLACE FUNCTION public.promote_waitlist_atomic(p_booking_id uuid)
@@ -94,11 +94,11 @@ BEGIN
       SELECT count(*) INTO v_future_count
       FROM bookings b
       JOIN time_slots s ON s.id = b.slot_id
-      JOIN activities a ON a.id = s.activity_id AND a.gym_id = s.gym_id
+      LEFT JOIN activities a ON a.id = s.activity_id AND a.gym_id = s.gym_id
       WHERE b.member_id = v_member_id
         AND b.status = 'confirmed'
         AND s.starts_at > now()
-        AND NOT a.is_free;
+        AND NOT COALESCE(a.is_free, false);
 
       IF v_future_count >= v_limit THEN
         RETURN jsonb_build_object(
