@@ -239,8 +239,9 @@ Deno.serve(async (req) => {
     //
     // `isFree` vient UNIQUEMENT de `readSlotForBooking` (service_role), jamais du body. La
     // salle du membre et celle du créneau sont comparées à la salle du PROFIL du gérant avant
-    // toute décision de gratuité : la garde WRONG_GYM de la RPC est neutralisée ici
-    // (p_gym_id = slot.gym_id), ce contrôle ne doit donc jamais sauter.
+    // toute décision de gratuité. `p_gym_id` vaut cette salle du gérant : la garde WRONG_GYM de
+    // la RPC reste active en deuxième rideau, mais le contrôle de la salle du créneau
+    // (logic.ts) est indispensable et ne doit jamais sauter.
     //
     // bookings_count : occupation courante, consignée au journal (cf. plus bas). Lue ici,
     // AVANT l'insert, sinon le trigger trg_update_bookings_count l'aura déjà incrémentée.

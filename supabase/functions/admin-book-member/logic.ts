@@ -7,8 +7,9 @@
 //   · `isFree` vient UNIQUEMENT de `deps.readSlot` (service_role, `readSlotForBooking`),
 //     jamais du body ;
 //   · la salle du membre ET celle du créneau (salle lue sur le profil du gérant) sont
-//     contrôlées AVANT toute décision liée à la gratuité, et ne sont jamais sautées : la
-//     garde WRONG_GYM de la RPC est neutralisée ici (p_gym_id = slot.gym_id) ;
+//     contrôlées AVANT toute décision liée à la gratuité, et ne sont jamais sautées.
+//     `p_gym_id` vaut la salle du profil du gérant : la garde WRONG_GYM de la RPC reste active
+//     en deuxième rideau, mais le contrôle de la salle du créneau ci-dessous est indispensable ;
 //   · l'appelant construit les paramètres RPC avec `buildCreateBookingRpcParams` à partir
 //     des `guards` renvoyées ici ;
 //   · pas de contrôle téléphone côté gérant (Q3 ne vise que create-booking).
