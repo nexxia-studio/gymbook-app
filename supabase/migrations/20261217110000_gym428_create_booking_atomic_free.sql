@@ -12,6 +12,11 @@
 -- Référence : corps déployé au STAGING (pg_get_functiondef du 16/12/2026), pas le fichier gym231.
 --   Seuls changements : v_is_free, garde p_expect_free, debited_credit_id = NULL à la
 --   réactivation gratuite, débit conditionné par NOT v_is_free, clé 'free' dans le retour.
+-- Garde tenant : is_free n'est lu que sur une activité de la MÊME salle que le créneau ; une
+--   activité d'une autre salle donne v_is_free = false (payant, sûr). Pas de cas de banc (il
+--   faudrait insérer une activité dans une autre salle).
+-- Constat pré-existant, hors plan, NON modifié : la lecture de max_overbook (bloc GYM-231) ne
+--   filtre pas sur la salle.
 -- Compatibilité : les appels nommés à 5 ou 6 paramètres (et les appels positionnels des
 --   bancs SQL) restent valides grâce aux valeurs par défaut ; les Edge Functions actuelles
 --   continuent de fonctionner avant leur redéploiement (p_expect_free = false, cours payants
@@ -40,11 +45,12 @@ DECLARE
   v_credit_id       uuid;
   v_idempotency_key text;
   v_activity_id     uuid;
+  v_slot_gym_id     uuid;
   v_max_overbook    integer;
   v_overbooked      boolean := false;
   v_is_free         boolean := false;
 BEGIN
-  SELECT capacity, activity_id INTO v_capacity, v_activity_id
+  SELECT capacity, activity_id, gym_id INTO v_capacity, v_activity_id, v_slot_gym_id
   FROM time_slots
   WHERE id = p_slot_id
   FOR UPDATE;
@@ -56,7 +62,7 @@ BEGIN
   -- GYM-428 : caractère gratuit lu sur l'activité, sous le verrou du créneau.
   SELECT COALESCE(is_free, false) INTO v_is_free
   FROM activities
-  WHERE id = v_activity_id;
+  WHERE id = v_activity_id AND gym_id = v_slot_gym_id;
   v_is_free := COALESCE(v_is_free, false);
 
   -- GYM-428 : l'appelant attendait un cours gratuit, il ne l'est plus. Aucune écriture.
