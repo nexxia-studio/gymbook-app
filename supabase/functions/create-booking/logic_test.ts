@@ -189,3 +189,18 @@ Deno.test('full et confirmed sont distingués', () => {
   eq(classifyRpcOutcome({ status: 'full' }, null).kind, 'full')
   eq(classifyRpcOutcome({ status: 'confirmed', booking_id: 'b' }, null).kind, 'confirmed')
 })
+
+// ─── ordre des contrôles pour un membre suspendu sur un cours payant ─────────────────
+Deno.test('suspendu sur un créneau payant d\'une autre salle : WRONG_GYM, pas SUSPENDED', async () => {
+  const r = refus((await lancer({ suspendu: true, gymProfil: 'g2' })).d)
+  eq(r.status, 403)
+  eq(r.body.code, 'WRONG_GYM')
+})
+
+Deno.test('suspendu sur un créneau payant passé : SLOT_PAST, pas SUSPENDED', async () => {
+  const r = refus((await lancer({
+    suspendu: true, slot: { id: 's1', gym_id: 'g1', status: 'open', starts_at: PASSE },
+  })).d)
+  eq(r.status, 400)
+  eq(r.body.code, 'SLOT_PAST')
+})

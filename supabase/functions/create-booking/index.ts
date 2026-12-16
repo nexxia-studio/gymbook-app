@@ -129,7 +129,6 @@ Deno.serve(async (req) => {
     // place : 2 requêtes simultanées → 1 seule 'confirmed', l'autre repart 'full' → waitlist.
     // Le débit FIFO est atomique avec l'insert (NO_CREDIT annule tout).
     // ============================================================
-    const idempotencyKey = `${user.id}-${slotId}`
 
     // Les paramètres passent TOUJOURS par le constructeur : garde sautée ⇒ p_expect_free.
     const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc(
@@ -186,7 +185,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ booking, status: 'waitlisted', position: wlResult.position })
     }
 
-    // Confirmé — la RPC a inséré/réactivé le siège ET débité le crédit atomiquement.
+    // Confirmé — la RPC a inséré/réactivé le siège ET débité le crédit (sauf cours gratuit) atomiquement.
     // On relit la ligne pour conserver la forme de réponse (booking complet) + email.
     const { data: booking } = await supabaseAdmin
       .from('bookings')

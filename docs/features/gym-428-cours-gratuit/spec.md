@@ -41,6 +41,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 
 ## Hors périmètre
 - Mobile (lot 2) : mention « Gratuit » sur la fiche. Explorer confirme que la 1.2.4 ne bloque pas avant l'appel serveur (`apps/mobile/app/session/[id].tsx:435`, `PaymentRequiredSheet` ouvert seulement sur réponse 402).
+- Mobile (lot 2, note) : `apps/mobile/lib/edgeInvoke.ts` doit ajouter `FREE_STATUS_CHANGED` aux codes attendus (Sentry).
 - Case « autoriser les suspendus » par activité.
 - Garde `PHONE_REQUIRED` : inchangée (Q3, validée).
 - Policy INSERT membre sur `bookings` (constat ci-dessous) : GYM-430.
@@ -91,5 +92,6 @@ h. Gérant : coche « Cours gratuit (0 crédit) », enregistre, voit le repère 
 - [x] **Q3** La garde `PHONE_REQUIRED` reste active sur un cours gratuit.
 - [x] **Q4** Bascule gratuit ou payant acceptée sur une activité avec réservations à venir, avec avertissement dans la fenêtre d'activité.
   - Limite connue : la gratuité est lue au moment du calcul, jamais figée sur la réservation. Une bascule touche donc aussi les incidents passés (`reset_noshow_counters` les recompte ou les ignore selon l'état courant de l'activité) et le re-pointage d'un no-show (`mark_attendance_atomic`) : payant vers gratuit, le `noshow_count` déjà compté n'est pas décompté ; gratuit vers payant, un no-show jamais compté est décompté (plancher 0). Asymétrie non corrigée, décision cockpit à venir.
+  - Limite connue (liste d'attente) : après une bascule gratuit vers payant, un membre sans droits ou suspendu peut rester en liste d'attente. Il est notifié, il bloque la place pendant le délai de confirmation, puis il est refusé à la confirmation (402 ou 403). Risque accepté.
 - [x] La faille de la policy « Créer ses propres réservations » est suivie dans GYM-430, non corrigée ici. Choix maintenu : caractère gratuit lu sur l'activité, aucune copie sur la réservation.
 - [x] Tests SQL : bancs transactionnels sur le staging (BEGIN … ROLLBACK), exception à `.claude/rules/tests.md` acceptée pour ce lot. Jamais sur la prod.
