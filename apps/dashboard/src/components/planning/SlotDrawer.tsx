@@ -6,6 +6,7 @@ import { getDisplayStatus, canTrackAttendance, canBookFutureSlot, needsCoachReas
 import { Button } from '@/components/ui/Button'
 import { AttendanceSection } from '@/components/planning/AttendanceSection'
 import type { MarkAttendanceResult, MemberSearchResult } from '@/hooks/usePlanning'
+import { FreeBadge } from '@/components/planning/FreeBadge'
 import { fillPercent, isOverbooked, overbookedBy } from '@/lib/capacity'
 
 interface SlotDrawerProps {
@@ -88,6 +89,9 @@ export function SlotDrawer({
                   <h3 className="font-display text-2xl font-black tracking-tight text-dark">
                     {slot.activity.name}
                   </h3>
+                  {slot.activity.isFree && (
+                    <span className="mr-1.5 inline-block align-middle"><FreeBadge isFree /></span>
+                  )}
                   {(() => {
                     const ds = getDisplayStatus(slot)
                     return (

@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/Button'
 import { MediaUpload } from '@/components/ui/MediaUpload'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { ActivityIcon, ICON_NAMES, ACTIVITY_COLORS } from './ActivityIcon'
+import { ActivityFreeField } from './ActivityFreeField'
+import { freeToggleChanged } from '@/lib/activityFree'
 import type { ActivityItem, ActivityFormData } from '@/types/activity'
 
 interface ActivityModalProps {
@@ -50,6 +52,8 @@ export function ActivityModal({ open, onClose, onSubmit, editActivity, slugify, 
     // GYM-231 — 0 par défaut : capacité DURE, comportement historique. Ouvrir une marge
     // est la décision du gérant, la fermer n'en est pas une.
     maxOverbook: 0,
+    // GYM-428 — décoché par défaut : un cours est payant tant que le gérant n'en décide pas autrement.
+    isFree: false,
   })
   const [errors, setErrors] = useState<FormErrors>({})
   const [slugManual, setSlugManual] = useState(false)
@@ -71,6 +75,7 @@ export function ActivityModal({ open, onClose, onSubmit, editActivity, slugify, 
         requiresCoach: editActivity.requiresCoach,
         hiddenInPlanning: editActivity.hiddenInPlanning,
         maxOverbook: editActivity.maxOverbook,
+        isFree: editActivity.isFree,
       })
       setSlugManual(true)
     } else {
@@ -78,7 +83,7 @@ export function ActivityModal({ open, onClose, onSubmit, editActivity, slugify, 
         name: '', slug: '', description: '', durationMin: 60,
         defaultCapacity: 16, level: 'all', icon: 'Dumbbell',
         color: '#4ECDC4', requiresMedicalCheck: false, requiresCoach: true, hiddenInPlanning: false,
-        maxOverbook: 0,
+        maxOverbook: 0, isFree: false,
       })
       setSlugManual(false)
     }
@@ -340,6 +345,14 @@ export function ActivityModal({ open, onClose, onSubmit, editActivity, slugify, 
                 </span>
               </span>
             </label>
+
+            {/* GYM-428 — cours gratuit. Avertissement (Q4) quand on bascule une activité
+                existante : lecture en direct de is_free, rien n'est recalculé. */}
+            <ActivityFreeField
+              checked={form.isFree}
+              onChange={(v) => setForm((f) => ({ ...f, isFree: v }))}
+              showToggleWarning={freeToggleChanged(editActivity?.isFree ?? false, form.isFree, isEdit)}
+            />
 
             {/* GYM-228 — 🔴 CETTE CASE MANQUAIT À L'ÉCRAN. L'état du formulaire portait
                 `hiddenInPlanning`, le payload l'envoyait, l'écriture réussissait — mais rien

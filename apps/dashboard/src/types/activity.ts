@@ -28,6 +28,8 @@ export interface ActivityItem {
    */
   imageUrl: string | null
   active: boolean
+  /** GYM-428 — cours gratuit : 0 crédit, jamais d'abonnement requis. */
+  isFree: boolean
 }
 
 export interface ActivityFormData {
@@ -43,4 +45,5 @@ export interface ActivityFormData {
   requiresCoach: boolean
   hiddenInPlanning: boolean
   maxOverbook: number
+  isFree: boolean
 }

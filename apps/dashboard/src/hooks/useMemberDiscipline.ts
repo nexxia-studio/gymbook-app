@@ -16,6 +16,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { lastIncidentAt } from '@/lib/activityFree'
 import {
   resolvePenaltyOrigin, resolvePenaltyKind, penaltyDuration, findLiftForPenalty, noshowResetDate,
   type PenaltyOrigin, type PenaltyKind, type PenaltyDuration, type PenaltyLift,
@@ -44,7 +45,7 @@ export interface PenaltyEntry {
 export interface DisciplineSummary {
   /** profiles.noshow_count, tel quel. */
   noshowCount: number
-  /** Dernière absence CONSTATÉE (booking 'no_show'), pas la dernière pénalité. */
+  /** Dernier incident payant (no_show ou annulation tardive), pas la dernière pénalité. */
   lastNoShowAt: string | null
   /** noshow_rules.reset_after_days de la salle (90 par défaut). */
   resetAfterDays: number
@@ -97,9 +98,9 @@ export function useMemberDiscipline(memberId: string | null) {
         // PostgREST ne triant pas les lignes parentes sur une colonne embarquée.
         supabase
           .from('bookings')
-          .select('id, time_slots(starts_at)')
+          .select('id, status, is_late_cancel, time_slots(starts_at, activities(is_free))')
           .eq('member_id', memberId)
-          .eq('status', 'no_show')
+          .or('status.eq.no_show,is_late_cancel.is.true')
           .limit(200),
       ])
 
@@ -147,15 +148,9 @@ export function useMemberDiscipline(memberId: string | null) {
       })
       setPenalties(penaltyLines)
 
-      const noShowDates = ((noShowsRes.data ?? []) as Array<Record<string, unknown>>)
-        .map((b) => {
-          const ts = (Array.isArray(b.time_slots) ? b.time_slots[0] : b.time_slots) as { starts_at?: string } | null
-          return ts?.starts_at ?? null
-        })
-        .filter((d): d is string => !!d)
-      const lastNoShowAt = noShowDates.length > 0
-        ? noShowDates.reduce((a, b) => (new Date(a).getTime() >= new Date(b).getTime() ? a : b))
-        : null
+      // GYM-428 — aligné sur reset_noshow_counters : no_show OU annulation tardive, cours
+      // payants seulement (un incident sur un cours gratuit n'ancre pas la remise à zéro).
+      const lastNoShowAt = lastIncidentAt((noShowsRes.data ?? []) as Array<Record<string, unknown>>)
 
       const noshowCount = ((profileRes.data as { noshow_count?: number } | null)?.noshow_count) ?? 0
       const resetAfterDays = (rulesRes.data as { reset_after_days?: number } | null)?.reset_after_days
