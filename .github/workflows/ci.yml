@@ -61,6 +61,7 @@ jobs:
       # la vérification de types de certains bancs bute sur `npm:@types/node`. Le contrôle de
       # types des bancs est fait ici par `deno check`, qui passe.
       - name: deno check des bancs
+        if: ${{ !cancelled() }}
         run: |
           mapfile -t bancs < <(find supabase/functions -name '*_test.ts' | sort)
           echo "deno check : ${#bancs[@]} bancs"
@@ -70,6 +71,7 @@ jobs:
       # Les bancs à corps de module affichent « 0 passed » mais rendent exit 1 en cas
       # d'échec (GYM-350 §4). Le code de sortie fait foi.
       - name: Bancs Deno
+        if: ${{ !cancelled() }}
         run: |
           mapfile -t bancs < <(find supabase/functions -name '*_test.ts' | sort)
           deno test --no-check --no-prompt "${bancs[@]}" 2>&1 | tee bancs.log
