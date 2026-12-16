@@ -22,6 +22,8 @@ export interface Activity {
   requiresCoach?: boolean
   /** GYM-228 — masquée par défaut dans /planning (Open Gym). */
   hiddenInPlanning?: boolean
+  /** GYM-428 — cours gratuit (0 crédit) : repère « Gratuit » sur le créneau. */
+  isFree?: boolean
   /**
    * GYM-231 — activities.default_capacity : capacité PROPOSÉE à la création d'un créneau
    * de cette activité.

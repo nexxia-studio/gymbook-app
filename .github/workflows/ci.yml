@@ -82,7 +82,7 @@ jobs:
           n=0; fail=0
           run_banc() {
             local s=0
-            deno test --no-check --no-prompt "$1" > banc.log 2>&1 || s=$?
+            deno test --no-check --no-prompt --allow-read=supabase/functions "$1" > banc.log 2>&1 || s=$?
             sed 's/\x1b\[[0-9;]*m//g' banc.log > banc.txt
             cat banc.txt
             if [ "$s" -eq 0 ] && ! grep -qE '^ok \|' banc.txt; then

@@ -136,7 +136,7 @@ export function LiftSuspensionModal({
               </p>
               {summary.lastNoShowAt && (
                 <p className="mt-0.5 font-body text-xs text-muted">
-                  {t('members.lift.summary.last_absence', { date: formatUntil(summary.lastNoShowAt) })}
+                  {t('members.lift.summary.last_incident', { date: formatUntil(summary.lastNoShowAt) })}
                 </p>
               )}
               {/* Sanction en cours : la plus récente encore active et non levée. */}

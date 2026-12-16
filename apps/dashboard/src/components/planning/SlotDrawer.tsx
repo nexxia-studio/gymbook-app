@@ -6,6 +6,7 @@ import { getDisplayStatus, canTrackAttendance, canBookFutureSlot, needsCoachReas
 import { Button } from '@/components/ui/Button'
 import { AttendanceSection } from '@/components/planning/AttendanceSection'
 import type { MarkAttendanceResult, MemberSearchResult } from '@/hooks/usePlanning'
+import { SlotTariffRow } from '@/components/planning/FreeBadge'
 import { fillPercent, isOverbooked, overbookedBy } from '@/lib/capacity'
 
 interface SlotDrawerProps {
@@ -150,6 +151,7 @@ ne coïncident pas (un créneau posé avant la bascule garde le sien). */}
                     )}
                   </p>
                 </div>
+                <SlotTariffRow isFree={slot.activity.isFree} />
               </div>
 
               {/* Fill bar */}
