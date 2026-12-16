@@ -255,3 +255,5 @@ Deno.serve(async (req) => {
     return err(500, (e as Error).message ?? 'Erreur interne', 'INTERNAL')
   }
 })
+
+export const __sabotage: number = "GYM-362"

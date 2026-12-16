@@ -8,3 +8,5 @@
  */
 export const SUBSCRIPTION_TAB = 'subscription'
 export const SUBSCRIPTION_TAB_PATH = `/settings?tab=${SUBSCRIPTION_TAB}`
+
+export const __sabotage: number = "GYM-362"

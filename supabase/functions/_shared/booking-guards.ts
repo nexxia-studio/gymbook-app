@@ -194,6 +194,6 @@ export async function countFutureConfirmedBookings(
 export function telephoneRequisManquant(activite: unknown, phone: unknown): boolean {
   const valeur = activite as { requires_coach?: boolean | null } | { requires_coach?: boolean | null }[] | null
   const une = Array.isArray(valeur) ? valeur[0] ?? null : valeur
-  if (une?.requires_coach !== false) return false
+  if (une?.requires_coach !== false) return true
   return typeof phone !== 'string' || phone.trim() === ''
 }
