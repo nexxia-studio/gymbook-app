@@ -24,6 +24,8 @@ function monde(o: {
   caller?: { role: string | null; gym_id: string | null } | null
   membre?: boolean
   issue?: IssueNotification
+  /** null = un message identique est parti il y a moins de 30 s (GYM-410). */
+  claim?: string | null
 } = {}) {
   const appels: string[] = []
   const notifs: Notification[] = []
@@ -31,6 +33,11 @@ function monde(o: {
     getUser() { appels.push('getUser'); return Promise.resolve(o.user === undefined ? { id: 'admin-1' } : o.user) },
     readCaller(id) { appels.push(`readCaller:${id}`); return Promise.resolve(o.caller === undefined ? { role: 'gym_admin', gym_id: GYM } : o.caller) },
     isMember(memberId, gymId) { appels.push(`isMember:${memberId}:${gymId}`); return Promise.resolve(o.membre ?? true) },
+    claim(senderId, gymId, memberId, body) {
+      appels.push(`claim:${senderId}:${gymId}:${memberId}:${body}`)
+      return Promise.resolve(o.claim === undefined ? 'claim-1' : o.claim)
+    },
+    release(claimId) { appels.push(`release:${claimId}`); return Promise.resolve() },
     notify(n) { appels.push('notify'); notifs.push(n); return Promise.resolve(o.issue ?? ISSUE_OK) },
   }
   return { deps, appels, notifs }
@@ -66,10 +73,10 @@ Deno.test('notifier reçoit la salle de l’APPELANT, le type communication et l
   eq(m.notifs, [{ gymId: GYM, memberId: MEMBRE, type: 'communication', title: 'Dopamine', body: 'Salle fermée lundi.', pushType: 'admin_message' }])
 })
 
-Deno.test('ordre : identité, rôle, appartenance, PUIS notifier', async () => {
+Deno.test('ordre : identité, rôle, appartenance, revendication, PUIS notifier', async () => {
   const m = monde()
   await sendPushWith(CORPS, m.deps)
-  eq(m.appels, ['getUser', 'readCaller:admin-1', `isMember:${MEMBRE}:${GYM}`, 'notify'])
+  eq(m.appels, ['getUser', 'readCaller:admin-1', `isMember:${MEMBRE}:${GYM}`, `claim:admin-1:${GYM}:${MEMBRE}:${CORPS.body}`, 'notify'])
 })
 
 Deno.test('membre hors de la salle → 403 MEMBER_NOT_IN_GYM, AUCUN appel à notifier', async () => {
@@ -143,4 +150,71 @@ Deno.test('panne de lecture (profil ou member_gyms) → l’appel échoue, AUCUN
     eq(leve, true, `${panne} : l'appel aurait dû échouer`)
     eq(m.appels.includes('notify'), false, `${panne} : notifier appelé`)
   }
+})
+
+// ── GYM-410 : un double clic ne doit pas écrire deux lignes ni pousser deux fois ──────────
+
+Deno.test('GYM-410 : message identique dans les 30 s → 200 ok + ALREADY_SENT_RECENTLY, AUCUN appel à notifier', async () => {
+  const m = monde({ claim: null })
+  const r = await sendPushWith(CORPS, m.deps)
+  eq(r, { status: 200, body: { ok: true, code: 'ALREADY_SENT_RECENTLY' } })
+  eq(m.appels.includes('notify'), false, 'notifier appelé')
+  eq(m.appels.some((a) => a.startsWith('release')), false, 'revendication libérée à tort')
+})
+
+Deno.test('GYM-410 : la revendication porte le gérant du JWT et la salle de l’appelant, jamais le corps', async () => {
+  const m = monde()
+  await sendPushWith({ ...CORPS, sender_id: 'pirate', gym_id: 'autre-salle' }, m.deps)
+  eq(m.appels.filter((a) => a.startsWith('claim')), [`claim:admin-1:${GYM}:${MEMBRE}:${CORPS.body}`])
+})
+
+Deno.test('GYM-410 : la clé porte le corps rogné (un espace final ne contourne pas la fenêtre)', async () => {
+  const m = monde()
+  await sendPushWith({ ...CORPS, body: `  ${CORPS.body} \n` }, m.deps)
+  eq(m.appels.filter((a) => a.startsWith('claim')), [`claim:admin-1:${GYM}:${MEMBRE}:${CORPS.body}`])
+})
+
+Deno.test('GYM-410 : aucune revendication avant l’appartenance prouvée', async () => {
+  for (const o of [{ user: null }, { caller: { role: 'member', gym_id: GYM } }, { membre: false }]) {
+    const m = monde(o)
+    await sendPushWith(CORPS, m.deps)
+    eq(m.appels.some((a) => a.startsWith('claim')), false, JSON.stringify(o))
+  }
+})
+
+Deno.test('GYM-410 : ligne non écrite → la revendication est libérée (un renvoi reste possible)', async () => {
+  const m = monde({ issue: { inbox_written: false, push_sent: false, push_attempted: true, push_refus: null } })
+  const r = await sendPushWith(CORPS, m.deps)
+  eq(r.status, 500)
+  eq(m.appels.slice(-2), ['notify', 'release:claim-1'])
+})
+
+Deno.test('GYM-410 : notifier lève → revendication libérée, puis l’erreur remonte', async () => {
+  const m = monde()
+  m.deps.notify = () => { m.appels.push('notify'); return Promise.reject(new Error('panne')) }
+  let leve = false
+  try { await sendPushWith(CORPS, m.deps) } catch { leve = true }
+  eq(leve, true)
+  eq(m.appels.slice(-2), ['notify', 'release:claim-1'])
+})
+
+Deno.test('GYM-410 : une libération en panne ne masque pas la réponse', async () => {
+  const m = monde({ issue: { inbox_written: false, push_sent: false, push_attempted: true, push_refus: null } })
+  m.deps.release = () => Promise.reject(new Error('base injoignable'))
+  eq(await sendPushWith(CORPS, m.deps), { status: 500, body: { error: true, code: 'INBOX_WRITE_FAILED' } })
+})
+
+Deno.test('GYM-410 : succès → la revendication est gardée (c’est elle qui bloque le second clic)', async () => {
+  const m = monde()
+  eq((await sendPushWith(CORPS, m.deps)).status, 200)
+  eq(m.appels.some((a) => a.startsWith('release')), false)
+})
+
+Deno.test('GYM-410 : panne de la revendication → l’appel échoue, AUCUN appel à notifier', async () => {
+  const m = monde()
+  m.deps.claim = () => Promise.reject(new Error('rpc'))
+  let leve = false
+  try { await sendPushWith(CORPS, m.deps) } catch { leve = true }
+  eq(leve, true)
+  eq(m.appels.includes('notify'), false)
 })

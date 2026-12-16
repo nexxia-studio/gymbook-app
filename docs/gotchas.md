@@ -9,11 +9,13 @@
 - Lecture d'une grosse Edge Function par MCP (`get_edge_function`) qui déborde → chercher un mot-clé plutôt que tout lire.
 - `delete-account` refuse un compte de test sans Mollie (409 `SUBSCRIPTION_ENGAGED`) → une formule active a `ends_at` futur, même à paiement unique → clôturer la formule avant de supprimer le compte.
 - `set -- $var` en zsh ne découpe pas les mots (pas de word-splitting), la liste reste un seul argument → appels explicites, ou `${=var}` pour forcer le découpage.
+- `supabase start` réutilise le volume Docker de la session précédente : les migrations ne sont PAS rejouées, l'ancienne base (et ses crons) repart → pour une base neuve, `supabase stop --no-backup` avant `supabase start` (GYM-424).
 - `DROP FUNCTION` + `CREATE` pour changer une signature → ACL et `COMMENT` perdus → rejouer REVOKE (PUBLIC, anon, authenticated) / GRANT service_role et le COMMENT dans la même migration.
 - PostgREST ne filtre ni ne trie les lignes parentes sur une colonne embarquée (`time_slots.starts_at` depuis `bookings`) → lecture séparée ou tri sur une colonne propre (`bookings.updated_at`, posé par `trg_bookings_updated`).
 - Une Edge Function dont `index.ts` appelle `Deno.serve` n'est pas importable dans un test → sortir la décision dans `logic.ts` avec lectures injectées.
 - Retrait de commentaires par regex dans un scan de sources → un `/*` dans un `//` ou une chaîne (`'image/*'`) avale le code suivant → scanner qui connaît les chaînes (`_shared/rpc_callsites_test.ts`).
 - Tests dashboard lancés par `npx tsx` → l'alias `@/` n'est pas résolu et le JSX est en mode classique → composant testé sans alias, `globalThis.React` posé avant `await import`.
 - Tests des Edge Functions : `cd supabase/functions && deno test --no-check --allow-read` (sans `--allow-read`, le garde-fou des sites d'appel RPC échoue).
+- `. ./.env.test` (zsh) casse sur une apostrophe dans une valeur ou un commentaire (`unmatched '`) → charger le fichier au format dotenv : `node --env-file=.env.test --import tsx src/tests/rls-isolation.test.ts`.
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
