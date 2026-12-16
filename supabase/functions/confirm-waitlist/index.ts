@@ -104,12 +104,16 @@ Deno.serve(async (req) => {
     // 4. GYM-428 — décision extraite dans logic.ts (gratuité lue par le serveur sur le créneau
     // de la réservation, suspension sur cours payant, promotion atomique, mapping des retours).
     const decision = await decidePromotion(
-      { booking: { id: bookingId, member_id: booking.member_id, slot_id: booking.slot_id }, userId: user.id },
+      { booking: { id: bookingId, member_id: booking.member_id, slot_id: booking.slot_id, gym_id: booking.gym_id }, userId: user.id },
       {
         readSlot: () => readSlotForBooking(admin, booking.slot_id),
-        readSuspendedUntil: async () => {
-          const { data: p } = await admin.from('profiles').select('suspended_until').eq('id', user.id).single()
-          return (p?.suspended_until as string | null) ?? null
+        readProfile: async () => {
+          const { data, error } = await admin
+            .from('profiles')
+            .select('gym_id, deleted_at, suspended_until')
+            .eq('id', user.id)
+            .single()
+          return { profile: data ?? null, error: error ? { message: error.message } : null }
         },
         promote: async (params) => await admin.rpc('promote_waitlist_atomic', params),
       },

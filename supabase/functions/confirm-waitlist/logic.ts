@@ -4,7 +4,8 @@
 // Banc : logic_test.ts.
 //
 // RÈGLES (audit sécurité) :
-//   · l'appartenance de la réservation à l'appelant est vérifiée AVANT toute lecture de gratuité ;
+//   · l'appartenance de la réservation à l'appelant, puis l'état du profil (compte supprimé,
+//     autre salle active), sont vérifiés AVANT toute lecture de gratuité ;
 //   · `isFree` vient UNIQUEMENT de `deps.readSlot` (slot_id de la réservation, lu par le
 //     serveur), jamais du body ;
 //   · les paramètres RPC sont construits par `buildPromoteWaitlistRpcParams` avec les gardes
@@ -20,7 +21,11 @@ import {
 export interface PromotionDeps {
   // deno-lint-ignore no-explicit-any
   readSlot(): Promise<{ slot: any | null; isFree: boolean }>
-  readSuspendedUntil(): Promise<string | null>
+  // Une seule lecture du profil. `error` ou `profile` null => 503 (jamais de passage en force).
+  readProfile(): Promise<{
+    profile: { gym_id: string | null; deleted_at: string | null; suspended_until: string | null } | null
+    error: { message: string } | null
+  }>
   promote(params: Record<string, unknown>): Promise<{
     // deno-lint-ignore no-explicit-any
     data: any
@@ -37,20 +42,29 @@ function respond(status: number, message: string, code: string, extra: Record<st
 }
 
 export async function decidePromotion(
-  input: { booking: { id: string; member_id: string; slot_id: string }; userId: string; now?: Date },
+  input: { booking: { id: string; member_id: string; slot_id: string; gym_id: string }; userId: string; now?: Date },
   deps: PromotionDeps,
 ): Promise<PromotionOutcome> {
   const { booking, userId } = input
   const now = input.now ?? new Date()
 
+  // Doublon volontaire du contrôle d'index.ts : il protège la règle dans les tests de logic.ts.
   if (booking.member_id !== userId) return respond(403, 'Accès refusé', 'FORBIDDEN')
+
+  const { profile, error: profileError } = await deps.readProfile()
+  if (profileError || !profile) {
+    console.error({ member_id: userId, message: profileError?.message ?? 'profil introuvable' })
+    return respond(503, 'Service momentanément indisponible', 'PROFILE_UNAVAILABLE')
+  }
+  // Compte supprimé ou membre actif d'une autre salle : même refus neutre, avant la gratuité.
+  if (profile.deleted_at || profile.gym_id !== booking.gym_id) return respond(403, 'Accès refusé', 'FORBIDDEN')
 
   const { isFree } = await deps.readSlot()
   const guards = bookingGuardsFor({ isFree })
 
   // Cours payant : un membre suspendu (no-show) ne confirme pas. Gratuit : aucun contrôle.
   if (guards.suspended) {
-    const suspendedUntil = await deps.readSuspendedUntil()
+    const suspendedUntil = profile.suspended_until
     if (suspendedUntil !== null && new Date(suspendedUntil) > now) {
       return respond(403, 'Compte suspendu pour no-show', 'SUSPENDED', { suspended_until: suspendedUntil })
     }
@@ -74,6 +88,9 @@ export async function decidePromotion(
     if (promo.reason === 'NO_CREDIT') {
       return respond(402, 'Abonnement ou crédit requis pour confirmer cette place', 'PAYMENT_REQUIRED')
     }
+    // Délai dépassé : même corps que la 410 d'index.ts, sans annulation ni notification (le cron s'en charge).
+    if (promo.reason === 'WAITLIST_EXPIRED') return respond(410, 'Délai expiré — place donnée au suivant', 'WAITLIST_EXPIRED')
+    if (promo.reason === 'BOOKING_NOT_FOUND') return respond(404, 'Réservation introuvable', 'BOOKING_NOT_FOUND')
     if (promo.reason === 'NOT_WAITLISTED') return respond(400, 'Réservation non en attente', 'NOT_WAITLISTED')
     // GYM-196 — limite de réservations simultanées : le tour n'est PAS perdu.
     if (promo.reason === 'BOOKING_LIMIT_REACHED') {

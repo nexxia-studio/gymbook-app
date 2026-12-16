@@ -19,7 +19,9 @@ const FUTUR = '2999-01-01T10:00:00Z'
 
 interface Scenario {
   isFree?: boolean
-  suspendu?: boolean
+  suspendu?: boolean | 'passe'
+  profil?: { gym_id: string | null; deleted_at: string | null } | null
+  profilError?: { message: string } | null
   memberId?: string
   rpc?: Record<string, unknown> | null
   rpcError?: { message: string } | null
@@ -30,11 +32,18 @@ async function lancer(s: Scenario) {
   let params: Record<string, unknown> | null = null
   const deps: PromotionDeps = {
     readSlot: () => { appels.push('readSlot'); return Promise.resolve({ slot: { id: 's1', gym_id: 'g1' }, isFree: s.isFree ?? false }) },
-    readSuspendedUntil: () => { appels.push('readSuspension'); return Promise.resolve(s.suspendu ? FUTUR : null) },
+    readProfile: () => {
+      appels.push('readProfile')
+      if (s.profilError) return Promise.resolve({ profile: null, error: s.profilError })
+      const base = s.profil === undefined ? { gym_id: 'g1', deleted_at: null } : s.profil
+      if (base === null) return Promise.resolve({ profile: null, error: null })
+      const suspended_until = s.suspendu === 'passe' ? '2000-01-01T10:00:00Z' : s.suspendu ? FUTUR : null
+      return Promise.resolve({ profile: { ...base, suspended_until }, error: null })
+    },
     promote: (p) => { appels.push('rpc'); params = p; return Promise.resolve({ data: s.rpc ?? { status: 'promoted' }, error: s.rpcError ?? null }) },
   }
   const out = await decidePromotion(
-    { booking: { id: 'b1', member_id: s.memberId ?? 'u1', slot_id: 's1' }, userId: 'u1', now: NOW },
+    { booking: { id: 'b1', member_id: s.memberId ?? 'u1', slot_id: 's1', gym_id: 'g1' }, userId: 'u1', now: NOW },
     deps,
   )
   return { out, appels, params: params as Record<string, unknown> | null }
@@ -49,7 +58,7 @@ Deno.test('gratuit et suspendu : promu, p_expect_free true, suspension non lue',
   const { out, appels, params } = await lancer({ isFree: true, suspendu: true })
   eq(out.kind, 'promoted')
   eq(params?.p_expect_free, true)
-  assert(!appels.includes('readSuspension'), 'pas de contrôle de suspension sur un cours gratuit')
+  eq(appels.includes('rpc'), true, 'RPC appelée')
 })
 
 Deno.test('payant et suspendu : 403 SUSPENDED avant la RPC', async () => {
@@ -117,4 +126,68 @@ Deno.test("réservation d'un autre membre : 403 FORBIDDEN, gratuité non lue, RP
   eq(r.status, 403)
   eq(r.body.code, 'FORBIDDEN')
   eq(appels, [])
+})
+
+Deno.test('payant avec suspended_until passé : RPC appelée', async () => {
+  const { out, appels } = await lancer({ isFree: false, suspendu: 'passe' })
+  eq(out.kind, 'promoted')
+  assert(appels.includes('rpc'), 'RPC non appelée')
+})
+
+Deno.test('profil supprimé : 403 FORBIDDEN sans lecture de gratuité ni RPC', async () => {
+  const { out, appels } = await lancer({ profil: { gym_id: 'g1', deleted_at: '2026-12-01T00:00:00Z' } })
+  const r = refus(out)
+  eq(r.status, 403)
+  eq(r.body.code, 'FORBIDDEN')
+  eq(r.body.message, 'Accès refusé')
+  eq(appels, ['readProfile'])
+})
+
+Deno.test('membre actif dans une autre salle : 403 FORBIDDEN sans lecture de gratuité', async () => {
+  const { out, appels } = await lancer({ profil: { gym_id: 'g2', deleted_at: null } })
+  const r = refus(out)
+  eq(r.status, 403)
+  eq(r.body.code, 'FORBIDDEN')
+  eq(appels, ['readProfile'])
+})
+
+Deno.test('erreur de lecture du profil : 503 PROFILE_UNAVAILABLE, journalisée, RPC non appelée', async () => {
+  const erreurs: unknown[][] = []
+  const orig = console.error
+  console.error = (...a: unknown[]) => { erreurs.push(a) }
+  try {
+    const { out, appels } = await lancer({ profilError: { message: 'db down' } })
+    const r = refus(out)
+    eq(r.status, 503)
+    eq(r.body.code, 'PROFILE_UNAVAILABLE')
+    eq(appels, ['readProfile'])
+  } finally {
+    console.error = orig
+  }
+  eq(erreurs.length, 1, 'un console.error')
+  eq(erreurs[0].some((x) => JSON.stringify(x).includes('db down') && JSON.stringify(x).includes('u1')), true)
+})
+
+Deno.test('profil absent : 503 PROFILE_UNAVAILABLE', async () => {
+  const orig = console.error
+  console.error = () => {}
+  try {
+    const r = refus((await lancer({ profil: null })).out)
+    eq(r.status, 503)
+    eq(r.body.code, 'PROFILE_UNAVAILABLE')
+  } finally {
+    console.error = orig
+  }
+})
+
+Deno.test('skipped WAITLIST_EXPIRED : 410 même corps que le délai dépassé', async () => {
+  const r = refus((await lancer({ rpc: { status: 'skipped', reason: 'WAITLIST_EXPIRED' } })).out)
+  eq(r.status, 410)
+  eq(r.body, { error: true, code: 'WAITLIST_EXPIRED', message: 'Délai expiré — place donnée au suivant' })
+})
+
+Deno.test('skipped BOOKING_NOT_FOUND : 404 BOOKING_NOT_FOUND comme index.ts', async () => {
+  const r = refus((await lancer({ rpc: { status: 'skipped', reason: 'BOOKING_NOT_FOUND' } })).out)
+  eq(r.status, 404)
+  eq(r.body.code, 'BOOKING_NOT_FOUND')
 })
