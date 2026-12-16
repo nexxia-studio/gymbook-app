@@ -126,15 +126,22 @@ export type ExpiryOutcome =
  *   · annulée (cron ou autre) : 410 WAITLIST_EXPIRED, le suivant a déjà été notifié par le cron.
  */
 export function decideExpiry(input: {
+  bookingId: string
   cancelledRows: number
   error: { message: string } | null
   statusAfter: string | null
 }): ExpiryOutcome {
   const fail = (status: number, code: string, message: string): ExpiryOutcome =>
     ({ kind: 'respond', status, body: { error: true, code, message } })
-  if (input.error) return fail(500, 'EXPIRE_FAILED', input.error.message)
+  // Message neutre côté client ; le détail SQL reste dans les logs.
+  const EXPIRE_FAILED_MESSAGE = "Impossible d'expirer la réservation, réessayez plus tard"
+  if (input.error) {
+    console.error('[confirm-waitlist] expiration en échec:', JSON.stringify({ booking_id: input.bookingId, message: input.error.message }))
+    return fail(500, 'EXPIRE_FAILED', EXPIRE_FAILED_MESSAGE)
+  }
   if (input.cancelledRows > 0) return { kind: 'notify_next' }
   if (input.statusAfter === 'confirmed') return fail(400, 'NOT_WAITLISTED', 'Réservation non en attente')
   if (input.statusAfter === 'cancelled') return fail(410, 'WAITLIST_EXPIRED', 'Délai expiré — place donnée au suivant')
-  return fail(500, 'EXPIRE_FAILED', "État de la réservation indéterminé")
+  console.error('[confirm-waitlist] expiration : état indéterminé:', JSON.stringify({ booking_id: input.bookingId, status_after: input.statusAfter }))
+  return fail(500, 'EXPIRE_FAILED', EXPIRE_FAILED_MESSAGE)
 }

@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
           const { data: again } = await admin.from('bookings').select('status').eq('id', bookingId).maybeSingle()
           statusAfter = again?.status ?? null
         }
-        const expiry = decideExpiry({ cancelledRows: cancelledRows?.length ?? 0, error: cancelError ? { message: cancelError.message } : null, statusAfter })
+        const expiry = decideExpiry({ bookingId, cancelledRows: cancelledRows?.length ?? 0, error: cancelError ? { message: cancelError.message } : null, statusAfter })
         if (expiry.kind === 'respond') return jsonResponse(expiry.body, expiry.status)
 
         // GYM-108 — remplace l'appel fantôme : notify_next_in_waitlist (fonction partagée avec le

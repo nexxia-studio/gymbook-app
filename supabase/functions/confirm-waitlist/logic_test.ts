@@ -194,28 +194,34 @@ Deno.test('skipped BOOKING_NOT_FOUND : 404 BOOKING_NOT_FOUND comme index.ts', as
 
 // ── GYM-428 : branche d'expiration gardée par status = 'waitlisted' ──
 Deno.test("expiration : 1 ligne annulée, on notifie le suivant (chemin nominal)", () => {
-  eq(decideExpiry({ cancelledRows: 1, error: null, statusAfter: null }), { kind: 'notify_next' })
+  eq(decideExpiry({ bookingId: 'b1', cancelledRows: 1, error: null, statusAfter: null }), { kind: 'notify_next' })
 })
 
 Deno.test("expiration : 0 ligne et réservation confirmée, la promotion a gagné : 400 NOT_WAITLISTED, pas de notification", () => {
-  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: 'confirmed' })
+  const r = decideExpiry({ bookingId: 'b1', cancelledRows: 0, error: null, statusAfter: 'confirmed' })
   eq(r, { kind: 'respond', status: 400, body: { error: true, code: 'NOT_WAITLISTED', message: 'Réservation non en attente' } })
 })
 
 Deno.test("expiration : 0 ligne et réservation déjà annulée (cron), 410 WAITLIST_EXPIRED, pas de notification", () => {
-  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: 'cancelled' })
+  const r = decideExpiry({ bookingId: 'b1', cancelledRows: 0, error: null, statusAfter: 'cancelled' })
   eq(r.kind, 'respond')
   if (r.kind === 'respond') { eq(r.status, 410); eq(r.body.code, 'WAITLIST_EXPIRED') }
 })
 
 Deno.test("expiration : 0 ligne et statut illisible, 500 sans notification", () => {
-  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: null })
+  const r = decideExpiry({ bookingId: 'b1', cancelledRows: 0, error: null, statusAfter: null })
   eq(r.kind, 'respond')
-  if (r.kind === 'respond') eq(r.status, 500)
+  if (r.kind === 'respond') {
+    eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED')
+    assert(!/[—–]/.test(r.body.message), 'pas de tiret long dans le message')
+  }
 })
 
 Deno.test("expiration : erreur SQL, 500 sans notification", () => {
-  const r = decideExpiry({ cancelledRows: 0, error: { message: 'boom' }, statusAfter: null })
+  const r = decideExpiry({ bookingId: 'b1', cancelledRows: 0, error: { message: 'boom' }, statusAfter: null })
   eq(r.kind, 'respond')
-  if (r.kind === 'respond') { eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED') }
+  if (r.kind === 'respond') {
+    eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED')
+    assert(!r.body.message.includes('boom'), 'le message SQL brut ne doit pas fuiter au client')
+  }
 })
