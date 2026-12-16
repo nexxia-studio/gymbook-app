@@ -14,6 +14,7 @@
 - Aucune migration appliquée au staging : elles le seront après fusion dans develop, dans l'ordre de `docs/recettes/gym-428-cours-gratuit.md`.
 - Écart avec `.claude/rules/tests.md`, accordé par Antoine pour ce lot seulement : banc SQL `supabase/tests/gym428_cours_gratuit.sql` joué sur le staging dans une transaction BEGIN/ROLLBACK, données limitées à la salle 5ba, contrôle de non-persistance après chaque passage. Jamais sur la prod.
 - Défauts antérieurs relevés hors lot : GYM-432 (crédits, haute), GYM-433 (liste d'attente, messages d'erreur), GYM-430 (création de réservation). Lot 2 mobile : GYM-435.
+- `test:rls` bloqué le 16/12 : comptes de test périmés (gérant Clone absent, seul gérant Yoga supprimé le 07/12). Une salle dont le seul gérant est supprimé ne peut plus recevoir de gérant par le parcours normal : `invite-team-member` invite dans la salle active de l'appelant, et le super admin ne peut pas y basculer sans adhésion (`switch_active_gym` exige une ligne `member_gyms`). Contournement staging du 17/12 : adhésion temporaire du super admin (+cockpit) à Yoga, invitation de +admin-yoga, puis retour à l'état d'origine (`gym_id` NULL, aucune ligne `member_gyms`).
 
 ## Prochaine étape (copier dans la prochaine session)
 `Lis docs/handoff.md. GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff) et trancher les 5 décisions restantes avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424 (retirer l'URL prod en dur des migrations + interdire le push direct sur main dans .claude/settings.json).`
