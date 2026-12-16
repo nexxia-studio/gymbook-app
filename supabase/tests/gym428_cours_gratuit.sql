@@ -5,8 +5,7 @@
 --
 -- Une section par tâche du plan (docs/features/gym-428-cours-gratuit/plan.md) :
 --   section 1 = tâche 1 (colonne is_free), section 2 = tâche 2 (create_booking_atomic),
---   section 3 = tâche 3 (promote_waitlist_atomic) ; la section suivante est ajoutée avec la
---   tâche 4 (mark_attendance_atomic).
+--   section 3 = tâche 3 (promote_waitlist_atomic), section 4 = tâche 4 (mark_attendance_atomic).
 -- Chaque cas = une ligne de `r` (VERT / ROUGE). Aucun RAISE ne sort du banc pour un rouge.
 --
 -- RÈGLE POUR LES SECTIONS SUIVANTES :
@@ -946,6 +945,186 @@ BEGIN
       v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
   END LOOP;
 END $s3$;
+
+-- ═══ SECTION 4 — TÂCHE 4 : mark_attendance_atomic (no-show gratuit sans pénalité) ═══════
+-- Le corps déployé n'exige pas de créneau passé : créneaux futurs, un par cas. L'état du membre
+-- (noshow_count, suspended_until, pénalités de la salle) est posé par le cas juste avant l'appel.
+-- Sans la migration 20261217130000 : 51, 53, 55 et 56 à 58 pas tous rouges ; 52 et 54 (non-régression) verts.
+DO $s4$
+DECLARE
+  c_gym     uuid := (SELECT id FROM fx WHERE cle = 'gym');
+  m_a       uuid := (SELECT id FROM fx WHERE cle = 'm_a');
+  m_b       uuid := (SELECT id FROM fx WHERE cle = 'm_b');
+  m_c       uuid := (SELECT id FROM fx WHERE cle = 'm_c');
+  v_manque  boolean := EXISTS (SELECT 1 FROM fx WHERE cle = 'manque_membres');
+  v_act_f   uuid := (SELECT id FROM fx WHERE cle = 'act_free');
+  v_act_p   uuid := (SELECT id FROM fx WHERE cle = 'act_paid');
+  v_att     text;
+  v_obtenu  text;
+  v_res     jsonb;
+  v_slot    uuid;
+  v_bk      uuid;
+  v_cnt     integer;
+  v_pen     bigint;
+  v_susp    timestamptz;
+  v_status  text;
+  v_w1      integer;
+  v_seuil   integer;
+  v_pen_att integer;
+  v_role    text;
+  i         int;
+BEGIN
+  PERFORM set_config('search_path', 'public', true);
+
+  -- Règles de no-show de la salle (défauts du corps déployé : 1 / 2 / 3, suspension 48 h, 336 h).
+  SELECT COALESCE(nr.warning_1_at, 1), COALESCE(nr.suspension_at, 3) INTO v_w1, v_seuil
+  FROM public.noshow_rules nr WHERE nr.gym_id = c_gym;
+  IF NOT FOUND THEN v_w1 := 1; v_seuil := 3; END IF;
+  -- 1er no-show : une ligne de pénalité (avertissement ou suspension) dès que 1 >= warning_1_at.
+  v_pen_att := CASE WHEN 1 >= v_w1 THEN 1 ELSE 0 END;
+
+  v_att := 'updated ; booking no_show ; noshow_count 0 -> 0 ; penalties 0 ; suspended_until NULL ; free true';
+  -- 51 no_show sur un cours gratuit : noshow_count inchangé, aucune pénalité, pas de suspension
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0, updated_at = now() WHERE id = m_a;
+    DELETE FROM public.penalties WHERE member_id = m_a AND gym_id = c_gym;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '151 days', now() + interval '151 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text) RETURNING id INTO v_bk;
+    v_res := public.mark_attendance_atomic(v_bk, 'no_show');
+    SELECT noshow_count, suspended_until INTO v_cnt, v_susp FROM public.profiles WHERE id = m_a;
+    SELECT count(*) INTO v_pen FROM public.penalties WHERE member_id = m_a AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; noshow_count 0 -> ' || v_cnt || ' ; penalties ' || v_pen
+      || ' ; suspended_until ' || CASE WHEN v_susp IS NULL THEN 'NULL' ELSE 'posé' END || ' ; free ' || coalesce(v_res->>'free', 'absent');
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (51, 'no_show sur un cours gratuit : noshow_count inchangé, aucune pénalité, pas de suspension',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  v_att := 'updated ; booking no_show ; noshow_count 0 -> 1 ; penalties ' || v_pen_att || ' ; suspended_until ' || CASE WHEN v_seuil <= 1 THEN 'posé' ELSE 'NULL' END;
+  -- 52 no_show sur un cours payant : noshow_count + 1 et pénalité selon les règles (non-régression)
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0, updated_at = now() WHERE id = m_b;
+    DELETE FROM public.penalties WHERE member_id = m_b AND gym_id = c_gym;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '152 days', now() + interval '152 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text) RETURNING id INTO v_bk;
+    v_res := public.mark_attendance_atomic(v_bk, 'no_show');
+    SELECT noshow_count, suspended_until INTO v_cnt, v_susp FROM public.profiles WHERE id = m_b;
+    SELECT count(*) INTO v_pen FROM public.penalties WHERE member_id = m_b AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; noshow_count 0 -> ' || v_cnt || ' ; penalties ' || v_pen
+      || ' ; suspended_until ' || CASE WHEN v_susp IS NULL THEN 'NULL' ELSE 'posé' END;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (52, 'no_show sur un cours payant : noshow_count + 1 et pénalité selon les règles (non-régression)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  v_att := 'updated ; booking attended ; noshow_count 2 -> 2 ; penalties 1 ; suspended_until NULL ; free true';
+  -- 53 retour no_show -> attended sur un cours gratuit : noshow_count inchangé, pénalité conservée
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 2, updated_at = now() WHERE id = m_c;
+    DELETE FROM public.penalties WHERE member_id = m_c AND gym_id = c_gym;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '153 days', now() + interval '153 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_c, v_slot, c_gym, 'no_show', m_c::text || '-' || v_slot::text) RETURNING id INTO v_bk;
+    INSERT INTO public.penalties (gym_id, member_id, booking_id, type, applied_at, notes)
+    VALUES (c_gym, m_c, v_bk, 'warning_1', now(), 'banc GYM-428');
+    v_res := public.mark_attendance_atomic(v_bk, 'attended');
+    SELECT noshow_count, suspended_until INTO v_cnt, v_susp FROM public.profiles WHERE id = m_c;
+    SELECT count(*) INTO v_pen FROM public.penalties WHERE member_id = m_c AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; noshow_count 2 -> ' || v_cnt || ' ; penalties ' || v_pen
+      || ' ; suspended_until ' || CASE WHEN v_susp IS NULL THEN 'NULL' ELSE 'posé' END || ' ; free ' || coalesce(v_res->>'free', 'absent');
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (53, 'retour no_show -> attended sur un cours gratuit : noshow_count inchangé, pénalité conservée',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  v_att := 'updated ; booking attended ; noshow_count 1 -> 0 ; penalties 0 ; suspended_until NULL';
+  -- 54 retour no_show -> attended sur un cours payant : noshow_count - 1 et pénalité supprimée (non-régression)
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 1, updated_at = now() WHERE id = m_a;
+    DELETE FROM public.penalties WHERE member_id = m_a AND gym_id = c_gym;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '154 days', now() + interval '154 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_a, v_slot, c_gym, 'no_show', m_a::text || '-' || v_slot::text) RETURNING id INTO v_bk;
+    INSERT INTO public.penalties (gym_id, member_id, booking_id, type, applied_at, notes)
+    VALUES (c_gym, m_a, v_bk, 'warning_1', now(), 'banc GYM-428');
+    v_res := public.mark_attendance_atomic(v_bk, 'attended');
+    SELECT noshow_count, suspended_until INTO v_cnt, v_susp FROM public.profiles WHERE id = m_a;
+    SELECT count(*) INTO v_pen FROM public.penalties WHERE member_id = m_a AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; noshow_count 1 -> ' || v_cnt || ' ; penalties ' || v_pen
+      || ' ; suspended_until ' || CASE WHEN v_susp IS NULL THEN 'NULL' ELSE 'posé' END;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (54, 'retour no_show -> attended sur un cours payant : noshow_count - 1 et pénalité supprimée (non-régression)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  v_att := 'updated ; booking no_show ; noshow_count ' || GREATEST(v_seuil - 1, 0) || ' -> ' || GREATEST(v_seuil - 1, 0) || ' ; penalties 0 ; suspended_until NULL ; free true';
+  -- 55 no_show gratuit pour un membre au seuil de suspension moins 1 : pas de suspension
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = GREATEST(v_seuil - 1, 0), updated_at = now() WHERE id = m_b;
+    DELETE FROM public.penalties WHERE member_id = m_b AND gym_id = c_gym;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '155 days', now() + interval '155 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text) RETURNING id INTO v_bk;
+    v_res := public.mark_attendance_atomic(v_bk, 'no_show');
+    SELECT noshow_count, suspended_until INTO v_cnt, v_susp FROM public.profiles WHERE id = m_b;
+    SELECT count(*) INTO v_pen FROM public.penalties WHERE member_id = m_b AND gym_id = c_gym;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; noshow_count ' || GREATEST(v_seuil - 1, 0) || ' -> ' || v_cnt || ' ; penalties ' || v_pen
+      || ' ; suspended_until ' || CASE WHEN v_susp IS NULL THEN 'NULL' ELSE 'posé' END || ' ; free ' || coalesce(v_res->>'free', 'absent');
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (55, 'no_show gratuit pour un membre au seuil de suspension moins 1 : pas de suspension',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 56 à 58 ACL de mark_attendance_atomic
+  FOR i IN 1..3 LOOP
+    v_role := (ARRAY['anon', 'authenticated', 'service_role'])[i];
+    v_att := CASE WHEN i = 3 THEN 'true' ELSE 'false' END;
+    BEGIN
+      v_obtenu := has_function_privilege(v_role, 'public.mark_attendance_atomic(uuid, text)', 'EXECUTE')::text;
+    EXCEPTION WHEN OTHERS THEN
+      v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+    END;
+    INSERT INTO r VALUES (55 + i, 'EXECUTE sur mark_attendance_atomic pour ' || v_role,
+      v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+  END LOOP;
+END $s4$;
 
 SELECT n, cas, attendu, obtenu, verdict FROM r ORDER BY n;
 
