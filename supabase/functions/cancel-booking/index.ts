@@ -135,7 +135,7 @@ Deno.serve(async (req) => {
     // Refund si : booking 'confirmed' + slot futur + > 2h avant (un crédit a réellement été débité)
     // Pas de refund si : 'waitlisted' (rien n'avait été débité), late cancel (< 2h), slot passé, ou abonnement actif
     // ============================================================
-    // GYM-428 — cours gratuit : jamais de remboursement (ni ciblé, ni repli legacy LIFO). Voir logic.ts.
+    // GYM-428 — cours gratuit : remboursement ciblé gardé, repli legacy LIFO bloqué. Voir logic.ts.
     await runCreditRefund({ booking, isFree, wasWaitlisted, isLateCancellation, isSlotPassed }, {
       hasActiveSubscription: async () => {
         const { data } = await admin
@@ -242,7 +242,8 @@ Deno.serve(async (req) => {
     //    La fonction est atomique : compteur, pénalité et suspension dans une seule
     //    transaction, là où ce bloc faisait trois écritures séparées.
     // GYM-428 (Q2) — jamais de pénalité sur un cours gratuit ; `is_late_cancel` reste fidèle aux faits.
-    if (profile && shouldApplyPenalty({ isLateCancellation, isSlotPassed, hasProfile: true, isFree })) {
+    const penaltyApplies = !!profile && shouldApplyPenalty({ isLateCancellation, isSlotPassed, hasProfile: true, isFree })
+    if (profile && penaltyApplies) {
       const { data: penalty, error: penaltyError } = await admin.rpc('apply_noshow_penalty', {
         p_member_id: user.id,
         p_gym_id: profile.gym_id,
@@ -336,8 +337,8 @@ Deno.serve(async (req) => {
 
     // 9. Cancellation confirmation email
     if (resendKey && profile?.email) {
-      const lateWarning = isLateCancellation
-        ? '<p style="color:#EF4444;font-weight:bold;margin-top:16px;">Annulation tardive détectée — voir avertissement séparé.</p>'
+      const lateWarning = penaltyApplies
+        ? '<p style="color:#EF4444;font-weight:bold;margin-top:16px;">Annulation tardive détectée, voir l\'avertissement séparé.</p>'
         : ''
       await sendEmail(gym, resendKey, profile.email,
         `Réservation annulée — ${activityName}`,

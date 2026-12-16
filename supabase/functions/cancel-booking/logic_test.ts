@@ -56,27 +56,46 @@ async function lancer(s: Scenario) {
   return { appels, erreurs }
 }
 
-Deno.test('gratuit annulé tard : aucun remboursement, aucune écriture', async () => {
+Deno.test('gratuit sans crédit tracé, annulé tard : aucune lecture ni écriture', async () => {
   const { appels } = await lancer({ isFree: true, isLate: true })
-  eq(appels.filter((a) => a !== 'sub'), [])
+  eq(appels, [])
 })
 
-Deno.test('gratuit annulé tôt : aucun remboursement', async () => {
-  const { appels } = await lancer({ isFree: true })
-  eq(appels.filter((a) => a !== 'sub'), [])
+Deno.test('gratuit sans crédit tracé, annulé tôt : aucune lecture ni écriture', async () => {
+  const { appels, erreurs } = await lancer({ isFree: true })
+  eq(appels, [])
+  eq(erreurs.length, 0)
 })
 
-Deno.test('gratuit avec debited_credit_id non NULL (anomalie) : aucun remboursement, erreur journalisée avec booking_id', async () => {
+Deno.test('gratuit avec debited_credit_id, annulé tôt : remboursement ciblé (cours payant passé en gratuit)', async () => {
   const { appels, erreurs } = await lancer({ isFree: true, debited: 'c1' })
-  eq(appels.filter((a) => a !== 'sub'), [])
-  eq(erreurs.length, 1)
-  eq(JSON.stringify(erreurs[0]).includes('b1'), true, 'booking_id dans le journal')
+  eq(appels, ['sub', 'readCredit:c1', 'setUsed:c1:1', 'clear'])
+  eq(erreurs.length, 0, 'plus de journal anomalie')
+})
+
+Deno.test('gratuit avec debited_credit_id, annulé tard : pas de remboursement, comme un cours payant', async () => {
+  const { appels } = await lancer({ isFree: true, debited: 'c1', isLate: true })
+  eq(appels, ['sub'])
 })
 
 Deno.test('gratuit avec booked_at antérieur au cutoff : pas de repli LIFO', async () => {
   const { appels } = await lancer({ isFree: true, bookedAt: AVANT_CUTOFF })
-  eq(appels.includes('legacy'), false)
-  eq(appels.filter((a) => a !== 'sub'), [])
+  eq(appels, [])
+})
+
+Deno.test('payant en liste d\'attente : seule la lecture d\'abonnement, aucune écriture', async () => {
+  const { appels } = await lancer({ isFree: false, debited: 'c1', wasWaitlisted: true })
+  eq(appels, ['sub'])
+})
+
+Deno.test('payant sur créneau passé : seule la lecture d\'abonnement, aucune écriture', async () => {
+  const { appels } = await lancer({ isFree: false, debited: 'c1', isSlotPassed: true })
+  eq(appels, ['sub'])
+})
+
+Deno.test('payant legacy sans ligne de crédit à rembourser : aucune écriture', async () => {
+  const { appels } = await lancer({ isFree: false, bookedAt: AVANT_CUTOFF, legacy: null })
+  eq(appels, ['sub', 'legacy'])
 })
 
 Deno.test('payant annulé tôt avec crédit débité : remboursement ciblé comme avant', async () => {

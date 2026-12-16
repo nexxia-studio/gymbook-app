@@ -8,10 +8,12 @@
 //     filtrée sur la salle du créneau). Une lecture manquante vaut « payant » : le
 //     comportement d'avant est alors rendu, jamais une garde levée sur un doute ;
 //   · l'identité (`ownershipError`) est contrôlée AVANT toute décision liée à la gratuité ;
-//   · cours gratuit : AUCUN remboursement de crédit, ni par `debited_credit_id`, ni par le
-//     repli legacy LIFO (une ligne réutilisée sur un créneau gratuit y tombait), et aucune
-//     pénalité d'annulation tardive. `is_late_cancel` reste fidèle aux faits (calculé par
-//     l'appelant) ;
+//   · cours gratuit : le remboursement CIBLÉ par `debited_credit_id` est gardé (cas légitime :
+//     cours payant débité, puis passé en gratuit, puis annulé tôt ; symétrie avec
+//     mark_attendance excused et cancel_slot_atomic), avec les mêmes conditions qu'un cours
+//     payant. Le repli legacy LIFO est BLOQUÉ (une ligne réutilisée sur un créneau gratuit y
+//     tombait). Aucune pénalité d'annulation tardive. `is_late_cancel` reste fidèle aux faits
+//     (calculé par l'appelant) ;
 //   · cours payant : comportement strictement inchangé.
 
 // GYM-70c — horodatage d'application de la migration gym70b_credit_symmetry.
@@ -62,7 +64,7 @@ export interface RefundDeps {
 
 /**
  * GYM-64/69/70b — remboursement du crédit si l'annulation est éligible. Section extraite de
- * index.ts à l'identique pour un cours payant ; un cours gratuit ne rembourse jamais.
+ * index.ts à l'identique pour un cours payant ; un cours gratuit ne rembourse que par ciblage.
  */
 export async function runCreditRefund(
   input: {
@@ -76,15 +78,8 @@ export async function runCreditRefund(
 ): Promise<void> {
   const { booking, isFree, wasWaitlisted, isLateCancellation, isSlotPassed } = input
 
-  if (isFree) {
-    // Un cours gratuit ne débite rien : `debited_credit_id` devrait être NULL. S'il ne l'est
-    // pas, on ne rembourse PAS (ce serait créer un crédit) et on le dit.
-    if (booking.debited_credit_id) {
-      console.error('[cancel-booking] debited_credit_id non NULL sur un cours gratuit : aucun remboursement',
-        JSON.stringify({ booking_id: booking.id }))
-    }
-    return
-  }
+  // Cours gratuit sans crédit tracé : rien n'a été débité, rien à rembourser, aucune lecture.
+  if (isFree && !booking.debited_credit_id) return
 
   const activeSubscription = await deps.hasActiveSubscription()
   // GYM-70b — remboursement CIBLÉ sur la ligne réellement débitée (tracée à la réservation).
@@ -99,7 +94,7 @@ export async function runCreditRefund(
       // debited_credit_id → NULL : empêche tout double remboursement (idempotence de l'annulation).
       await deps.clearDebitedCredit()
       console.log('[cancel-booking] Crédit remboursé (ligne débitée tracée):', booking.debited_credit_id)
-    } else if (booking.booked_at && new Date(booking.booked_at).getTime() < new Date(GYM70B_MIGRATION_CUTOFF).getTime()) {
+    } else if (!isFree && booking.booked_at && new Date(booking.booked_at).getTime() < new Date(GYM70B_MIGRATION_CUTOFF).getTime()) {
       // Legacy (booking d'AVANT le cutoff GYM-70b, jamais tracé) : ligne la plus récente credits_used > 0 (LIFO).
       const legacy = await deps.findLegacyCredit()
       if (legacy) {
