@@ -4,7 +4,7 @@
 // message est dans l'app du membre. Le push n'est qu'un bonus, dont on dit honnêtement le
 // sort. Toutes ces issues sont des SUCCÈS (pas de toast d'erreur, action journalisée).
 
-export const PUSH_OUTCOMES = ['sent', 'no_token', 'plan_off', 'push_failed'] as const
+export const PUSH_OUTCOMES = ['sent', 'no_token', 'plan_off', 'push_failed', 'already_sent'] as const
 export type PushOutcome = (typeof PUSH_OUTCOMES)[number]
 
 /**
@@ -14,9 +14,13 @@ export type PushOutcome = (typeof PUSH_OUTCOMES)[number]
  */
 export function pushOutcome(data: unknown): PushOutcome {
   const d = (typeof data === 'object' && data !== null ? data : {}) as {
+    code?: unknown
     push_sent?: unknown
     push_refus?: unknown
   }
+  // GYM-410 : le serveur a refusé un message identique parti il y a moins de 30 s. Le
+  // premier envoi est dans l'app du membre : c'est un succès, sans second message.
+  if (d.code === 'ALREADY_SENT_RECENTLY') return 'already_sent'
   if (!('push_sent' in d) && !('push_refus' in d)) return 'sent'
   if (d.push_sent === true) return 'sent'
   if (d.push_refus === 'no_token') return 'no_token'
@@ -41,4 +45,11 @@ export function pushMessageBody(saisie: string): string | null {
   const texte = saisie.trim()
   if (texte === '' || texte.length > ADMIN_PUSH_BODY_MAX) return null
   return texte
+}
+
+
+/** GYM-410 — un doublon refusé par le serveur n'a rien envoyé : il ne se journalise pas
+ *  (le journal ne doit pas affirmer un envoi qui n'a pas eu lieu). */
+export function shouldLogPush(outcome: PushOutcome): boolean {
+  return outcome !== 'already_sent'
 }

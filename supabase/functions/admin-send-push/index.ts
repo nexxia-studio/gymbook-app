@@ -81,6 +81,19 @@ Deno.serve(async (req) => {
         if (error) throw new Error('member_gyms read failed')
         return data !== null
       },
+      // GYM-410 — revendication atomique (verrou consultatif + fenêtre de 30 s, dans la RPC).
+      // Une panne lève (→ INTERNAL) : sans preuve qu'il n'y a pas de doublon, on n'envoie pas.
+      async claim(senderId, gymId, memberId, body) {
+        const { data, error } = await admin.rpc('claim_admin_push', {
+          p_sender_id: senderId, p_gym_id: gymId, p_member_id: memberId, p_body: body,
+        })
+        if (error) throw new Error('claim_admin_push failed')
+        return (data as string | null) ?? null
+      },
+      async release(claimId) {
+        const { error } = await admin.from('admin_push_claims').delete().eq('id', claimId)
+        if (error) throw new Error('admin_push_claims delete failed')
+      },
       notify: (n) => notifier(admin, n),
     })
     if (r.status === 500) console.error('[admin-send-push] inbox write failed')
