@@ -4,9 +4,9 @@
 -- ╚═══════════════════════════════════════════════════════════════════════════════════════╝
 --
 -- Une section par tâche du plan (docs/features/gym-428-cours-gratuit/plan.md) :
---   section 1 = tâche 1 (colonne is_free), section 2 = tâche 2 (create_booking_atomic) ; les
---   sections suivantes sont ajoutées avec les tâches 3 et 4 (promote_waitlist_atomic,
---   mark_attendance_atomic).
+--   section 1 = tâche 1 (colonne is_free), section 2 = tâche 2 (create_booking_atomic),
+--   section 3 = tâche 3 (promote_waitlist_atomic) ; la section suivante est ajoutée avec la
+--   tâche 4 (mark_attendance_atomic).
 -- Chaque cas = une ligne de `r` (VERT / ROUGE). Aucun RAISE ne sort du banc pour un rouge.
 --
 -- RÈGLE POUR LES SECTIONS SUIVANTES :
@@ -549,6 +549,282 @@ BEGIN
       v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
   END LOOP;
 END $s2$;
+
+-- ═══ SECTION 3 — TÂCHE 3 : promote_waitlist_atomic (cours gratuit) ══════════════════════
+-- Appels directs de la RPC (rôle du banc = postgres). Un créneau de capacité 1 par cas : un
+-- autre membre l'occupe (confirmed), le membre testé est waitlisted (position 1, inséré
+-- directement), puis la place est libérée (occupant annulé) juste avant l'appel. Les 3
+-- réservations futures éventuelles reposent sur des créneaux dédiés, insérées confirmed.
+-- Plafond max_active_bookings figé à 3 par fx. Cas 31 à 36 : état du membre posé par le cas.
+DO $s3$
+DECLARE
+  c_gym     uuid := (SELECT id FROM fx WHERE cle = 'gym');
+  v_act_f   uuid := (SELECT id FROM fx WHERE cle = 'act_free');
+  v_act_p   uuid := (SELECT id FROM fx WHERE cle = 'act_paid');
+  v_manque  boolean := EXISTS (SELECT 1 FROM fx WHERE cle = 'manque_membres');
+  m_a       uuid := (SELECT id FROM fx WHERE cle = 'm_a');
+  m_b       uuid := (SELECT id FROM fx WHERE cle = 'm_b');
+  m_c       uuid := (SELECT id FROM fx WHERE cle = 'm_c');
+  v_slot    uuid;
+  v_res     jsonb;
+  v_credit  uuid;
+  v_bk      uuid;
+  v_occ     uuid;
+  v_status  text;
+  v_deb     uuid;
+  v_avant   bigint;
+  v_apres   bigint;
+  v_obtenu  text;
+  v_att     text;
+  v_role    text;
+  i         int;
+BEGIN
+  PERFORM set_config('search_path', 'public', true);
+
+  -- 31 promotion gratuite, membre sans abonnement ni crédit : promu, rien de débité
+  v_att := 'promoted ; reason none ; credit_debited false ; debited_credit_id NULL ; credits_used 0 -> 0 ; booking confirmed';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_a AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_a;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_a AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    -- créneau de capacité 1 : m_b occupe la place, m_a est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '20 days', now() + interval '20 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_a, v_slot, c_gym, 'waitlisted', m_a::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (31, 'promotion gratuite, membre sans abonnement ni crédit : promu, rien de débité',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 32 promotion gratuite, membre à 3 réservations payantes futures (plafond 3) : promu
+  v_att := 'promoted ; reason none ; credit_debited false ; debited_credit_id NULL ; credits_used 0 -> 0 ; booking confirmed';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_b AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_b;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_b AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    FOR i IN 1..3 LOOP
+      INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+      VALUES (c_gym, v_act_p, now() + (interval '1 day' * (30+i)), now() + (interval '1 day' * (30+i)) + interval '1 hour', 8, 'scheduled')
+      RETURNING id INTO v_slot;
+      INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+      VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text);
+    END LOOP;
+    -- créneau de capacité 1 : m_c occupe la place, m_b est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '30 days', now() + interval '30 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_c, v_slot, c_gym, 'confirmed', m_c::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_b, v_slot, c_gym, 'waitlisted', m_b::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (32, 'promotion gratuite, membre à 3 réservations payantes futures (plafond 3) : promu',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 33 promotion payante, 3 réservations futures toutes gratuites : non bloquée, 1 crédit débité
+  v_att := 'promoted ; reason none ; credit_debited true ; debited_credit_id renseigné ; credits_used 0 -> 1 ; booking confirmed';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_c AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_c;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_c AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_c, 2, 0, now() + interval '30 days') RETURNING id INTO v_credit;
+    FOR i IN 1..3 LOOP
+      INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+      VALUES (c_gym, v_act_f, now() + (interval '1 day' * (40+i)), now() + (interval '1 day' * (40+i)) + interval '1 hour', 8, 'scheduled')
+      RETURNING id INTO v_slot;
+      INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+      VALUES (m_c, v_slot, c_gym, 'confirmed', m_c::text || '-' || v_slot::text);
+    END LOOP;
+    -- créneau de capacité 1 : m_a occupe la place, m_c est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '40 days', now() + interval '40 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_c, v_slot, c_gym, 'waitlisted', m_c::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (33, 'promotion payante, 3 réservations futures toutes gratuites : non bloquée, 1 crédit débité',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 34 promotion payante, 3 réservations payantes futures : BOOKING_LIMIT_REACHED (non-régression)
+  v_att := 'skipped ; reason BOOKING_LIMIT_REACHED ; credit_debited absent ; debited_credit_id NULL ; credits_used 0 -> 0 ; booking waitlisted';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_a AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_a;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_a AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_a, 2, 0, now() + interval '30 days') RETURNING id INTO v_credit;
+    FOR i IN 1..3 LOOP
+      INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+      VALUES (c_gym, v_act_p, now() + (interval '1 day' * (50+i)), now() + (interval '1 day' * (50+i)) + interval '1 hour', 8, 'scheduled')
+      RETURNING id INTO v_slot;
+      INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+      VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text);
+    END LOOP;
+    -- créneau de capacité 1 : m_b occupe la place, m_a est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '50 days', now() + interval '50 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_b, v_slot, c_gym, 'confirmed', m_b::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_a, v_slot, c_gym, 'waitlisted', m_a::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_a AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (34, 'promotion payante, 3 réservations payantes futures : BOOKING_LIMIT_REACHED (non-régression)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 35 promotion payante sans crédit : NO_CREDIT, reste en liste dattente (non-régression)
+  v_att := 'skipped ; reason NO_CREDIT ; credit_debited absent ; debited_credit_id NULL ; credits_used 0 -> 0 ; booking waitlisted';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_b AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_b;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_b AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    -- créneau de capacité 1 : m_c occupe la place, m_b est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '60 days', now() + interval '60 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_c, v_slot, c_gym, 'confirmed', m_c::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_b, v_slot, c_gym, 'waitlisted', m_b::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_b AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (35, 'promotion payante sans crédit : NO_CREDIT, reste en liste dattente (non-régression)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 36 promotion gratuite, membre avec crédits : solde inchangé
+  v_att := 'promoted ; reason none ; credit_debited false ; debited_credit_id NULL ; credits_used 0 -> 0 ; booking confirmed';
+  v_obtenu := NULL; v_res := NULL; v_credit := NULL; v_avant := 0; v_apres := 0;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    UPDATE public.member_subscriptions SET status = 'expired' WHERE member_id = m_c AND gym_id = c_gym AND status <> 'expired';
+    DELETE FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0 WHERE id = m_c;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now()
+     WHERE member_id = m_c AND gym_id = c_gym AND status = 'confirmed'
+       AND slot_id IN (SELECT id FROM public.time_slots WHERE starts_at > now());
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_c, 2, 0, now() + interval '30 days') RETURNING id INTO v_credit;
+    -- créneau de capacité 1 : m_a occupe la place, m_c est en liste d'attente, puis la place se libère
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_f, now() + interval '70 days', now() + interval '70 days 1 hour', 1, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key)
+    VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text) RETURNING id INTO v_occ;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, waitlist_position)
+    VALUES (m_c, v_slot, c_gym, 'waitlisted', m_c::text || '-' || v_slot::text, 1) RETURNING id INTO v_bk;
+    UPDATE public.bookings SET status = 'cancelled', cancelled_at = now() WHERE id = v_occ;
+    SELECT coalesce(sum(credits_used), 0) INTO v_avant FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    v_res := public.promote_waitlist_atomic(v_bk);
+    SELECT coalesce(sum(credits_used), 0) INTO v_apres FROM public.member_credits WHERE member_id = m_c AND gym_id = c_gym;
+    SELECT status, debited_credit_id INTO v_status, v_deb FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; reason ' || coalesce(v_res->>'reason', 'none')
+      || ' ; credit_debited ' || coalesce(v_res->>'credit_debited', 'absent')
+      || ' ; debited_credit_id ' || CASE WHEN v_deb IS NULL THEN 'NULL' ELSE 'renseigné' END
+      || ' ; credits_used ' || v_avant || ' -> ' || v_apres || ' ; booking ' || v_status;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (36, 'promotion gratuite, membre avec crédits : solde inchangé',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 37 à 39 ACL de promote_waitlist_atomic
+  FOR i IN 1..3 LOOP
+    v_role := (ARRAY['anon', 'authenticated', 'service_role'])[i];
+    v_att := CASE WHEN i = 3 THEN 'true' ELSE 'false' END;
+    BEGIN
+      v_obtenu := has_function_privilege(v_role, 'public.promote_waitlist_atomic(uuid)', 'EXECUTE')::text;
+    EXCEPTION WHEN OTHERS THEN
+      v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+    END;
+    INSERT INTO r VALUES (36 + i, 'EXECUTE sur promote_waitlist_atomic pour ' || v_role,
+      v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+  END LOOP;
+END $s3$;
 
 SELECT n, cas, attendu, obtenu, verdict FROM r ORDER BY n;
 
