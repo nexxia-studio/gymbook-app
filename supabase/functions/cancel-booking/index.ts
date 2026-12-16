@@ -6,7 +6,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-428 — « gratuit » lu côté serveur sur l'activité du créneau ; décisions dans logic.ts.
 import { readSlotForBooking } from '../_shared/booking-guards.ts'
-import { ownershipError, runCreditRefund, shouldApplyPenalty } from './logic.ts'
+import { decideWaitlistLeave, ownershipError, runCreditRefund, shouldApplyPenalty } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -174,19 +174,20 @@ Deno.serve(async (req) => {
 
     // 5a. Waitlist cancellation — simple path: cancel + reorder, no penalty, no promotion
     if (wasWaitlisted) {
-      const { error: wlErr } = await admin.from('bookings').update({
+      // GYM-428 — gardé par status = 'waitlisted' : si la réservation a été promue entre-temps,
+      // 0 ligne touchée, on ne l'annule pas comme « a quitté la liste » (409, le membre réessaie).
+      const { data: wlRows, error: wlErr } = await admin.from('bookings').update({
         status: 'cancelled',
         cancelled_at: now.toISOString(),
         cancel_reason: 'member_left_waitlist',
         waitlist_position: null,
         waitlist_notified_at: null,
         waitlist_confirmation_deadline: null,
-      }).eq('id', bookingId)
+      }).eq('id', bookingId).eq('status', 'waitlisted').select('id')
 
-      if (wlErr) {
-        console.log('[cancel-booking] Waitlist update error:', wlErr)
-        return errorResponse(500, wlErr.message, 'UPDATE_FAILED')
-      }
+      if (wlErr) console.log('[cancel-booking] Waitlist update error:', wlErr)
+      const leave = decideWaitlistLeave({ updatedRows: wlRows?.length ?? 0, error: wlErr ? { message: wlErr.message } : null })
+      if (leave.kind === 'respond') return errorResponse(leave.status, leave.message, leave.code)
 
       await admin.rpc('reorder_waitlist', { p_slot_id: booking.slot_id })
 

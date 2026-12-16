@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { readSlotForBooking } from '../_shared/booking-guards.ts'
-import { decidePromotion } from './logic.ts'
+import { decideExpiry, decidePromotion } from './logic.ts'
 import { loadGymBranding, emailSender, emailShell } from '../_shared/gym-branding.ts'
 
 // Embed to-one typé en TABLEAU par le client généré, objet unique à l'exécution.
@@ -79,11 +79,20 @@ Deno.serve(async (req) => {
 
       if (new Date() > deadline) {
         // Expired — cancel this and notify the next (modèle A : notify-and-wait).
-        await admin.from('bookings').update({
+        // GYM-428 — gardé par status = 'waitlisted' : une promotion concurrente gagne.
+        const { data: cancelledRows, error: cancelError } = await admin.from('bookings').update({
           status: 'cancelled',
           cancelled_at: new Date().toISOString(),
           cancel_reason: 'waitlist_expired',
-        }).eq('id', bookingId)
+        }).eq('id', bookingId).eq('status', 'waitlisted').select('id')
+
+        let statusAfter: string | null = null
+        if (!cancelError && (cancelledRows?.length ?? 0) === 0) {
+          const { data: again } = await admin.from('bookings').select('status').eq('id', bookingId).maybeSingle()
+          statusAfter = again?.status ?? null
+        }
+        const expiry = decideExpiry({ cancelledRows: cancelledRows?.length ?? 0, error: cancelError ? { message: cancelError.message } : null, statusAfter })
+        if (expiry.kind === 'respond') return jsonResponse(expiry.body, expiry.status)
 
         // GYM-108 — remplace l'appel fantôme : notify_next_in_waitlist (fonction partagée avec le
         // cron expire_waitlist_confirmations). Le booking expiré vient de passer 'cancelled' → il

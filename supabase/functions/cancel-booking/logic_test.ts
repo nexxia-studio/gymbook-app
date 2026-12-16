@@ -4,7 +4,7 @@
 //
 // Lectures et écritures injectées : aucun réseau. `index.ts` appelle `Deno.serve()` au
 // chargement et n'est pas importable.
-import { type CancelBookingRow, ownershipError, runCreditRefund, type RefundDeps, shouldApplyPenalty } from './logic.ts'
+import { type CancelBookingRow, decideWaitlistLeave, ownershipError, runCreditRefund, type RefundDeps, shouldApplyPenalty } from './logic.ts'
 
 function eq(actual: unknown, expected: unknown, msg = ''): void {
   const a = JSON.stringify(actual)
@@ -138,4 +138,23 @@ Deno.test("réservation d'un autre membre : refus 403 inchangé, avant toute lec
   eq(ownershipError(b, 'm1'), { status: 403, code: 'FORBIDDEN', message: 'Accès refusé' })
   eq(ownershipError(null, 'm1'), { status: 404, code: 'BOOKING_NOT_FOUND', message: 'Réservation introuvable' })
   eq(ownershipError({ ...b, member_id: 'm1' }, 'm1'), null)
+})
+
+// ── GYM-428 : sortie de liste d'attente gardée par status = 'waitlisted' ──
+Deno.test("sortie de liste d'attente : 1 ligne touchée, chemin nominal inchangé", () => {
+  eq(decideWaitlistLeave({ updatedRows: 1, error: null }), { kind: 'left' })
+})
+
+Deno.test("sortie de liste d'attente : 0 ligne (promue entre-temps), 409 et aucune annulation silencieuse", () => {
+  const r = decideWaitlistLeave({ updatedRows: 0, error: null })
+  eq(r.kind, 'respond')
+  if (r.kind === 'respond') {
+    eq(r.status, 409)
+    eq(r.code, 'BOOKING_STATE_CHANGED')
+  }
+})
+
+Deno.test("sortie de liste d'attente : erreur SQL, 500 UPDATE_FAILED comme avant", () => {
+  const r = decideWaitlistLeave({ updatedRows: 0, error: { message: 'boom' } })
+  eq(r, { kind: 'respond', status: 500, code: 'UPDATE_FAILED', message: 'boom' })
 })

@@ -112,3 +112,29 @@ export async function decidePromotion(
 
   return { kind: 'promoted' }
 }
+
+export type ExpiryOutcome =
+  | { kind: 'notify_next' }
+  | { kind: 'respond'; status: number; body: Record<string, unknown> }
+
+/**
+ * GYM-428 — branche d'expiration de confirm-waitlist. L'UPDATE `cancelled` est gardé par
+ * status = 'waitlisted' : 0 ligne touchée = la réservation a changé d'état entre la lecture et
+ * l'écriture. On ne notifie alors PAS le suivant (la place n'est pas libérée par nous).
+ *   · confirmée : la promotion a gagné, 400 NOT_WAITLISTED (code déjà connu du mobile et déjà
+ *     renvoyé par index.ts quand le statut n'est plus waitlisted) ;
+ *   · annulée (cron ou autre) : 410 WAITLIST_EXPIRED, le suivant a déjà été notifié par le cron.
+ */
+export function decideExpiry(input: {
+  cancelledRows: number
+  error: { message: string } | null
+  statusAfter: string | null
+}): ExpiryOutcome {
+  const fail = (status: number, code: string, message: string): ExpiryOutcome =>
+    ({ kind: 'respond', status, body: { error: true, code, message } })
+  if (input.error) return fail(500, 'EXPIRE_FAILED', input.error.message)
+  if (input.cancelledRows > 0) return { kind: 'notify_next' }
+  if (input.statusAfter === 'confirmed') return fail(400, 'NOT_WAITLISTED', 'Réservation non en attente')
+  if (input.statusAfter === 'cancelled') return fail(410, 'WAITLIST_EXPIRED', 'Délai expiré — place donnée au suivant')
+  return fail(500, 'EXPIRE_FAILED', "État de la réservation indéterminé")
+}

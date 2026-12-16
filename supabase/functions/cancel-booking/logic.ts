@@ -112,3 +112,29 @@ export async function runCreditRefund(
       wasWaitlisted ? '(waitlist)' : isSlotPassed ? '(slot passé)' : isLateCancellation ? '(désistement tardif < 2h)' : '(non éligible)')
   }
 }
+
+export type WaitlistLeaveOutcome =
+  | { kind: 'left' }
+  | { kind: 'respond'; status: number; code: string; message: string }
+
+/**
+ * GYM-428 — sortie de la liste d'attente. L'UPDATE est gardé par status = 'waitlisted' : si 0 ligne
+ * est touchée, la réservation a été promue (confirmée) entre la lecture et l'écriture. On ne
+ * l'annule PAS comme member_left_waitlist (elle est maintenant confirmée, avec un éventuel débit à
+ * rembourser selon les règles) : 409, le membre réessaie et passe alors par l'annulation confirmée.
+ */
+export function decideWaitlistLeave(input: {
+  updatedRows: number
+  error: { message: string } | null
+}): WaitlistLeaveOutcome {
+  if (input.error) return { kind: 'respond', status: 500, code: 'UPDATE_FAILED', message: input.error.message }
+  if (input.updatedRows === 0) {
+    return {
+      kind: 'respond',
+      status: 409,
+      code: 'BOOKING_STATE_CHANGED',
+      message: "Votre réservation vient d'être confirmée. Réessayez pour l'annuler.",
+    }
+  }
+  return { kind: 'left' }
+}

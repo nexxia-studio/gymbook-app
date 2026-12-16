@@ -3,7 +3,7 @@
 //     deno test --no-check supabase/functions/confirm-waitlist/logic_test.ts
 //
 // Lectures et RPC remplacées par des faux qui comptent leurs appels.
-import { decidePromotion, type PromotionDeps } from './logic.ts'
+import { decideExpiry, decidePromotion, type PromotionDeps } from './logic.ts'
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) throw new Error(msg)
@@ -190,4 +190,32 @@ Deno.test('skipped BOOKING_NOT_FOUND : 404 BOOKING_NOT_FOUND comme index.ts', as
   const r = refus((await lancer({ rpc: { status: 'skipped', reason: 'BOOKING_NOT_FOUND' } })).out)
   eq(r.status, 404)
   eq(r.body.code, 'BOOKING_NOT_FOUND')
+})
+
+// ── GYM-428 : branche d'expiration gardée par status = 'waitlisted' ──
+Deno.test("expiration : 1 ligne annulée, on notifie le suivant (chemin nominal)", () => {
+  eq(decideExpiry({ cancelledRows: 1, error: null, statusAfter: null }), { kind: 'notify_next' })
+})
+
+Deno.test("expiration : 0 ligne et réservation confirmée, la promotion a gagné : 400 NOT_WAITLISTED, pas de notification", () => {
+  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: 'confirmed' })
+  eq(r, { kind: 'respond', status: 400, body: { error: true, code: 'NOT_WAITLISTED', message: 'Réservation non en attente' } })
+})
+
+Deno.test("expiration : 0 ligne et réservation déjà annulée (cron), 410 WAITLIST_EXPIRED, pas de notification", () => {
+  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: 'cancelled' })
+  eq(r.kind, 'respond')
+  if (r.kind === 'respond') { eq(r.status, 410); eq(r.body.code, 'WAITLIST_EXPIRED') }
+})
+
+Deno.test("expiration : 0 ligne et statut illisible, 500 sans notification", () => {
+  const r = decideExpiry({ cancelledRows: 0, error: null, statusAfter: null })
+  eq(r.kind, 'respond')
+  if (r.kind === 'respond') eq(r.status, 500)
+})
+
+Deno.test("expiration : erreur SQL, 500 sans notification", () => {
+  const r = decideExpiry({ cancelledRows: 0, error: { message: 'boom' }, statusAfter: null })
+  eq(r.kind, 'respond')
+  if (r.kind === 'respond') { eq(r.status, 500); eq(r.body.code, 'EXPIRE_FAILED') }
 })
