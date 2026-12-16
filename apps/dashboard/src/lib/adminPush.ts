@@ -4,7 +4,8 @@ import type { ToastVariant } from '../hooks/useToast'
 //
 // La boîte de réception est la vérité : dès que `admin-send-push` rend `ok: true`, le
 // message est dans l'app du membre. Le push n'est qu'un bonus, dont on dit honnêtement le
-// sort. Toutes ces issues sont des SUCCÈS (pas de toast d'erreur, action journalisée).
+// sort. Toutes ces issues sont des SUCCÈS (pas de toast d'erreur). Exception GYM-410 :
+// `already_sent` (doublon refusé) n'est pas journalisé et s'affiche en avertissement.
 
 export const PUSH_OUTCOMES = ['sent', 'no_token', 'plan_off', 'push_failed', 'already_sent'] as const
 export type PushOutcome = (typeof PUSH_OUTCOMES)[number]
