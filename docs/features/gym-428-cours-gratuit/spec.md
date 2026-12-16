@@ -35,6 +35,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 | `expire_subscriptions`, `suspend_overdue_subscriptions` | ne touchent pas `bookings` | inchangés |
 | `delete-account` | annule toutes les réservations futures via cancel-booking | inchangé (le compte disparaît) |
 | `mark_attendance_atomic` | `no_show` : `noshow_count` +1 et pénalité ; retour arrière : −1 et suppression | gratuit : ni +1 ni pénalité ; retour arrière : ni −1 |
+| `reset_noshow_counters` | ancre la remise à zéro sur le dernier no_show ou la dernière annulation tardive | exclut les incidents sur un cours gratuit (sinon un no-show gratuit repousserait la remise à zéro) |
 | `process_no_shows` / `send-noshow-notification` | passent `confirmed` → `attended`, aucune pénalité | inchangés |
 | `send-reminders` | par réservation | inchangé |
 
@@ -53,6 +54,7 @@ Le gérant marque une activité « gratuite » : tout membre de la salle réserv
 - [ ] Gratuit complet : liste d'attente ; promotion d'un membre sans droits → `promoted`, `credit_debited:false`.
 - [ ] Arrêt d'abonnement par le gérant : réservations gratuites après la date de fin conservées ; réservations sous abonnement annulées comme avant.
 - [ ] No-show sur gratuit : statut `no_show`, `noshow_count` inchangé, aucune ligne `penalties`. Retour à `attended` : `noshow_count` inchangé.
+- [ ] No-show ou annulation tardive gratuits récents : la remise à zéro du compteur n'est pas repoussée (`reset_noshow_counters`).
 - [ ] Course : activité repassée payante entre la lecture et le verrou → 409 `FREE_STATUS_CHANGED`, aucune ligne écrite.
 - [ ] Réactivation d'une ligne annulée avec `debited_credit_id` sur un cours gratuit → `debited_credit_id` NULL.
 - [ ] Non-régression : cours payant, membre sans droits → 402 `PAYMENT_REQUIRED` ; membre à crédits → 1 crédit débité ; promotion payante débite.
@@ -88,5 +90,6 @@ h. Gérant : coche « Cours gratuit (0 crédit) », enregistre, voit le repère 
 - [x] **Q2** Annulation tardive d'un cours gratuit : aucune pénalité.
 - [x] **Q3** La garde `PHONE_REQUIRED` reste active sur un cours gratuit.
 - [x] **Q4** Bascule gratuit ou payant acceptée sur une activité avec réservations à venir, avec avertissement dans la fenêtre d'activité.
+  - Limite connue : la gratuité est lue au moment du calcul, jamais figée sur la réservation. Une bascule touche donc aussi les incidents passés (`reset_noshow_counters` les recompte ou les ignore selon l'état courant de l'activité) et le re-pointage d'un no-show (`mark_attendance_atomic`) : payant vers gratuit, le `noshow_count` déjà compté n'est pas décompté ; gratuit vers payant, un no-show jamais compté est décompté (plancher 0). Asymétrie non corrigée, décision cockpit à venir.
 - [x] La faille de la policy « Créer ses propres réservations » est suivie dans GYM-430, non corrigée ici. Choix maintenu : caractère gratuit lu sur l'activité, aucune copie sur la réservation.
 - [x] Tests SQL : bancs transactionnels sur le staging (BEGIN … ROLLBACK), exception à `.claude/rules/tests.md` acceptée pour ce lot. Jamais sur la prod.

@@ -18,6 +18,18 @@
 --   de la réservation. Pas de COMMENT ON FUNCTION (aucun en base).
 -- Signature et attributs inchangés (CREATE OR REPLACE), ACL rejouées (déployé : postgres,
 --   service_role).
+-- Filtre de salle : la lecture de is_free exige aussi s.gym_id = v_booking.gym_id (créneau d'une
+--   autre salle que la réservation = payant, sûr).
+-- DURCISSEMENT HORS PÉRIMÈTRE STRICT (défense en profondeur) : les deux UPDATE de member_credits
+--   (excused rembourse, retour redébite) ajoutent AND member_id = v_booking.member_id AND
+--   gym_id = v_booking.gym_id. Chemin normal inchangé (le crédit débité appartient au membre et à la
+--   salle de la réservation). Si la ligne n'est pas trouvée, le comportement déployé est conservé :
+--   l'UPDATE ne touche rien et v_credit_movement est posé quand même.
+-- LIMITE CONNUE (décision cockpit à venir, aucun changement de code ici) : is_free est lu au moment
+--   de l'appel. Si l'activité bascule payant <-> gratuit entre le no-show et son re-pointage
+--   (retour depuis no_show), le compteur n'est pas symétrique : payant -> gratuit laisse un
+--   noshow_count compté qui n'est pas décompté ; gratuit -> payant décompte (plancher 0) un no-show
+--   jamais compté.
 
 CREATE OR REPLACE FUNCTION public.mark_attendance_atomic(p_booking_id uuid, p_new_status text)
  RETURNS jsonb
@@ -82,6 +94,7 @@ BEGIN
   FROM time_slots s
   JOIN activities a ON a.id = s.activity_id AND a.gym_id = s.gym_id
   WHERE s.id = v_booking.slot_id
+    AND s.gym_id = v_booking.gym_id
   FOR SHARE OF a;
   v_is_free := COALESCE(v_is_free, false);
 
@@ -90,13 +103,17 @@ BEGIN
       UPDATE member_credits
       SET credits_used = GREATEST(credits_used - 1, 0),
           updated_at   = now()
-      WHERE id = v_booking.debited_credit_id;
+      WHERE id = v_booking.debited_credit_id
+        AND member_id = v_booking.member_id
+        AND gym_id = v_booking.gym_id;
       v_credit_movement := 'refunded';
     ELSIF v_prev = 'excused' AND p_new_status IN ('attended', 'no_show') THEN
       UPDATE member_credits
       SET credits_used = LEAST(credits_used + 1, credits_total),
           updated_at   = now()
-      WHERE id = v_booking.debited_credit_id;
+      WHERE id = v_booking.debited_credit_id
+        AND member_id = v_booking.member_id
+        AND gym_id = v_booking.gym_id;
       v_credit_movement := 'debited';
     END IF;
   END IF;

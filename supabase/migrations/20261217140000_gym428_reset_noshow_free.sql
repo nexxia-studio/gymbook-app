@@ -10,8 +10,9 @@
 --   porterait que sur la 2e condition.
 -- Référence : eligible et updated repris à l'identique de 20260806090500_gym218_reset_counts_late_cancels.sql
 --   (non revérifiés contre le déployé à la rédaction : à comparer avant application). Seul last_incident change.
--- Signature, RETURNS TABLE et attributs inchangés (CREATE OR REPLACE) ; le commentaire de la
---   fonction et le job pg_cron 'reset-noshow-counters' survivent. ACL rejouées comme GYM-175.
+-- Signature, RETURNS TABLE et attributs inchangés (CREATE OR REPLACE) ; le COMMENT ON FUNCTION
+--   est rejoué en entier (texte déployé mis à jour : incident payant seulement, orphan_counter,
+--   phrase GYM-428) ; le job pg_cron 'reset-noshow-counters' survit. ACL rejouées comme GYM-175.
 
 CREATE OR REPLACE FUNCTION public.reset_noshow_counters()
 RETURNS TABLE(
@@ -74,6 +75,23 @@ AS $$
   FROM eligible e
   JOIN updated u ON u.id = e.id;
 $$;
+
+COMMENT ON FUNCTION public.reset_noshow_counters() IS
+  'GYM-175 / GYM-218 — Remet profiles.noshow_count à 0 pour les membres dont le DERNIER '
+  'INCIDENT remonte à plus de noshow_rules.reset_after_days jours (repli 90). Un incident '
+  'est une absence constatée (booking ''no_show'') OU une annulation tardive '
+  '(bookings.is_late_cancel) SUR UNE ACTIVITÉ PAYANTE : les deux bloquent une place, les deux pèsent aussi '
+  'longtemps. L''ancrage porte sur time_slots.starts_at, jamais sur la pénalité : une '
+  'absence ne produit pas toujours de pénalité selon les seuils de la salle. Le '
+  'discriminant est is_late_cancel et NON le type de pénalité : depuis GYM-218 les deux '
+  'moteurs émettent les mêmes types. Un compteur > 0 sans aucun incident payant constatable est '
+  'remis à zéro et signalé (orphan_counter = aucun incident payant constatable, ce qui n''est plus '
+  'forcément une incohérence de données). N''efface '
+  'JAMAIS les lignes de penalties et ÉPARGNE les membres dont la suspension court encore. '
+  'Idempotente. Planifiée une fois par jour (job pg_cron ''reset-noshow-counters''). '
+  'GYM-428 : les incidents sur un cours gratuit (activities.is_free, lu au moment du calcul) '
+  'n''ancrent pas la remise à zéro.';
+
 
 REVOKE ALL ON FUNCTION public.reset_noshow_counters() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.reset_noshow_counters() FROM anon;

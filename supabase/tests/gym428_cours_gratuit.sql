@@ -993,7 +993,7 @@ END $s3$;
 -- ═══ SECTION 4 — TÂCHE 4 : mark_attendance_atomic (no-show gratuit sans pénalité) ═══════
 -- Le corps déployé n'exige pas de créneau passé : créneaux futurs, un par cas. L'état du membre
 -- (noshow_count, suspended_until, pénalités de la salle) est posé par le cas juste avant l'appel.
--- Sans la migration 20261217130000 : 51 à 55 et 59 rouges (la clé 'free' du retour est absente, et le
+-- Sans la migration 20261217130000 : 51 à 55, 59 et 60 rouges (69 vert, 68 non joué) (la clé 'free' du retour est absente, et le
 -- comportement gratuit manque) ; 56 à 58 verts (ACL déployées : service_role seul). 52 et 54 restent des
 -- non-régressions sur tout le reste du texte, seule la clé 'free' les rougit avant migration.
 DO $s4$
@@ -1019,6 +1019,8 @@ DECLARE
   v_seuil   integer;
   v_pen_att integer;
   v_role    text;
+  v_credit  uuid;
+  v_cu      integer;
   i         int;
 BEGIN
   PERFORM set_config('search_path', 'public', true);
@@ -1189,6 +1191,63 @@ BEGIN
   INSERT INTO r VALUES (59, 'retour no_show -> excused sur un cours gratuit : noshow_count inchangé, pénalité conservée',
     v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 
+  -- 60 réservation de m_a portant le debited_credit_id d'un crédit de m_b (même salle) : excused ne crédite pas m_b
+  v_att := 'updated ; booking excused ; credit_movement refunded ; credits_used m_b 1 -> 1';
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    DELETE FROM public.member_credits WHERE member_id IN (m_a, m_b) AND gym_id = c_gym;
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_b, 2, 1, now() + interval '30 days') RETURNING id INTO v_credit;
+    UPDATE public.profiles SET suspended_until = NULL, noshow_count = 0, updated_at = now() WHERE id = m_a;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '160 days', now() + interval '160 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, debited_credit_id)
+    VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text, v_credit) RETURNING id INTO v_bk;
+    v_res := public.mark_attendance_atomic(v_bk, 'excused');
+    SELECT credits_used INTO v_cu FROM public.member_credits WHERE id = v_credit;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; credit_movement ' || coalesce(v_res->>'credit_movement', 'NULL')
+      || ' ; credits_used m_b 1 -> ' || v_cu;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (60, 'crédit d''un autre membre sur la réservation : excused ne le rembourse pas (durcissement)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
+  -- 68 créneau d'une autre salle que la réservation = payant. NON JOUÉ : il faudrait un créneau
+  -- (ou une activité gratuite) portant le gym_id d'une autre salle, hors des conditions du banc
+  -- staging (écritures limitées à 5ba). Garde s.gym_id = v_booking.gym_id couverte par la relecture.
+  INSERT INTO r VALUES (68, 'créneau d''une autre salle que la réservation : traité payant, no_show compté',
+    'noshow_count 0 -> 1 ; penalties selon les règles', 'non joué : écrirait une ligne hors salle 5ba', 'NON JOUÉ');
+
+  -- 69 chemin normal du crédit : crédit de m_a sur sa réservation, excused rembourse (non-régression)
+  v_att := 'updated ; booking excused ; credit_movement refunded ; credits_used m_a 1 -> 0';
+  v_obtenu := NULL; v_res := NULL;
+  BEGIN
+    IF v_manque THEN RAISE EXCEPTION 'membres de test manquants'; END IF;
+    DELETE FROM public.member_credits WHERE member_id IN (m_a, m_b) AND gym_id = c_gym;
+    INSERT INTO public.member_credits (gym_id, member_id, credits_total, credits_used, expires_at)
+    VALUES (c_gym, m_a, 2, 1, now() + interval '30 days') RETURNING id INTO v_credit;
+    INSERT INTO public.time_slots (gym_id, activity_id, starts_at, ends_at, capacity, status)
+    VALUES (c_gym, v_act_p, now() + interval '161 days', now() + interval '161 days 1 hour', 8, 'scheduled')
+    RETURNING id INTO v_slot;
+    INSERT INTO public.bookings (member_id, slot_id, gym_id, status, idempotency_key, debited_credit_id)
+    VALUES (m_a, v_slot, c_gym, 'confirmed', m_a::text || '-' || v_slot::text, v_credit) RETURNING id INTO v_bk;
+    v_res := public.mark_attendance_atomic(v_bk, 'excused');
+    SELECT credits_used INTO v_cu FROM public.member_credits WHERE id = v_credit;
+    SELECT status INTO v_status FROM public.bookings WHERE id = v_bk;
+    v_obtenu := (v_res->>'status') || ' ; booking ' || v_status
+      || ' ; credit_movement ' || coalesce(v_res->>'credit_movement', 'NULL')
+      || ' ; credits_used m_a 1 -> ' || v_cu;
+  EXCEPTION WHEN OTHERS THEN
+    v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
+  END;
+  INSERT INTO r VALUES (69, 'crédit du membre sur sa réservation : excused rembourse (non-régression)',
+    v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
+
   -- 56 à 58 ACL de mark_attendance_atomic
   FOR i IN 1..3 LOOP
     v_role := (ARRAY['anon', 'authenticated', 'service_role'])[i];
@@ -1242,12 +1301,13 @@ BEGIN
   v_att := 'true';
   BEGIN
     v_def := pg_get_functiondef('public.reset_noshow_counters'::regproc);
-    v_obtenu := (position('NOT COALESCE(a.is_free, false)' IN v_def) > 0
+    v_def := regexp_replace(v_def, '\s+', ' ', 'g');
+    v_obtenu := (position('(b.status = ''no_show'' OR b.is_late_cancel IS TRUE) AND NOT COALESCE(a.is_free, false)' IN v_def) > 0
                  AND position('a.gym_id = s.gym_id' IN v_def) > 0)::text;
   EXCEPTION WHEN OTHERS THEN
     v_obtenu := 'exception ' || SQLERRM || ' [' || SQLSTATE || ']';
   END;
-  INSERT INTO r VALUES (67, 'définition de reset_noshow_counters : NOT COALESCE(a.is_free, false) et a.gym_id = s.gym_id',
+  INSERT INTO r VALUES (67, 'définition de reset_noshow_counters : (no_show OR is_late_cancel) AND NOT COALESCE(a.is_free, false), et a.gym_id = s.gym_id',
     v_att, v_obtenu, CASE WHEN v_obtenu = v_att THEN 'VERT' ELSE 'ROUGE' END);
 END $s5$;
 
