@@ -18,7 +18,7 @@ import { notifier, textes } from '../_shared/notify.ts'
 import { buildSubscriptionStoppedEmail, formatEndDate, langueDe } from '../_shared/subscription-stopped-email.ts'
 import { recordWebhookFailure } from '../_shared/webhook-failures.ts'
 import { stopSubscriptionWith, type MollieHttp, type MollieRef, type StopSubscriptionRow } from './handler.ts'
-import { RECORDED_PAYMENT_STATUSES, type BookingCandidate } from './logic.ts'
+import { flagFreeBookings, RECORDED_PAYMENT_STATUSES, type BookingWithActivity } from './logic.ts'
 
 const FN = 'admin-stop-subscription'
 
@@ -121,15 +121,15 @@ Deno.serve(async (req) => {
       async lireReservations({ member_id, gym_id, ends_at }) {
         const { data, error } = await admin
           .from('bookings')
-          .select('id, slot_id, status, debited_credit_id, time_slots!inner(starts_at, activities(name))')
+          .select('id, slot_id, status, debited_credit_id, time_slots!inner(starts_at, gym_id, activity_id, activities(name))')
           .eq('member_id', member_id)
           .eq('gym_id', gym_id)
           .in('status', ['confirmed', 'waitlisted'])
           .is('debited_credit_id', null)
           .gte('time_slots.starts_at', ends_at)
         if (error) return { error: error.message, rows: [] }
-        const rows: BookingCandidate[] = (data ?? []).map((row) => {
-          const slot = embedOne<{ starts_at: string | null; activities: unknown }>(row.time_slots)
+        const rows: BookingWithActivity[] = (data ?? []).map((row) => {
+          const slot = embedOne<{ starts_at: string | null; gym_id: string | null; activity_id: string | null; activities: unknown }>(row.time_slots)
           return {
             id: row.id as string,
             slot_id: row.slot_id as string,
@@ -137,9 +137,18 @@ Deno.serve(async (req) => {
             debited_credit_id: (row.debited_credit_id as string | null) ?? null,
             starts_at: slot?.starts_at ?? null,
             activity_name: embedOne<{ name: string }>(slot?.activities)?.name ?? null,
+            slot_gym_id: slot?.gym_id ?? null,
+            activity_id: slot?.activity_id ?? null,
           }
         })
-        return { error: null, rows }
+        // GYM-428 : gratuit ou payant, décidé ici côté serveur, en une lecture groupée filtrée
+        // sur la salle. Échec de lecture : tout reste payant (annulé), l'erreur est journalisée.
+        const flagged = await flagFreeBookings(rows, async (ids) => {
+          const { data: acts, error: actError } = await admin
+            .from('activities').select('id, gym_id, is_free').in('id', ids).eq('gym_id', gym_id)
+          return { error: actError ? actError.message : null, rows: (acts ?? []) as { id: string; gym_id: string | null; is_free: boolean | null }[] }
+        }, (message, detail) => console.error(`[${FN}] ${message}:`, JSON.stringify(detail)))
+        return { error: null, rows: flagged }
       },
 
       // Jeton OAuth de la salle, ou clé de test : même règle que `cancel-subscription`.
