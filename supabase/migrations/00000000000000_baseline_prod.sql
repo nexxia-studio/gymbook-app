@@ -5082,7 +5082,7 @@ SELECT cron.schedule('expire-waitlist-confirmations', '* * * * *',    $$SELECT e
 
 SELECT cron.schedule('send-booking-reminders', '*/15 * * * *', $CRON$
   SELECT net.http_post(
-    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-reminders',
+    url := btrim(cfg.project_url, E' \t\r\n/') || '/functions/v1/send-reminders',
     headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )
@@ -5095,7 +5095,7 @@ $CRON$);
 
 SELECT cron.schedule('process-no-shows', '*/30 * * * *', $CRON$
   SELECT net.http_post(
-    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-noshow-notification',
+    url := btrim(cfg.project_url, E' \t\r\n/') || '/functions/v1/send-noshow-notification',
     headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )

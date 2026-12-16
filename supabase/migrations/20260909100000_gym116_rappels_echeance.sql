@@ -268,7 +268,7 @@ END $$;
 -- tâche déployée inchangée.
 SELECT cron.schedule('send-subscription-reminders', '25 * * * *', $CRON$
   SELECT net.http_post(
-    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-subscription-reminders',
+    url := btrim(cfg.project_url, E' \t\r\n/') || '/functions/v1/send-subscription-reminders',
     headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )

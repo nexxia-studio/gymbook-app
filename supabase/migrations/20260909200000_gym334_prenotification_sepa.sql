@@ -217,7 +217,7 @@ END $$;
 -- tâche déployée inchangée.
 SELECT cron.schedule('send-sepa-prenotifications', '35 * * * *', $CRON$
   SELECT net.http_post(
-    url := rtrim(cfg.project_url, '/') || '/functions/v1/send-sepa-prenotifications',
+    url := btrim(cfg.project_url, E' \t\r\n/') || '/functions/v1/send-sepa-prenotifications',
     headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Secret', cfg.secret),
     body := '{}'::jsonb
   )

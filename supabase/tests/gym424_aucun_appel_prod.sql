@@ -63,6 +63,10 @@ SELECT controle, ok FROM (
   SELECT 2, 'aucune fonction ne contient la référence prod',
          NOT EXISTS (SELECT 1 FROM pg_proc WHERE prosrc ILIKE '%fcjupgvmjkqztxtwymdb%')
   UNION ALL
+  SELECT 2, 'aucune fonction ni tâche ne contient d''URL supabase.co en dur',
+         NOT EXISTS (SELECT 1 FROM pg_proc WHERE prosrc ILIKE '%supabase.co%')
+     AND NOT EXISTS (SELECT 1 FROM cron.job WHERE command ILIKE '%supabase.co%')
+  UNION ALL
   SELECT 3, 'aucune tâche ne contient d''espace réservé ${...} non substitué',
          NOT EXISTS (SELECT 1 FROM cron.job WHERE command LIKE '%${%')
   UNION ALL
