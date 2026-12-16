@@ -21,6 +21,8 @@ Comptes de recette GYM-414 (10/12/2026) : `monie.ant+gym414a@gmail.com` (id `347
 
 Compte de recette GYM-348 (14/12/2026) : `monie.ant+gym348@gmail.com` (id `371c382c-dc50-45f7-941b-330eb4f40cb4`, Dopamine (Staging Clone)), créé par l'API admin avec un mot de passe aléatoire jamais écrit, puis supprimé par `delete-account` après le redéploiement des Edge Functions. Il garde 1 réservation passée (créneau du 27/11) et 1 paiement de 10 € inséré à la main (`plan_id` `recette-gym348`, sans Mollie). Même rôle que `gym114` : ne pas le nettoyer.
 
+Compte de recette GYM-411 L1 (16/12/2026) : `monie.ant+gym411r@gmail.com` (id `51662458-478f-4cc4-89be-137facd5ac92`, Studio Test Staging), invité comme gérant par `admin-multi` (scénario 6 de `docs/recettes/gym-411-l1.md`), accès retiré (scénario 7), puis supprimé par `delete-account` le jour même (session obtenue par lien magique admin, aucun mot de passe écrit). Aucune réservation ni paiement. Il garde sa ligne `gym_staff` révoquée sur Studio Test Staging : c'est la preuve que la révocation n'efface pas l'historique. Ne pas la nettoyer.
+
 Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil anonymisé, connexion bannie. Ne pas les réutiliser.
 
 ## Salles
