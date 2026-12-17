@@ -21,6 +21,7 @@
 - Branche `feature/gym-435-cours-gratuit-mobile`, worktree `/Users/Nexxia./gymbook-app-gym435`. Spec, plan et check-list `recette-visuelle.md` dans `docs/features/gym-435-cours-gratuit-mobile/`.
 - Repli : l'app lit `activities(*)`, jamais `is_free` en nom de colonne ; sans la colonne (prod actuelle), le cours est traité comme payant. La 1.2.5 peut donc partir avant la migration GYM-428 en prod.
 - Arrêt prévu après PR vers develop : ni fusion ni build EAS sans GO d'Antoine (3 builds prévus : 1 `preview-staging`, 2 `production`).
+- Défaut antérieur relevé (non corrigé, hors lot) : la date de fin de suspension est formatée en `fr-BE` avec « à » en dur (`formatSuspensionDate`, ex-`SuspensionModal`). Un téléphone en anglais lit « ends on jeudi 31 décembre à 00:00 ». Fuseau = `GYM_TIMEZONE` (Bruxelles) commun à l'app, pas celui de la salle.
 - Reste à faire hors lot : traductions DE et NL des textes `free_course.*` (planning, panneau, fiche, messages) ; elles retombent sur le français. Pas de pastille « Gratuit » sur l'accueil (`SessionCard`, `useHomeSchedule`), choix de périmètre.
 
 ## Prochaine étape (copier dans la prochaine session)
