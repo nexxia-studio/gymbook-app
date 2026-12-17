@@ -28,6 +28,7 @@ export type Database = {
           icon: string | null
           id: string
           image_url: string | null
+          is_free: boolean
           max_overbook: number
           name: string
           requires_coach: boolean
@@ -50,6 +51,7 @@ export type Database = {
           icon?: string | null
           id?: string
           image_url?: string | null
+          is_free?: boolean
           max_overbook?: number
           name: string
           requires_coach?: boolean
@@ -71,6 +73,7 @@ export type Database = {
           icon?: string | null
           id?: string
           image_url?: string | null
+          is_free?: boolean
           max_overbook?: number
           name?: string
           requires_coach?: boolean

@@ -138,6 +138,9 @@ export const KNOWN_EDGE_ERROR_CODES = [
   //    déployées ; le message de la salle pleine, lui, reste servi par
   //    `admin-create-member` sous PLAN_MEMBER_LIMIT.
   'ALREADY_WAITLISTED', 'SLOT_PAST', 'MEMBER_QUOTA_REACHED',
+  // ── GYM-428 : mark-attendance et admin-book-member (409). L'activité a cessé d'être
+  //    gratuite entre l'affichage et le geste ; rien n'a été écrit. ──
+  'FREE_STATUS_CHANGED',
   // ── admin-book-member (GYM-231, dépassement de capacité) ──
   //  · OVERBOOK_REASON_REQUIRED — le serveur refuse un dépassement sans motif. Normalement
   //    inatteignable depuis la modale (le bouton reste inerte tant que le champ est vide) ;

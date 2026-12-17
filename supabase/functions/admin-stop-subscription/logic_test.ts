@@ -2,10 +2,12 @@
 //
 //     deno test --no-check supabase/functions/admin-stop-subscription/logic_test.ts
 //
-// AUCUNE DÉPENDANCE, AUCUN RÉSEAU, AUCUNE BASE : tout ce qui est testé ici est pur.
+// AUCUNE BASE, aucun appel réseau : tout ce qui est testé ici est pur. Mais l'import de
+// `booking-guards` (via logic.ts) charge supabase-js depuis esm.sh au premier lancement : le
+// premier run a besoin du réseau, les suivants utilisent le cache Deno.
 // Le handler (`index.ts`) appelle `Deno.serve()` au chargement et n'est pas importable.
 import {
-  bookingsToCancel, classifyMollieDelete, classifyMolliePayments, classifyMollieSubscription,
+  bookingsToCancel, flagFreeBookings, classifyMollieDelete, classifyMolliePayments, classifyMollieSubscription,
   computeEndDate, evaluateEligibility, MAX_REASON, RECENT_PAID_WINDOW, RECORDED_PAYMENT_STATUSES,
   unrecordedPaidIds, validateReason,
 } from './logic.ts'
@@ -360,4 +362,81 @@ Deno.test('réservations : triées par date, forme de la réponse dry_run', () =
 
 Deno.test('réservations : date de fin illisible, rien n’est sélectionné', () => {
   eq(bookingsToCancel([resa({})], 'pas une date'), [])
+})
+
+
+// ─── 6. COURS GRATUITS (GYM-428) ─────────────────────────────────────────────────────
+const GYM = 'gym-1'
+const brut = (o: Record<string, unknown>) => ({ ...resa(o), slot_gym_id: GYM, activity_id: 'act-paid', ...o })
+const lecture = (rows: unknown[], error: string | null = null) =>
+  async (_ids: string[]) => ({ error, rows: rows as { id: string; gym_id: string; is_free: boolean }[] })
+
+async function marquer(rows: ReturnType<typeof brut>[], read = lecture([])) {
+  const erreurs: unknown[][] = []
+  const out = await flagFreeBookings(rows, read, (...a: unknown[]) => { erreurs.push(a) })
+  return { out, erreurs }
+}
+
+Deno.test('gratuit : une réservation future sur un cours gratuit est conservée', async () => {
+  const { out } = await marquer([brut({ id: 'g', activity_id: 'act-free' })],
+    lecture([{ id: 'act-free', gym_id: GYM, is_free: true }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), [])
+})
+
+Deno.test('gratuit : une réservation future sur un cours payant est annulée', async () => {
+  const { out } = await marquer([brut({ id: 'p' })], lecture([{ id: 'act-paid', gym_id: GYM, is_free: false }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['p'])
+})
+
+Deno.test('gratuit : mélange, seule la payante tombe (liste d’attente comprise)', async () => {
+  const { out } = await marquer([
+    brut({ id: 'g', activity_id: 'act-free' }),
+    brut({ id: 'p' }),
+    brut({ id: 'gw', activity_id: 'act-free', status: 'waitlisted' }),
+  ], lecture([{ id: 'act-free', gym_id: GYM, is_free: true }, { id: 'act-paid', gym_id: GYM, is_free: false }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['p'])
+})
+
+Deno.test('gratuit : activité d’une autre salle, traitée comme payante donc annulée', async () => {
+  const { out } = await marquer([brut({ id: 'x', activity_id: 'act-free' })],
+    lecture([{ id: 'act-free', gym_id: 'autre-salle', is_free: true }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['x'])
+})
+
+Deno.test('gratuit : créneau d’une autre salle que celle du membre, payant', async () => {
+  const { out } = await marquer([brut({ id: 'x', activity_id: 'act-free', slot_gym_id: 'autre-salle' })],
+    lecture([{ id: 'act-free', gym_id: GYM, is_free: true }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['x'])
+})
+
+Deno.test('gratuit : activité absente de la lecture, annulée', async () => {
+  const { out } = await marquer([brut({ id: 'x', activity_id: 'act-free' }), brut({ id: 'y', activity_id: null })])
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['x', 'y'].sort())
+})
+
+Deno.test('gratuit : erreur de lecture des activités, tout est annulé et l’erreur est journalisée', async () => {
+  const { out, erreurs } = await marquer([brut({ id: 'g', activity_id: 'act-free' }), brut({ id: 'p' })],
+    lecture([{ id: 'act-free', gym_id: GYM, is_free: true }], 'boom'))
+  eq(bookingsToCancel(out, END).map((b) => b.id).sort(), ['g', 'p'])
+  eq(erreurs.length, 1)
+})
+
+Deno.test('gratuit : une lecture qui lève est traitée comme une erreur, tout est annulé', async () => {
+  const { out, erreurs } = await marquer([brut({ id: 'g', activity_id: 'act-free' })], async () => { throw new Error('réseau') })
+  eq(bookingsToCancel(out, END).map((b) => b.id), ['g'])
+  eq(erreurs.length, 1)
+})
+
+Deno.test('gratuit : une seule lecture groupée, identifiants dédoublonnés', async () => {
+  const vus: string[][] = []
+  await flagFreeBookings([brut({ id: 'a' }), brut({ id: 'b' }), brut({ id: 'c', activity_id: 'z' })],
+    async (ids) => { vus.push(ids); return { error: null, rows: [] } }, () => {})
+  eq(vus, [['act-paid', 'z']])
+})
+
+Deno.test('gratuit : une réservation passée reste hors sélection, gratuite ou non', async () => {
+  const { out } = await marquer([brut({ id: 'old', starts_at: '2026-12-01T18:00:00+00:00' }),
+    brut({ id: 'oldg', activity_id: 'act-free', starts_at: '2026-12-01T18:00:00+00:00' })],
+    lecture([{ id: 'act-free', gym_id: GYM, is_free: true }]))
+  eq(bookingsToCancel(out, END).map((b) => b.id), [])
 })

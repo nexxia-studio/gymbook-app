@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { CheckCheck } from 'lucide-react'
 import type { TimeSlot, DisplayStatus } from '@/types/planning'
 import { getDisplayStatus, hasAttendanceMarked, needsCoachReassignment } from '@/types/planning'
+import { FreeBadge } from './FreeBadge'
 import { fillPercent, isOverbooked } from '@/lib/capacity'
 
 interface SlotCardProps {
@@ -73,6 +74,7 @@ ne coïncident pas (un créneau posé avant la bascule garde le sien). */}
           {!compact && slot.coach.name && (
             <p className="mt-0.5 truncate font-body text-[10px] text-muted">{slot.coach.name}</p>
           )}
+          <FreeBadge isFree={slot.activity.isFree} compact={compact} />
           {needsCoachReassignment(slot) && (
             <span
               title={t('planning.status.coach_inactive_hint')}

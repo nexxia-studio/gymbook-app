@@ -4,6 +4,8 @@
 // Mollie, quelles réservations tombent) vit ici, pur, et se vérifie hors ligne. Voir
 // `logic_test.ts`. L'enchaînement, lui, vit dans `handler.ts` (dépendances injectées).
 
+import { activityIsFree } from '../_shared/booking-guards.ts'
+
 export const STOPPED_BY_GYM = 'stopped_by_gym'
 export const MAX_REASON = 500
 const DEFAULT_TIME_ZONE = 'Europe/Brussels'
@@ -298,6 +300,11 @@ export interface BookingCandidate {
   debited_credit_id: string | null
   starts_at: string | null
   activity_name: string | null
+  /**
+   * GYM-428 : l'activité du créneau est gratuite (décidé par le serveur, `flagFreeBookings`).
+   * Absent ou faux = payante : la réservation est annulée comme avant.
+   */
+  is_free?: boolean
 }
 
 export interface BookingToCancel {
@@ -320,6 +327,8 @@ export function bookingsToCancel(candidates: BookingCandidate[], endsAt: string)
     .filter((b) => {
       if (b.status !== 'confirmed' && b.status !== 'waitlisted') return false
       if (b.debited_credit_id !== null) return false
+      // GYM-428 : un cours gratuit n'est pas financé par l'abonnement, il reste confirmé.
+      if (b.is_free === true) return false
       const start = b.starts_at ? new Date(b.starts_at).getTime() : NaN
       return !Number.isNaN(start) && start >= end
     })
@@ -328,4 +337,49 @@ export function bookingsToCancel(candidates: BookingCandidate[], endsAt: string)
       id: b.id, slot_id: b.slot_id, starts_at: b.starts_at as string,
       activity_name: b.activity_name, status: b.status as 'confirmed' | 'waitlisted',
     }))
+}
+
+
+// ─── 6. COURS GRATUITS (GYM-428) ─────────────────────────────────────────────────────
+
+/** Une réservation lue avec le créneau (salle) et l'activité (identifiant) qui la portent. */
+export interface BookingWithActivity extends BookingCandidate {
+  slot_gym_id: string | null
+  activity_id: string | null
+}
+
+export interface ActivityFreeRow { id: string; gym_id: string | null; is_free: boolean | null }
+
+/**
+ * Pose `is_free` sur chaque réservation, d'après les activités LUES SUR LE SERVEUR, en une
+ * seule lecture groupée (`lireActivites`, déjà filtrée sur la salle du membre). La règle est
+ * `activityIsFree(activité, salle du créneau)`, la même que `create-booking` : activité
+ * absente, d'une autre salle, créneau d'une autre salle ou lecture en échec = PAYANT, donc
+ * la réservation est annulée comme avant. Une lecture en échec est journalisée, jamais fatale.
+ */
+export async function flagFreeBookings(
+  rows: BookingWithActivity[],
+  lireActivites: (ids: string[]) => Promise<{ error: string | null; rows: ActivityFreeRow[] }>,
+  journal: (message: string, detail: Record<string, unknown>) => void,
+): Promise<BookingCandidate[]> {
+  const ids = [...new Set(rows.map((r) => r.activity_id).filter((id): id is string => !!id))]
+  const strip = ({ slot_gym_id: _g, activity_id: _a, ...rest }: BookingWithActivity): BookingCandidate => ({ ...rest, is_free: false })
+  if (ids.length === 0) return rows.map(strip)
+
+  let lues: ActivityFreeRow[] = []
+  try {
+    const res = await lireActivites(ids)
+    if (res.error) {
+      journal('lecture des activités impossible, réservations traitées comme payantes', { error: res.error })
+    } else {
+      lues = res.rows
+    }
+  } catch (e) {
+    journal('lecture des activités impossible, réservations traitées comme payantes', { error: (e as Error).message })
+  }
+  const parId = new Map(lues.map((a) => [a.id, a]))
+  return rows.map((r) => ({
+    ...strip(r),
+    is_free: r.activity_id ? activityIsFree(parId.get(r.activity_id), r.slot_gym_id) : false,
+  }))
 }

@@ -67,7 +67,7 @@ interface DbSlot {
   notes: string | null
   series_id: string | null
   is_series_exception: boolean | null
-  activities: { id: string; name: string; color: string | null; duration_min: number; icon: string | null; active: boolean | null; requires_coach: boolean | null } | null
+  activities: { id: string; name: string; color: string | null; duration_min: number; icon: string | null; active: boolean | null; requires_coach: boolean | null; is_free: boolean | null } | null
   coaches: { id: string; name: string; active: boolean | null } | null
   bookings: DbBooking[] | null
 }
@@ -87,6 +87,8 @@ function mapSlot(row: DbSlot, tz: string): TimeSlot {
       // GYM-229 — repli sur `true` : un build antérieur à la migration doit conserver le
       // comportement historique (coach obligatoire).
       requiresCoach: row.activities?.requires_coach ?? true,
+      // GYM-428 — repli sur payant.
+      isFree: row.activities?.is_free ?? false,
     },
     coach: {
       id: row.coaches?.id ?? '',
@@ -298,7 +300,7 @@ export function usePlanning() {
         .from('time_slots')
         .select(`
           id, starts_at, ends_at, capacity, bookings_count, status, notes, series_id, is_series_exception,
-          activities(id, name, color, duration_min, icon, active, requires_coach),
+          activities(id, name, color, duration_min, icon, active, requires_coach, is_free),
           coaches(id, name, active),
           bookings(
             id, member_id, status,
@@ -327,7 +329,7 @@ export function usePlanning() {
       // GYM-231 — 🔴 `default_capacity` MANQUAIT À CE SELECT. La colonne était correctement
       // renseignée depuis /settings, et le formulaire de créneau ne pouvait pas la lire :
       // cinquième occurrence du motif (GYM-216, 220, 224, 228).
-      supabase.from('activities').select('id, name, color, duration_min, default_capacity, requires_coach, hidden_in_planning').eq('gym_id', gymId).order('sort_order'),
+      supabase.from('activities').select('id, name, color, duration_min, default_capacity, requires_coach, hidden_in_planning, is_free').eq('gym_id', gymId).order('sort_order'),
       // GYM-376 — `active` est lu pour que le formulaire de créneau puisse ÉCARTER les
       // coachs désactivés. La liste, elle, reste complète : les filtres du planning doivent
       // pouvoir retrouver les cours encore portés par un coach désactivé, pour les
@@ -341,6 +343,7 @@ export function usePlanning() {
       defaultCapacity: a.default_capacity ?? undefined,
       requiresCoach: a.requires_coach ?? true,
       hiddenInPlanning: a.hidden_in_planning ?? false,
+      isFree: a.is_free ?? false,
     })))
     // Masquées par défaut. Le gérant peut les réafficher — son choix n'écrase pas le
     // réglage, il ne vaut que pour la session en cours.

@@ -14,7 +14,8 @@ import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.
 import { notifier, textes } from '../_shared/notify.ts'
-import { ACCESS_SUBSCRIPTION_STATUSES, notExpiredFilter } from '../_shared/active-subscription.ts'
+import { hasAccessRights, readSlotForBooking } from '../_shared/booking-guards.ts'
+import { runWalkin } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -250,102 +251,37 @@ Deno.serve(async (req) => {
       const memberId = body.member_id
       if (!slotId || !memberId) return errorResponse(400, 'MISSING_PARAMS', 'slot_id et member_id requis')
 
-      // 1. Le membre doit appartenir à la salle de l'appelant.
       const { data: member } = await admin
         .from('profiles')
-        .select('id, gym_id, role')
+        .select('id, gym_id, role, deleted_at')
         .eq('id', memberId)
         .single()
-      if (!member || member.gym_id !== gymId) {
-        return errorResponse(403, 'WRONG_GYM', 'Membre hors de votre salle')
-      }
 
-      // 2. Le créneau : appartenance + non annulé + pas terminé depuis longtemps.
-      const { data: slot } = await admin
-        .from('time_slots')
-        .select('id, gym_id, status, ends_at')
-        .eq('id', slotId)
-        .single()
-      if (!slot) return errorResponse(404, 'SLOT_NOT_FOUND', 'Créneau introuvable')
-      if (slot.gym_id !== gymId) return errorResponse(403, 'WRONG_GYM', 'Créneau hors de votre salle')
-      if (slot.status === 'cancelled') return errorResponse(422, 'SLOT_CANCELLED', 'Créneau annulé')
-      if (new Date(slot.ends_at) < new Date(Date.now() - 24 * 60 * 60 * 1000)) {
-        return errorResponse(422, 'SLOT_TOO_OLD', 'Créneau terminé depuis trop longtemps')
-      }
-
-      // 3. Réservation existante ? confirmed/waitlisted → déjà inscrit ; cancelled → réactiver.
-      const { data: existingRows } = await admin
-        .from('bookings')
-        .select('id, status')
-        .eq('member_id', memberId)
-        .eq('slot_id', slotId)
-        .limit(1)
-      const existing = existingRows?.[0] ?? null
-      if (existing?.status === 'confirmed' || existing?.status === 'waitlisted') {
-        return errorResponse(409, 'ALREADY_BOOKED', 'Membre déjà inscrit à ce créneau')
-      }
-      // Déjà pointé (attended/no_show/excused) → on repointe simplement présent.
-      if (existing && ['attended', 'no_show', 'excused'].includes(existing.status)) {
-        const { data: remark, error: remarkErr } = await admin.rpc('mark_attendance_atomic', {
-          p_booking_id: existing.id,
-          p_new_status: 'attended',
-        })
-        if (remarkErr) return errorResponse(500, 'MARK_FAILED', remarkErr.message)
-        return jsonResponse({ status: 'walkin', booking_id: existing.id, attendance: remark, reused: true })
-      }
-
-      // 4. Abonnement actif ? (détermine le débit crédit dans la RPC).
-      //    GYM-191 — un abonnement échu ne dispense plus du débit de crédit.
-      const { data: activeSub } = await admin
-        .from('member_subscriptions')
-        .select('id')
-        .eq('member_id', memberId)
-        .eq('gym_id', gymId)
-        // GYM-195 — 'canceling' compte comme actif (membre engagé jusqu'au terme) :
-        // un pointage walk-in ne doit pas lui débiter un crédit.
-        .in('status', ACCESS_SUBSCRIPTION_STATUSES)
-        .or(notExpiredFilter())
-        .maybeSingle()
-
-      // GYM-196 — OMISSION VOLONTAIRE, NE PAS « CORRIGER ».
-      // La limite nexxia_gyms.max_active_bookings n'est PAS appliquée au walk-in, et c'est
-      // voulu : elle encadre le LIBRE-SERVICE (app membre, cf. create-booking → 400
-      // MAX_BOOKINGS_REACHED, et promote_waitlist_atomic pour la waitlist). Au comptoir,
-      // le membre est physiquement présent devant le gérant : lui refuser le pointage
-      // parce qu'il a trois autres cours réservés n'aurait aucun sens. Même logique de
-      // dérogation gérant que pour l'offre limitée à un achat par membre (GYM-193).
-      //
-      // 5. Création atomique (capacité + débit crédit).
-      const { data: created, error: createErr } = await admin.rpc('create_booking_atomic', {
-        p_member_id: memberId,
-        p_slot_id: slotId,
-        p_gym_id: gymId,
-        p_has_subscription: !!activeSub,
-        p_existing_booking_id: existing?.status === 'cancelled' ? existing.id : null,
-      })
-
-      if (createErr) {
-        if ((createErr.message ?? '').includes('NO_CREDIT')) {
-          return errorResponse(402, 'NO_CREDIT', 'Aucun crédit disponible pour ce membre')
-        }
-        console.error('[mark-attendance] create_booking_atomic failed:', createErr)
-        return errorResponse(500, 'BOOKING_FAILED', createErr.message)
-      }
-      if (created?.status === 'full') {
-        return errorResponse(409, 'FULL', 'Créneau complet')
-      }
-
-      // 6. Pointer présent immédiatement.
-      const { data: attendance, error: markErr } = await admin.rpc('mark_attendance_atomic', {
-        p_booking_id: created.booking_id,
-        p_new_status: 'attended',
-      })
-      if (markErr) {
-        console.error('[mark-attendance] walk-in mark failed:', markErr)
-        return errorResponse(500, 'MARK_FAILED', markErr.message)
-      }
-
-      return jsonResponse({ status: 'walkin', booking_id: created.booking_id, attendance })
+      // GYM-428 — décision extraite dans logic.ts (salle du membre puis du créneau avant toute
+      // décision de gratuité, `isFree` lu par le serveur, RPC via buildCreateBookingRpcParams).
+      const result = await runWalkin(
+        { gymId, memberId, slotId, member },
+        {
+          readSlot: () => readSlotForBooking(admin, slotId, 'status, ends_at'),
+          findExisting: async () => {
+            const { data: existingRows } = await admin
+              .from('bookings')
+              .select('id, status')
+              .eq('member_id', memberId)
+              .eq('slot_id', slotId)
+              .limit(1)
+            return existingRows?.[0] ?? null
+          },
+          // GYM-191 / GYM-195 : abonnement encore ouvrant ('canceling' compte), même requête qu'avant.
+          hasAccessRights: () => hasAccessRights(admin, memberId, gymId),
+          createBooking: (params) => admin.rpc('create_booking_atomic', params),
+          markAttended: (bookingId) => admin.rpc('mark_attendance_atomic', {
+            p_booking_id: bookingId,
+            p_new_status: 'attended',
+          }),
+        },
+      )
+      return jsonResponse(result.body, result.status)
     }
 
     return errorResponse(400, 'UNKNOWN_ACTION', `Action inconnue : ${body.action}`)

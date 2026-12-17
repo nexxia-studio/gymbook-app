@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/useAuthStore'
 import type { ActivityItem, ActivityFormData } from '@/types/activity'
+import { mapActivityRow as mapRow, activityWritePayload } from '@/lib/activityMapping'
 
 function slugify(text: string): string {
   return text
@@ -10,33 +11,6 @@ function slugify(text: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
-}
-
-function mapRow(row: Record<string, unknown>): ActivityItem {
-  return {
-    id: row.id as string,
-    name: row.name as string,
-    slug: row.slug as string,
-    description: (row.description as string) ?? '',
-    durationMin: row.duration_min as number,
-    defaultCapacity: row.default_capacity as number,
-    level: (row.default_level as string) ?? 'all',
-    icon: (row.icon as string) ?? 'Dumbbell',
-    color: (row.color as string) ?? '#4ECDC4',
-    requiresMedicalCheck: (row.requires_medical_check as boolean) ?? false,
-    // GYM-229 — repli sur `true` : une activité lue avant l'application de la migration
-    // (ou par un build antérieur) doit se comporter comme avant, coach obligatoire.
-    requiresCoach: (row.requires_coach as boolean) ?? true,
-    hiddenInPlanning: (row.hidden_in_planning as boolean) ?? false,
-    // GYM-231 — repli sur 0 : une activité lue avant la migration reste à capacité DURE.
-    // Replier sur autre chose ouvrirait un dépassement que personne n'a paramétré.
-    maxOverbook: (row.max_overbook as number) ?? 0,
-    // GYM-215 — `null` reste `null` : le mobile lit cette absence et affiche son repli
-    // aux initiales (`ActivityImage`). Une chaîne vide y passerait pour une URL et
-    // casserait le rendu au lieu de laisser la place au repli.
-    imageUrl: (row.image_url as string | null) ?? null,
-    active: (row.active as boolean) ?? true,
-  }
 }
 
 export function useActivities() {
@@ -81,18 +55,7 @@ export function useActivities() {
     if (!gymId) return { error: 'no_gym' }
     const { error } = await supabase.from('activities').insert({
       gym_id: gymId,
-      name: data.name,
-      slug: data.slug,
-      description: data.description,
-      duration_min: data.durationMin,
-      default_capacity: data.defaultCapacity,
-      default_level: data.level,
-      icon: data.icon,
-      color: data.color,
-      requires_medical_check: data.requiresMedicalCheck,
-      requires_coach: data.requiresCoach,
-      hidden_in_planning: data.hiddenInPlanning,
-      max_overbook: data.maxOverbook,
+      ...activityWritePayload(data),
     })
     if (error) return { error: error.message }
     fetchActivities()
@@ -100,20 +63,7 @@ export function useActivities() {
   }, [gymId, fetchActivities])
 
   const updateActivity = useCallback(async (id: string, data: ActivityFormData): Promise<{ error?: string }> => {
-    const { error } = await supabase.from('activities').update({
-      name: data.name,
-      slug: data.slug,
-      description: data.description,
-      duration_min: data.durationMin,
-      default_capacity: data.defaultCapacity,
-      default_level: data.level,
-      icon: data.icon,
-      color: data.color,
-      requires_medical_check: data.requiresMedicalCheck,
-      requires_coach: data.requiresCoach,
-      hidden_in_planning: data.hiddenInPlanning,
-      max_overbook: data.maxOverbook,
-    }).eq('id', id)
+    const { error } = await supabase.from('activities').update(activityWritePayload(data)).eq('id', id)
     if (error) return { error: error.message }
     fetchActivities()
     return {}
@@ -180,6 +130,7 @@ export function useActivities() {
       requires_coach: original.requiresCoach,
       hidden_in_planning: original.hiddenInPlanning,
       max_overbook: original.maxOverbook,
+      is_free: original.isFree,
       // GYM-215 — la copie emporte l'image de l'originale, comme elle emporte sa couleur.
       //
       // ⚠️ LES DEUX POINTENT ALORS SUR LE MÊME OBJET, ET C'EST SANS DANGER DANS LE SENS

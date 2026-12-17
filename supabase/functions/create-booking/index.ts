@@ -23,8 +23,9 @@ import {
   getMaxActiveBookings,
   hasAccessRights,
   hasAvailableCredits,
-  telephoneRequisManquant,
+  readSlotForBooking,
 } from '../_shared/booking-guards.ts'
+import { bookViaRpc, evaluateBookingGuards, readMemberProfile } from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -75,121 +76,42 @@ Deno.serve(async (req) => {
     const { slot_id: slotId } = await req.json() as BookingRequest
     if (!slotId) return errorResponse(400, 'slot_id requis', 'MISSING_SLOT_ID')
 
-    // 2. Get member profile
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('id, gym_id, noshow_count, suspended_until, push_token, first_name, email, phone')
-      .eq('id', user.id)
-      .single()
+    // 2. Get member profile (compte supprimé = 404, comme un profil absent)
+    const profile = await readMemberProfile(supabaseAdmin, user.id)
+    if (profile.kind === 'refuse') return jsonResponse(profile.body, profile.status)
 
-    if (!profile) return errorResponse(404, 'Profil introuvable', 'PROFILE_NOT_FOUND')
+    // 3. GYM-428 — lecture du créneau (et de sa gratuité), puis toutes les gardes, dans
+    //    `logic.ts`. `isFree` vient UNIQUEMENT de `readSlotForBooking` (service_role) : jamais
+    //    du body. Ordre : créneau, salle, SUSPENDED (cours payant seulement), téléphone,
+    //    doublon, plafond, droits ou crédits, PAYMENT_REQUIRED. Aucune écriture avant la RPC.
+    const decision = await evaluateBookingGuards({ profile }, {
+      readSlot: () => readSlotForBooking(
+        supabaseAdmin,
+        slotId,
+        'coach_id, starts_at, ends_at, capacity, status, activities(name, requires_coach), coaches(name)',
+      ),
+      findExisting: async () => {
+        const { data: existingRows } = await supabaseAdmin
+          .from('bookings')
+          .select('id, status')
+          .eq('member_id', user.id)
+          .eq('slot_id', slotId)
+          .limit(1)
+        return existingRows?.[0] ?? null
+      },
+      getMaxActiveBookings: (gymId) => getMaxActiveBookings(supabaseAdmin, gymId),
+      countFutureConfirmed: () => countFutureConfirmedBookings(supabaseAdmin, user.id),
+      hasAccessRights: (gymId) => hasAccessRights(supabaseAdmin, user.id, gymId),
+      hasAvailableCredits: (gymId) => hasAvailableCredits(supabaseAdmin, user.id, gymId),
+    })
+    if (decision.kind === 'refuse') return jsonResponse(decision.body, decision.status)
 
-    // 3. Check no-show suspension via suspended_until
-    const isSuspended = profile.suspended_until !== null
-      && new Date(profile.suspended_until) > new Date()
+    const { slot, existingBooking, guards, hasSubscription } = decision
+    // If existing booking is cancelled → its row is reused by the RPC below.
 
-    if (isSuspended) {
-      return jsonResponse({
-        error: true,
-        code: 'SUSPENDED',
-        message: 'Compte suspendu pour no-show',
-        suspended_until: profile.suspended_until,
-      }, 403)
-    }
-
-    // 4. Get time slot
-    const { data: slot } = await supabaseAdmin
-      .from('time_slots')
-      .select('id, gym_id, activity_id, coach_id, starts_at, ends_at, capacity, status, activities(name, requires_coach), coaches(name)')
-      .eq('id', slotId)
-      .single()
-
-    if (!slot) return errorResponse(404, 'Créneau introuvable', 'SLOT_NOT_FOUND')
-    if (slot.status === 'cancelled') return errorResponse(400, 'Créneau annulé', 'SLOT_CANCELLED')
-    if (new Date(slot.starts_at) < new Date()) return errorResponse(400, 'Créneau déjà passé', 'SLOT_PAST')
-    if (slot.gym_id !== profile.gym_id) return errorResponse(403, 'Accès refusé', 'WRONG_GYM')
-
-    // 4a. GYM-387 (suite) — OPEN GYM : TÉLÉPHONE EXIGÉ, POUR TOUTES LES VERSIONS DE L'APP.
-    //     Placé AVANT le plafond et le contrôle de paiement : un membre d'une ancienne
-    //     version est arrêté avant de payer, pas après. Couvre la réservation ET la liste
-    //     d'attente, qui passent toutes deux ici. Aucune écriture, aucun débit avant ce point.
-    if (telephoneRequisManquant(slot.activities, profile.phone)) {
-      return errorResponse(
-        400,
-        "Ajoute ton numéro de téléphone dans Profil → Mes informations pour réserver l'Open Gym : la salle doit pouvoir te joindre pour ton accès.",
-        'PHONE_REQUIRED',
-      )
-    }
-
-    // 4b. 🔴 LE QUOTA DE MEMBRES A ÉTÉ RETIRÉ D'ICI (21/09).
-    //     Il refusait la réservation de TOUS les membres d'une salle au-delà de sa limite
-    //     — abonnés en cours compris, dont les prélèvements SEPA continuaient. La limite
-    //     de membres garde l'ARRIVÉE (handle_new_user, admin-create-member,
-    //     join_gym_self_serve, invite-team-member), pas la RÉSERVATION.
-    //     Le détail de la démonstration est dans _shared/booking-guards.ts.
-
-    // 5. Check if already booked (any status)
-    const { data: existingRows } = await supabaseAdmin
-      .from('bookings')
-      .select('id, status')
-      .eq('member_id', user.id)
-      .eq('slot_id', slotId)
-      .limit(1)
-
-    const existingBooking = existingRows?.[0] ?? null
-
-    if (existingBooking?.status === 'confirmed') {
-      return errorResponse(400, 'Déjà inscrit à ce créneau', 'ALREADY_BOOKED')
-    }
-    if (existingBooking?.status === 'waitlisted') {
-      return errorResponse(400, 'Déjà en liste d\'attente', 'ALREADY_WAITLISTED')
-    }
-    // If cancelled → we'll reuse this row below
-
-    // 6. Limite de réservations confirmées à venir (GYM-196 — configurable par salle).
-    //    Position INCHANGÉE dans l'ordre des gardes : avant le guard paiement et avant la
-    //    RPC, pour ne débiter aucun crédit à un membre qu'on va refuser.
-    //    La limite vient du gym DU CRÉNEAU. Elle est désormais lue ICI, pour elle-même :
-    //    elle voyageait auparavant dans le retour de `checkMemberQuota`, au motif que la
-    //    ligne nexxia_gyms était de toute façon lue pour le quota. Le quota parti, la
-    //    lecture reste — c'est la MÊME requête sur la MÊME ligne, une colonne en moins.
-    //    NULL = aucune limite.
-    const maxActiveBookings = await getMaxActiveBookings(supabaseAdmin, slot.gym_id)
-    if (maxActiveBookings !== null) {
-      const futureCount = await countFutureConfirmedBookings(supabaseAdmin, user.id)
-
-      if (futureCount >= maxActiveBookings) {
-        // `limit` est renvoyé pour que l'app affiche le bon nombre : elle ne charge
-        // jamais nexxia_gyms et ne peut donc pas connaître la limite autrement.
-        return jsonResponse({
-          error: true,
-          code: 'MAX_BOOKINGS_REACHED',
-          message: `Maximum ${maxActiveBookings} réservations simultanées`,
-          limit: maxActiveBookings,
-        }, 400)
-      }
-    }
-
-    // ============================================================
-    // GYM-63 — Guard paiement : abonnement OU crédit obligatoire
-    // ============================================================
-    // GYM-191 — le terme compte autant que le statut : un abonnement échu ne doit plus
-    // ouvrir de réservation sans débit de crédit, même si le cron d'expiration a du retard.
-    // GYM-195 — 'canceling' compte comme actif : le membre a payé et reste engagé
-    // jusqu'au terme, lui débiter un crédit ici serait le faire payer deux fois.
-    const activeSubscription = await hasAccessRights(supabaseAdmin, user.id, slot.gym_id)
-
-    // GYM-94 — dispo crédit = MÊME sélection que la RPC (colonne générée
-    // credits_remaining, sans limit 1 qui masquait des crédits cumulés).
-    const creditsAvailable = await hasAvailableCredits(supabaseAdmin, user.id, slot.gym_id)
-
-    if (!activeSubscription && !creditsAvailable) {
-      return jsonResponse({
-        error: true,
-        code: 'PAYMENT_REQUIRED',
-        message: 'Abonnement ou crédit requis pour réserver ce cours',
-      }, 402)
-    }
+    // 🔴 LE QUOTA DE MEMBRES A ÉTÉ RETIRÉ (21/09) : il refusait la réservation de TOUS les
+    //    membres d'une salle au-delà de sa limite. Il garde l'ARRIVÉE, pas la RÉSERVATION.
+    //    Détail : _shared/booking-guards.ts.
 
     // GYM-69 — le débit du crédit est déplacé APRÈS la confirmation du siège
     // (chemin 'confirmed' plus bas). Aucun débit ici, ni sur le chemin waitlist.
@@ -201,71 +123,31 @@ Deno.serve(async (req) => {
     // place : 2 requêtes simultanées → 1 seule 'confirmed', l'autre repart 'full' → waitlist.
     // Le débit FIFO est atomique avec l'insert (NO_CREDIT annule tout).
     // ============================================================
-    const idempotencyKey = `${user.id}-${slotId}`
 
-    const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc('create_booking_atomic', {
-      p_member_id: user.id,
-      p_slot_id: slotId,
-      p_gym_id: slot.gym_id,
-      p_has_subscription: activeSubscription,
-      p_existing_booking_id: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
+    // Paramètres via le constructeur (garde sautée ⇒ p_expect_free), `not_free` d'abord,
+    // jamais de nouvelle tentative avec p_expect_free = false : voir logic.ts `bookViaRpc`.
+    const result = await bookViaRpc(supabaseAdmin, {
+      userId: user.id, slotId, gymId: slot.gym_id, hasSubscription, existingBooking, guards,
     })
+    if (result.kind === 'refuse') return jsonResponse(result.body, result.status)
 
-    if (rpcError) {
-      // Course rare : crédit consommé entre le guard GYM-63 et la RPC.
-      if (rpcError.message?.includes('NO_CREDIT')) {
-        return jsonResponse({
-          error: true,
-          code: 'PAYMENT_REQUIRED',
-          message: 'Abonnement ou crédit requis pour réserver ce cours',
-        }, 402)
-      }
-      return errorResponse(500, rpcError.message, 'BOOKING_FAILED')
-    }
-
-    // Plein → chemin waitlist ACTUEL inchangé (hors verrou, aucun débit).
-    if (rpcResult?.status === 'full') {
-      // ═══ GYM-280 — LA POSITION EST ATTRIBUÉE SOUS LE VERROU ══════════════════════
-      //
-      // 🔴 CE QUI ÉTAIT ÉCRIT ICI : `(count of waitlisted) + 1`, calculé HORS de tout
-      // verrou — le commentaire d'origine l'annonçait lui-même. Sous charge, huit
-      // requêtes lisent le compteur avant qu'aucune n'ait inséré. Mesuré au test
-      // GYM-217 : 8 membres en attente, 4 positions distinctes, 5 d'entre eux en
-      // position 2, et les positions 3 à 6 jamais attribuées.
-      //
-      // `waitlist_join_atomic` prend LE MÊME verrou sur la ligne du créneau que
-      // `create_booking_atomic` et calcule la position dessous. Elle gère aussi la
-      // réactivation d'une réservation annulée, et remet à NULL les colonnes de
-      // notification — ce que le code d'ici ne faisait pas, laissant un ancien
-      // `waitlist_notified_at` rendre le membre invisible pour toujours.
-      const { data: wlResult, error: wlError } = await supabaseAdmin.rpc('waitlist_join_atomic', {
-        p_member_id: user.id,
-        p_slot_id: slotId,
-        p_gym_id: slot.gym_id,
-        p_existing_booking_id: existingBooking?.status === 'cancelled' ? existingBooking.id : null,
-      })
-
-      if (wlError || !wlResult?.booking_id) {
-        return errorResponse(500, wlError?.message ?? 'waitlist join failed', 'INSERT_FAILED')
-      }
-
-      // Relecture pour conserver la forme de réponse (booking complet), comme le fait
-      // déjà le chemin 'confirmed' juste en dessous.
+    // Plein → liste d'attente (position attribuée sous verrou par waitlist_join_atomic, GYM-280).
+    // Relecture pour conserver la forme de réponse (booking complet).
+    if (result.kind === 'waitlisted') {
       const { data: booking } = await supabaseAdmin
         .from('bookings')
         .select()
-        .eq('id', wlResult.booking_id as string)
+        .eq('id', result.bookingId)
         .single()
 
-      return jsonResponse({ booking, status: 'waitlisted', position: wlResult.position })
+      return jsonResponse({ booking, status: 'waitlisted', position: result.position })
     }
 
-    // Confirmé — la RPC a inséré/réactivé le siège ET débité le crédit atomiquement.
-    // On relit la ligne pour conserver la forme de réponse (booking complet) + email.
+    // Confirmé — la RPC a inséré/réactivé le siège ET débité le crédit (sauf cours gratuit) atomiquement.
     const { data: booking } = await supabaseAdmin
       .from('bookings')
       .select()
-      .eq('id', rpcResult.booking_id)
+      .eq('id', result.bookingId)
       .single()
 
     // 9. Send confirmation email (non-blocking)
@@ -304,7 +186,7 @@ Deno.serve(async (req) => {
       memberId: user.id,
       type: 'booking_confirmed',
       ...textes.reservationConfirmee({ activite: activityName, jour: dateStr, heure: timeStr }),
-      data: { booking_id: rpcResult.booking_id, slot_id: slotId },
+      data: { booking_id: result.bookingId, slot_id: slotId },
       push: false,
     })
 
