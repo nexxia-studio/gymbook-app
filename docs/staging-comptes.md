@@ -1,7 +1,7 @@
 # Comptes staging
 
 Projet Supabase staging `buovgpokubrkejunmauq`. État au 07/12/2026, après le ménage.
-Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
+Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt. Les comptes `gym428m*` n'ont jamais reçu de mot de passe : sessions par lien magique (API admin).
 
 ## Les comptes actifs
 
@@ -12,6 +12,10 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt.
 | `monie.ant+r1@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°1 (réservation, paiement test, messages) |
 | `monie.ant+r2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre de recette n°2 (scénarios à deux membres : liste d'attente, promotion, capacité) |
 | `nexxia.studio+cockpit@gmail.com` | super admin | aucune | aucune | Vue Nexxia transverse (cockpit, toutes salles) |
+| `monie.ant+admin-yoga@gmail.com` | gérant | Studio Yoga Test 1 | Studio Yoga Test 1 | Gérant de la salle sacrifiable de `test:rls` (invité le 17/12 par le parcours normal, décision d'Antoine) |
+| `monie.ant+gym428m1@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **sans droits** (ni abonnement ni crédit), recette GYM-428 |
+| `monie.ant+gym428m2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **à crédits** (5 crédits ajoutés par `adjust-credits`, motif « Recette GYM-428 »), recette GYM-428 |
+| `monie.ant+gym428m4@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **suspendu** (`suspended_until` posé jusqu'au 16/01/2027), recette GYM-428 |
 
 Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
 
@@ -29,7 +33,7 @@ Les comptes `deleted-…@deleted.invalid` sont des comptes supprimés : profil a
 
 - **Dopamine (Staging Clone)** : gérant `admin-clone`.
 - **Studio Test Staging** : gérant `admin-multi`.
-- **Studio Yoga Test 1** : **aucun gérant, c'est voulu.** `admin-multi` n'y est que membre (cas GYM-409). Ne pas lui en ajouter un sans décision.
+- **Studio Yoga Test 1** : gérant `admin-yoga` depuis le 17/12 (décision d'Antoine, pour `test:rls`). `admin-multi` n'y est que membre (cas GYM-409).
 
 ## Règles
 
