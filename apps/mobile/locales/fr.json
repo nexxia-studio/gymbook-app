@@ -935,7 +935,7 @@
     "booking_state_changed_message": "Ta place vient d'être confirmée pendant que tu quittais la liste d'attente. Ta réservation est à jour. Si tu ne viens pas, annule-la depuis la fiche du cours.",
     "waitlist_suspended_title": "Confirmation impossible",
     "waitlist_suspended_message": "Tu ne peux pas confirmer ta place pendant ta suspension.",
-    "waitlist_suspended_message_until": "Tu ne peux pas confirmer ta place pendant ta suspension. Tu pourras de nouveau réserver le {{date}}.",
+    "waitlist_suspended_message_until": "Tu ne peux pas confirmer ta place pendant ta suspension. Ta suspension prend fin le {{date}}.",
     "profile_unavailable_title": "Profil indisponible",
     "profile_unavailable_message": "Ton profil est momentanément indisponible. Réessaie dans un instant."
   },

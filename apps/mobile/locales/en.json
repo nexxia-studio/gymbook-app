@@ -935,7 +935,7 @@
     "booking_state_changed_message": "Your spot was confirmed while you were leaving the waitlist. Your booking is up to date. If you can't make it, cancel it from the class page.",
     "waitlist_suspended_title": "Can't confirm right now",
     "waitlist_suspended_message": "You can't confirm your spot while you are suspended.",
-    "waitlist_suspended_message_until": "You can't confirm your spot while you are suspended. You can book again on {{date}}.",
+    "waitlist_suspended_message_until": "You can't confirm your spot while you are suspended. Your suspension ends on {{date}}.",
     "profile_unavailable_title": "Profile unavailable",
     "profile_unavailable_message": "Your profile is temporarily unavailable. Try again in a moment."
   },
