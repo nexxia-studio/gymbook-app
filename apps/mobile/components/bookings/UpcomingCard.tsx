@@ -5,6 +5,7 @@ import { WaitlistCountdown } from '../shared/WaitlistCountdown'
 import { ActivityImage } from '../shared/ActivityImage'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
+import { FreeBadge } from '../schedule/FreeBadge'
 
 interface UpcomingCardProps {
   booking: Booking
@@ -62,10 +63,18 @@ export function UpcomingCard({ booking, onCancel, onConfirmWaitlist, onWaitlistE
           <View className="w-1 rounded-full" style={{ backgroundColor: booking.activityColor }} />
 
           <View className="ml-3 flex-1">
-            {/* Top: activity + coach */}
-            <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 20, color: tokens.onBackground }}>
-              {booking.activity.toUpperCase()}
-            </Text>
+            {/* Top: activity + coach. GYM-435 — « GRATUIT » après le titre ; le titre rétrécit
+                (deux lignes au plus), la pastille non. « Confirmé » et « Annuler » sont plus bas,
+                sur leurs propres lignes : rien à partager avec elles. */}
+            <View className="flex-row items-center gap-2">
+              <Text
+                numberOfLines={2}
+                style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 20, color: tokens.onBackground, flexShrink: 1 }}
+              >
+                {booking.activity.toUpperCase()}
+              </Text>
+              {booking.isFree ? <FreeBadge size="sm" /> : null}
+            </View>
             {/* GYM-229 — une activité en accès libre (Open Gym) n'a pas de coach.
           Masquer la ligne plutôt que rendre une chaîne vide, qui laisserait un blanc
           dans la mise en page. Ternaire explicite vers `null` et non `coach && …` :

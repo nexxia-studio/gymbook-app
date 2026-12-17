@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { captureEvent } from '../lib/analytics'
 import { tryEdgeInvoke } from '../lib/edgeInvoke'
+import { isFreeActivity } from '../lib/freeCourse'
 
 // GYM-178 — valeurs RÉELLES de bookings.status en base (mapRow caste le statut brut).
 // L'ancienne valeur 'noshow' (sans underscore) était morte : la DB écrit 'no_show', jamais
@@ -23,6 +24,8 @@ export interface Booking {
   bookedAt: string
   waitlistNotifiedAt: string | null
   waitlistConfirmationDeadline: string | null
+  /** GYM-435 — activities.is_free. Clé absente (base sans la colonne) → payant. */
+  isFree: boolean
 }
 
 interface BookingState {
@@ -248,7 +251,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       const slotIds = [...new Set(rawBookings.map((b) => b.slot_id))]
       const { data: rawSlots } = await supabase
         .from('time_slots')
-        .select('id, starts_at, ends_at, capacity, bookings_count, activities(name, color, image_url), coaches(name)')
+        .select('id, starts_at, ends_at, capacity, bookings_count, activities(*), coaches(name)')
         .in('id', slotIds)
 
       // Step 3: combine and split
@@ -276,6 +279,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
           bookedAt: row.booked_at ?? '',
           waitlistNotifiedAt: row.waitlist_notified_at ?? null,
           waitlistConfirmationDeadline: row.waitlist_confirmation_deadline ?? null,
+          isFree: isFreeActivity(act),
         }
       }
 

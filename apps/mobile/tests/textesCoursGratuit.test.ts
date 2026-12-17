@@ -72,5 +72,13 @@ check('waitlist_suspended_message_until porte {{date}} (fr et en)',
   (frBloc.waitlist_suspended_message_until ?? '').includes('{{date}}') && (enBloc.waitlist_suspended_message_until ?? '').includes('{{date}}'))
 check('waitlist_suspended_message sans {{date}}', !(frBloc.waitlist_suspended_message ?? '').includes('{{date}}') && !(enBloc.waitlist_suspended_message ?? '').includes('{{date}}'))
 
+console.log('Libellés accentués relevés sur le build staging')
+{
+  const f = fr as unknown as { planning: { status: Record<string, string> }; bookings: Record<string, string> }
+  check('« Terminé » (planning)', f.planning.status.completed === 'Terminé', `obtenu « ${f.planning.status.completed} »`)
+  check('« Confirmé » (réservations)', f.bookings.status_confirmed === 'Confirmé', `obtenu « ${f.bookings.status_confirmed} »`)
+  check('« À venir » (onglet des réservations)', f.bookings.tab_upcoming === 'À venir', `obtenu « ${f.bookings.tab_upcoming} »`)
+}
+
 if (failures > 0) { console.log(`\n${failures} cas en échec`); process.exit(1) }
 console.log('\nTous les cas passent')

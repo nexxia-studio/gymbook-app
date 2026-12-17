@@ -248,7 +248,7 @@
   "planning": {
     "status": {
       "scheduled": "Planifie",
-      "completed": "Termine",
+      "completed": "Terminé",
       "cancelled": "Annule",
       "in_progress": "En cours"
     }
@@ -405,7 +405,7 @@
   },
   "bookings": {
     "title": "Mes cours",
-    "tab_upcoming": "A venir",
+    "tab_upcoming": "À venir",
     "tab_favorites": "Favoris",
     "tab_history": "Historique",
     "empty_upcoming": "Aucune reservation a venir",
@@ -416,7 +416,7 @@
     "favorite_no_upcoming": "Aucune seance a venir",
     "empty_history": "Aucun historique",
     "empty_history_hint": "Vos cours passes apparaitront ici",
-    "status_confirmed": "Confirme",
+    "status_confirmed": "Confirmé",
     "status_waitlisted": "Liste d'attente",
     "status_attended": "Present",
     "status_noshow": "Absent",

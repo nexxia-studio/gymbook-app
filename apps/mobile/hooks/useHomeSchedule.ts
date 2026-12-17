@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useBookingStore } from '../stores/useBookingStore'
 import { useActiveGymId } from '../lib/activeGym'
 import { groupDayEntries } from '../lib/openGymGroup'
+import { isFreeActivity } from '../lib/freeCourse'
 
 export interface HomeSlot {
   id: string
@@ -30,6 +31,8 @@ export interface HomeSlot {
    * `false` — cela agrégerait des cours collectifs en une carte « Open Gym ».
    */
   requiresCoach: boolean
+  /** GYM-435 — activities.is_free. Clé absente (base sans la colonne) → payant. */
+  isFree: boolean
 }
 
 import { formatTime, formatDateStr, toLocalTime } from '../utils/timezone'
@@ -74,7 +77,7 @@ export function useHomeSchedule() {
         .from('time_slots')
         .select(`
           id, activity_id, starts_at, ends_at, capacity, bookings_count,
-          activities(name, color, duration_min, image_url, icon, requires_coach),
+          activities(*),
           coaches(name)
         `)
         .eq('gym_id', gymId)
@@ -105,6 +108,7 @@ export function useHomeSchedule() {
           imageUrl: (act?.image_url as string | null) ?? null,
           icon: (act?.icon as string | null) ?? null,
           requiresCoach: (act?.requires_coach as boolean | undefined) ?? true,
+          isFree: isFreeActivity(act),
         }
       }))
     } catch (e) {

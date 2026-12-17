@@ -1,6 +1,7 @@
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../../lib/theme/ThemeProvider'
+import { FreeBadge } from '../schedule/FreeBadge'
 
 interface MiniSlot {
   id: string
@@ -8,6 +9,8 @@ interface MiniSlot {
   time: string
   dayLabel: string
   available: boolean
+  /** GYM-435 — pastille « GRATUIT » sous l'horaire (carte « Accès libre » dépliée). Absent = rien. */
+  isFree?: boolean
 }
 
 interface WeekSlotsProps {
@@ -64,6 +67,11 @@ export function WeekSlots({ slots, selectedId, onSelect }: WeekSlotsProps) {
               >
                 {s.dayLabel}
               </Text>
+              {s.isFree ? (
+                <View className="mt-1.5">
+                  <FreeBadge size="sm" />
+                </View>
+              ) : null}
               {!s.available && (
                 // GYM-286 — A-2, EN ATTENTE : `text-red-400` vaut #F87171, pas #EF4444.
                 <Text className="mt-1 font-dmsans-bold text-[10px] text-red-400">

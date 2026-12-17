@@ -6,17 +6,32 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 ## Préparation
 - [ ] Un créneau à venir d'une activité gratuite et un créneau d'une activité payante, le même jour.
 - [ ] Comptes : un membre sans formule ni crédit, un membre suspendu (`suspended_until` futur), un membre à crédits.
-- [ ] Accent sombre : la salle 5ba est le seul thème du build. Pour le tester, changer temporairement la couleur primaire de la salle 5ba sur le staging (ex. `#1E3A8A`), relancer l'app, puis remettre `#C8F000`. Valeur d'origine à remettre : `#C8F000`. À faire seulement avec ton accord.
+- [ ] Un cours gratuit au nom long (deux lignes) et, si possible, une activité gratuite en accès libre (sans coach).
+- Accent sombre : **non testable sur ce build.** `preview-staging` est en mode salle unique et applique le thème Dopamine figé dans le code (`DOPAMINE_THEME`) ; `nexxia_gyms.primary_color` n'y est pas lu. L'accent sombre concerne l'app Viniz multi-salles ; il est couvert par les tests de contraste (`tests/coursGratuit.test.ts`).
 
-## 1. Planning, carte d'un cours gratuit
-- [ ] Pastille « GRATUIT » à côté du nom du cours, fond = accent de la salle, texte lisible.
-- [ ] Bouton info à droite de la carte ; il se touche facilement au pouce (≥ 44 px), sans ouvrir la fiche.
+## 1. Planning, carte d'un cours gratuit (disposition du 17/12, option 3)
+- [ ] Sous le titre : le coach sur sa ligne, puis « GRATUIT » suivi des places, sur la même ligne (à 320 pt, les places passent sous « GRATUIT »).
+- [ ] À droite : bouton info, cœur, flèche ; plus de jauge de places à droite.
+- [ ] Bouton info : il se touche facilement au pouce (≥ 44 px), sans ouvrir la fiche.
 - [ ] Toucher le reste de la carte ouvre la fiche, comme avant.
-- [ ] Cœur favori, jauge de places et chevron toujours visibles et utilisables ; rien ne déborde sur un nom de cours long.
+- [ ] Nom de cours long : le titre passe à la ligne (deux lignes au plus, puis « … ») ; rien ne passe sous le bouton info ni le cœur.
+- [ ] Cours gratuit terminé : ni « GRATUIT » ni bouton info ; « Terminé » sous le titre, places à droite.
+- [ ] Cours en cours : « En cours » sous le titre, après les places, jamais sur la ligne du titre.
 - [ ] Lecteur d'écran : la pastille est lue « Cours gratuit » ; le bouton info est lu comme un bouton « En savoir plus sur le cours gratuit ».
 - [ ] VoiceOver (iOS) : la carte gratuite est un seul élément ; le rotor « Actions » propose « En savoir plus sur le cours gratuit », qui ouvre le panneau ; double-toucher ouvre la fiche.
 - [ ] TalkBack (Android) : même parcours, le bouton info est atteignable (élément séparé ou action personnalisée).
-- [ ] Nom de cours long + pastille : la pastille reste visible, rien ne passe sous le cœur ni la jauge.
+
+## 1 bis. Planning, carte « Accès libre » d'une activité gratuite
+- [ ] « GRATUIT » sous la ligne « Accès libre » ; pastille des créneaux à droite, inchangée.
+- [ ] Carte dépliée : « GRATUIT » sous l'horaire de chaque créneau ; toucher un créneau ouvre sa fiche.
+- [ ] Activité payante en accès libre : aucune pastille, carte identique à avant.
+
+## 1 ter. Accueil et réservations
+- [ ] Accueil : « GRATUIT » en haut à gauche du visuel, à l'opposé du cœur ; avec « En cours », les deux pastilles côte à côte ; bouton « Réserver » inchangé.
+- [ ] Accueil, cours gratuit terminé : pas de pastille.
+- [ ] Réservations, onglet « À venir » : « GRATUIT » après le titre ; « Confirmé » et « Annuler » à leur place ; titre long sur deux lignes sans chevaucher la pastille.
+- [ ] Réservations, historique : « GRATUIT » après le titre ; le statut à droite reste entier.
+- [ ] Libellés accentués : « Terminé », « Confirmé », « À venir ».
 
 ## 2. Panneau du bas
 - [ ] S'ouvre depuis le bas, fond assombri derrière.
@@ -40,7 +55,8 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 - [ ] Membre non suspendu, fiche du cours gratuit : pas de ce message.
 
 ## 5. Cours payant inchangé (non-régression)
-- [ ] Planning : ni pastille ni bouton info, carte identique à la 1.2.4.
+- [ ] Planning : ni pastille ni bouton info ; places à droite comme en 1.2.4. Seul changement voulu : « Terminé », « En cours » ou « Annulé » sous le titre au lieu de sa droite.
+- [ ] Accueil et réservations : aucune pastille sur un cours payant.
 - [ ] Fiche : ni pastille, ni ligne tarif, ni encart ; bouton « Réserver » habituel.
 - [ ] Membre sans droits : la feuille de paiement s'ouvre comme avant.
 
@@ -53,13 +69,15 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 - [ ] Sentry staging : aucun événement `FREE_STATUS_CHANGED` ni `BOOKING_STATE_CHANGED` après ces essais.
 
 ## 7. Thèmes
-Pour chaque thème : accent clair (`#C8F000`, d'origine) puis accent sombre (temporaire, voir Préparation).
-- [ ] Pastille du planning, pastille du panneau, pastille de la fiche : texte lisible.
+Thème unique du build : Dopamine, accent `#C8F000` (voir Préparation pour l'accent sombre).
+- [ ] Pastilles (planning, « Accès libre », accueil, réservations, panneau, fiche) : texte lisible.
+- [ ] Pastille de l'accueil lisible sur une photo claire comme sur une photo sombre.
+- [ ] Pastille des réservations à venir lisible sur le fond sombre de la carte.
 - [ ] Bouton « Réserver gratuitement » : libellé lisible.
-- [ ] Encart de la fiche : texte lisible ; avec l'accent sombre, l'encart reste discret (sinon il prend la couleur des cartes, c'est le repli prévu).
+- [ ] Encart de la fiche : texte lisible sur son fond teinté.
 - [ ] Icône du bouton info visible sur la carte.
-- [ ] Couleur primaire de la salle 5ba remise à `#C8F000` à la fin.
 
 ## 8. Textes
 - [ ] Téléphone en anglais : tous les textes ci-dessus traduits, aucun texte français.
 - [ ] Aucun tiret long dans les textes.
+- [ ] Taille de texte agrandie dans les réglages du téléphone (un cran, puis le maximum) : rien ne se chevauche sur les cartes du planning, de l'accueil et des réservations. Non couvert par le calcul des largeurs.

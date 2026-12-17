@@ -9,6 +9,7 @@ import { ActivityImage } from '../shared/ActivityImage'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import { resolveActivityIcon } from '../../lib/activityIcons'
+import { FreeBadge } from '../schedule/FreeBadge'
 
 interface SessionCardProps {
   slot: HomeSlot
@@ -26,6 +27,8 @@ export function SessionCard({ slot, isFavorite, isBooked, isWaitlisted, onToggle
   // GYM-220 — icône choisie par le gérant (activities.icon), plus déduite du nom.
   const Icon = resolveActivityIcon(slot.icon)
   const displayStatus = getDisplayStatus(slot)
+  // GYM-435 (retours staging) — même règle que le planning : rien sur un cours terminé.
+  const showFree = slot.isFree && displayStatus !== 'completed'
 
   return (
     <Pressable
@@ -60,16 +63,21 @@ export function SessionCard({ slot, isFavorite, isBooked, isWaitlisted, onToggle
           <Heart size={18} color={isFavorite ? SEMANTIC.danger : tokens.onBackground} fill={isFavorite ? SEMANTIC.danger : 'none'} />
         </TouchableOpacity>
 
-        {/* Status badge — top left */}
+        {/* Haut à gauche, à l'opposé du cœur : « GRATUIT » puis l'état « En cours ».
+            `right-14` garde la ligne hors du cœur (36 px à `right-3`) ; les deux pastilles
+            sont courtes et passent à la ligne plutôt que de le chevaucher. */}
+        <View pointerEvents="box-none" className="absolute left-3 right-14 top-3 flex-row flex-wrap items-center gap-1.5">
+        {showFree ? <FreeBadge size="md" /> : null}
         {displayStatus === 'in_progress' && (
           // ⚠️ `SEMANTIC.onSignal` ET NON `tokens.onBackground` : le point et le libellé
           // sont posés sur la pastille VERTE, dont la couleur ne bouge pas. Chez une salle
           // claire, `onBackground` vaut une encre SOMBRE, illisible sur ce vert.
-          <View className="absolute left-3 top-3 flex-row items-center gap-1 rounded-full px-2.5 py-1" style={{ backgroundColor: SEMANTIC.success }}>
+          <View className="flex-row items-center gap-1 rounded-full px-2.5 py-1" style={{ backgroundColor: SEMANTIC.success }}>
             <View className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: SEMANTIC.onSignal }} />
             <Text className="font-dmsans-bold text-[10px]" style={{ color: SEMANTIC.onSignal }}>{t('planning.status.in_progress')}</Text>
           </View>
         )}
+        </View>
 
         {/* Activity info */}
         <View className="absolute bottom-3 left-4">
