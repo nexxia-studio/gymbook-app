@@ -47,20 +47,37 @@ check('gratuit + date illisible → faux', suspensionWaived(true, 'pas une date'
 check('gratuit + suspension à l’instant exact → faux', suspensionWaived(true, now.toISOString(), now) === false)
 check('payant + suspension future → faux', suspensionWaived(false, '2026-12-20T00:00:00Z', now) === false)
 
-console.log('Couleurs de l’encart')
-function lisible(label: string, accent: string, background: string, onBackground: string, surface = '#FFFFFF'): void {
-  const c = freeNoticeColors({ accent, background, surface, onBackground })
+console.log('Couleurs de l’encart (posé sur la page de la fiche)')
+type Jetons = { accent: string; page: string; surface: string; onSurface: string }
+function ratioDe(c: { background: string; ink: string }): number {
   const fond = parseHex(c.background), encre = parseHex(c.ink)
-  const ratio = fond && encre ? contrastRatio(encre, fond) : 0
+  return fond && encre ? contrastRatio(encre, fond) : 0
+}
+function lisible(label: string, j: Jetons): void {
+  const c = freeNoticeColors(j)
+
+  const ratio = ratioDe(c)
+
   check(label, ratio >= AA_TEXT, `contraste ${ratio.toFixed(2)}`)
 }
-lisible('accent clair, thème clair', '#C8F000', '#F5F4F0', '#111111')
-lisible('accent sombre, thème clair', '#1E3A8A', '#FFFFFF', '#111111')
-lisible('thème sombre', '#C8F000', '#111111', '#FFFFFF', '#1A1A1A')
-const repli = freeNoticeColors({ accent: 'zzz', background: '#FFFFFF', surface: '#EEEEEE', onBackground: '#111111' })
-check('couleur illisible → repli surface', repli.background === '#EEEEEE' && repli.ink === '#111111')
-const repli2 = freeNoticeColors({ accent: '#C8F000', background: 'nope', surface: '#EEEEEE', onBackground: '#111111' })
-check('fond illisible → repli surface', repli2.background === '#EEEEEE')
+lisible('couleurs de Dopamine (page claire, cartes blanches, encre sombre)',
+  { accent: '#C8F000', page: '#F5F4F0', surface: '#FFFFFF', onSurface: '#111111' })
+lisible('accent sombre, page claire', { accent: '#1E3A8A', page: '#FFFFFF', surface: '#FFFFFF', onSurface: '#111111' })
+lisible('thème sombre', { accent: '#C8F000', page: '#111111', surface: '#1A1A1A', onSurface: '#FFFFFF' })
+
+const dopamine = freeNoticeColors({ accent: '#C8F000', page: '#F5F4F0', surface: '#FFFFFF', onSurface: '#111111' })
+check('Dopamine : encart teinté, pas le repli', dopamine.background !== '#FFFFFF' && dopamine.ink === '#111111')
+
+// Page de ton moyen, encre blanche juste au-dessus de 4,5:1 : l'accent blanc fondu à 15 %
+// éclaircit le fond et fait passer l'encre sous le seuil → repli surface + onSurface.
+const limite = freeNoticeColors({ accent: '#FFFFFF', page: '#767676', surface: '#595959', onSurface: '#FFFFFF' })
+check('mélange sous 4,5:1 → repli sur la surface', limite.background === '#595959' && limite.ink === '#FFFFFF')
+check('mélange sous 4,5:1 → le repli reste lisible', ratioDe(limite) >= AA_TEXT, `contraste ${ratioDe(limite).toFixed(2)}`)
+
+const repli = freeNoticeColors({ accent: 'zzz', page: '#FFFFFF', surface: '#EEEEEE', onSurface: '#111111' })
+check('accent illisible → repli surface et encre onSurface', repli.background === '#EEEEEE' && repli.ink === '#111111')
+const repli2 = freeNoticeColors({ accent: '#C8F000', page: 'nope', surface: '#EEEEEE', onSurface: '#111111' })
+check('page illisible → repli surface', repli2.background === '#EEEEEE' && repli2.ink === '#111111')
 
 console.log(failures === 0 ? '\n✅ coursGratuit : tout passe' : `\n🔴 coursGratuit : ${failures} échec(s)`)
 process.exit(failures === 0 ? 0 : 1)

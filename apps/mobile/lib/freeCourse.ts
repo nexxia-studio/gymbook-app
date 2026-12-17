@@ -20,19 +20,26 @@ export function suspensionWaived(
   return Number.isFinite(t) && t > now.getTime()
 }
 
-/** Fond de l'encart « Ce cours est offert » : l'accent dilué dans le fond ; repli sur la
- *  surface si l'encre ne tient pas AA ou si une couleur est illisible. */
+/** Fond de l'encart « Ce cours est offert », posé sur la PAGE de la fiche (`tokens.page`).
+ *
+ *  ⚠️ `page` ET `onSurface`, PAS `background` ET `onBackground`. `background` porte la
+ *  bande d'en-tête (sombre chez Dopamine) et `onBackground` n'est garanti que sur elle :
+ *  fondre l'accent dedans donnerait un bloc sombre sur une page claire. `onSurface` est
+ *  l'encre garantie sur `surface` et `page` (resolveTheme).
+ *
+ *  L'accent est dilué à 15 % dans la page ; si `onSurface` n'y tient plus 4,5:1, ou si une
+ *  couleur est illisible, repli sur la carte (`surface` + `onSurface`). */
 export function freeNoticeColors(
-  tokens: Pick<ThemeTokens, 'accent' | 'background' | 'surface' | 'onBackground'>,
+  tokens: Pick<ThemeTokens, 'accent' | 'page' | 'surface' | 'onSurface'>,
 ): { background: string; ink: string } {
-  const repli = { background: tokens.surface, ink: tokens.onBackground }
+  const repli = { background: tokens.surface, ink: tokens.onSurface }
   const accent = parseHex(tokens.accent)
-  const fond = parseHex(tokens.background)
-  const encre = parseHex(tokens.onBackground)
+  const fond = parseHex(tokens.page)
+  const encre = parseHex(tokens.onSurface)
   if (!accent || !fond || !encre) return repli
   const melangee = melange(accent, fond, 0.15)
   if (contrastRatio(encre, melangee) >= AA_TEXT) {
-    return { background: toHex(melangee), ink: tokens.onBackground }
+    return { background: toHex(melangee), ink: tokens.onSurface }
   }
   return repli
 }
