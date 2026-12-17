@@ -1,15 +1,17 @@
 # Handoff — état courant
 
-**Dernière mise à jour** : 14/12/2026. Prod = `main` d4dffd1 (PR #391, 14/12). File complète : Linear.
+**Dernière mise à jour** : 17/12/2026. Prod = `main` 326ac74 (PR #412, 17/12, arbre identique à develop ef5a531). File complète : Linear.
 
 ## Où on en est
 - 1.2.4 publiée et clôturée (min_version 1.2.3 en prod).
 - En prod : GYM-409 (confinement), GYM-114, GYM-348, GYM-414 (vérifiée par le cockpit : policy « Avatar owner read », bucket `avatars` 5 Mo png/jpeg/webp, version 20261210160000 au registre), GYM-426, GYM-427 (14/12, mollie-connect-oauth v36, get-progression v23, recette `docs/recettes/gym-426-427-securite.md`). GYM-316 recetté.
+- **En prod le 17/12 (22:15–22:40) : GYM-410 (doublon de message gérant) et GYM-428 (cours gratuit).** Recette et résultats : `docs/recettes/prod-2026-12-18.md` ; sauvegarde des 4 RPC d'avant : `docs/recettes/prod-2026-12-18/sauvegarde/`. 6 migrations (20261216120000, 20261217100000 à 20261217140000) ; fonctions admin-send-push v6, confirm-waitlist v44, create-booking v58, admin-book-member v21, mark-attendance v21, cancel-booking v55, admin-stop-subscription v4 ; dashboard Vercel `dpl_93S1D5MnDRXA4icMiCHHmEAyfJHN`. Tests prod réussis (2, 2 bis, 3). Aucune activité gratuite en prod tant que Nico ne coche pas la case.
+- Écart à la règle 7 accordé pour cette mise en prod : migrations et fonctions avant la fusion vers main, depuis un worktree propre à ef5a531 (`/Users/Nexxia./gymbook-app-prod-1218`, branche `release/2026-12-18`). Le déploiement de fonctions en prod est bloqué pour Claude Code (`.claude/settings.json`) : c'est Antoine qui le lance.
 - F1 repose sur le verrou de salle active GYM-409 (garde = rôle + `profiles.gym_id`).
 - Supabase reste en Free jusqu'à la 2e salle (pas de GYM-101) : AUCUNE sauvegarde.
 - Dépôt GitHub privé depuis le 14/12 ; protection de `main` inactive (plan Free) : seul `.claude/settings.json` bloque le push direct.
 
-## GYM-428 cours gratuit (en cours, 16/12)
+## GYM-428 cours gratuit (en prod le 17/12)
 - Branche `feature/gym-428-cours-gratuit`, worktree `/Users/Nexxia./gymbook-app-gym428` (une autre session occupe le dépôt principal). Tâches 1 à 12 implémentées, relues, auditées ; arrêt avant `/qa`.
 - Aucune migration appliquée au staging : elles le seront après fusion dans develop, dans l'ordre de `docs/recettes/gym-428-cours-gratuit.md`.
 - Écart avec `.claude/rules/tests.md`, accordé par Antoine pour ce lot seulement : banc SQL `supabase/tests/gym428_cours_gratuit.sql` joué sur le staging dans une transaction BEGIN/ROLLBACK, données limitées à la salle 5ba, contrôle de non-persistance après chaque passage. Jamais sur la prod.
@@ -19,7 +21,7 @@
 
 ## GYM-435 cours gratuit, app membre 1.2.5 (en cours, 17/12)
 - Branche `feature/gym-435-cours-gratuit-mobile`, worktree `/Users/Nexxia./gymbook-app-gym435`. Spec, plan et check-list `recette-visuelle.md` dans `docs/features/gym-435-cours-gratuit-mobile/`.
-- Repli : l'app lit `activities(*)`, jamais `is_free` en nom de colonne ; sans la colonne (prod actuelle), le cours est traité comme payant. La 1.2.5 peut donc partir avant la migration GYM-428 en prod.
+- Repli : l'app lit `activities(*)`, jamais `is_free` en nom de colonne ; sans la colonne, le cours est traité comme payant. La colonne est en prod depuis le 17/12.
 - Arrêt prévu après PR vers develop : ni fusion ni build EAS sans GO d'Antoine (3 builds prévus : 1 `preview-staging`, 2 `production`).
 - Défaut antérieur relevé (non corrigé, hors lot) : la date de fin de suspension est formatée en `fr-BE` avec « à » en dur (`formatSuspensionDate`, ex-`SuspensionModal`). Un téléphone en anglais lit « ends on jeudi 31 décembre à 00:00 ». Fuseau = `GYM_TIMEZONE` (Bruxelles) commun à l'app, pas celui de la salle.
 - Reste à faire hors lot : traductions DE et NL des textes `free_course.*` (planning, panneau, fiche, messages) ; elles retombent sur le français.
@@ -44,4 +46,4 @@
 
 ## Où trouver quoi
 - Builds prod : profil `production` = Dopamine (`production-viniz` = Viniz, non concernée). Android : AAB à déposer à la main en piste production (envoi auto en 403).
-- Fonctions : `supabase functions deploy <fn> --project-ref <ref>` après fusion, prod sur GO d'Antoine ; les 10 fonctions important `_shared/notify.ts` embarquent l'ancienne version. Dérive : `scripts/drift-check` à relancer après la prod GYM-426/427 (`docs/ops/drift-check.md`). Mollie : clé de test, jamais la live.
+- Fonctions : `supabase functions deploy <fn> --project-ref <ref>` après fusion, prod sur GO d'Antoine ; les 10 fonctions important `_shared/notify.ts` embarquent l'ancienne version. Dérive : `scripts/drift-check` (`docs/ops/drift-check.md`) ; dernier passage le 17/12 après la prod GYM-410/428 : 0 dérive hors les 2 exceptions assumées. Mollie : clé de test, jamais la live.
