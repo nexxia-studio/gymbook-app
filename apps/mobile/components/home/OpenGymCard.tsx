@@ -27,6 +27,9 @@ import { WeekSlots } from '../session/WeekSlots'
 import { resolveActivityIcon } from '../../lib/activityIcons'
 import { availableSlotCount, formatAmplitudeHour, type OpenGymGroup } from '../../lib/openGymGroup'
 import type { HomeSlot } from '../../hooks/useHomeSchedule'
+import { FreeBadge } from '../schedule/FreeBadge'
+import { showFreeBadge, showFreeBadgeOnGroup } from '../../lib/freeCourse'
+import { getDisplayStatus } from '../../utils/slotStatus'
 
 interface OpenGymCardProps {
   group: OpenGymGroup<HomeSlot>
@@ -51,6 +54,9 @@ export function OpenGymCard({ group, onSelectSlot }: OpenGymCardProps) {
   // total de créneaux INDÉPENDANTS : un membre ne peut en réserver qu'un, à 8 places.
   // Le calcul est partagé (lib/openGymGroup) et reprend le prédicat des cartes normales.
   const available = availableSlotCount(group.slots)
+  // GYM-435 — même règle que la carte « Accès libre » du planning : pastille tant qu'un
+  // créneau du jour n'est pas terminé ; sur la carte dépliée, créneau par créneau.
+  const isFree = showFreeBadgeOnGroup(first.isFree, group.slots.map(getDisplayStatus))
 
   return (
     <View className="mb-4 overflow-hidden rounded-2xl shadow-sm" style={{ backgroundColor: tokens.surface }}>
@@ -58,10 +64,11 @@ export function OpenGymCard({ group, onSelectSlot }: OpenGymCardProps) {
         onPress={() => setExpanded((v) => !v)}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
+        // Le libellé est posé à la main : la pastille n'y entrerait pas d'elle-même.
         accessibilityLabel={`${group.activity} — ${t('open_gym.range', {
           from: formatAmplitudeHour(group.from),
           to: formatAmplitudeHour(group.to),
-        })}`}
+        })}${isFree ? `, ${t('free_course.badge_a11y')}` : ''}`}
         style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
       >
         <ActivityImage
@@ -73,6 +80,14 @@ export function OpenGymCard({ group, onSelectSlot }: OpenGymCardProps) {
           initialsSize={120}
         >
           <LinearGradient />
+
+          {/* GYM-435 — « GRATUIT » en haut à gauche du visuel, comme sur SessionCard. Pas de
+              cœur sur cette carte : la ligne va jusqu'à `right-3`. */}
+          {isFree ? (
+            <View pointerEvents="none" className="absolute left-3 right-3 top-3 flex-row">
+              <FreeBadge size="md" />
+            </View>
+          ) : null}
 
           <View className="absolute bottom-3 left-4">
             <View className="flex-row items-center gap-2">
@@ -138,6 +153,7 @@ export function OpenGymCard({ group, onSelectSlot }: OpenGymCardProps) {
               // date, c'est l'information qui manque pour choisir son créneau.
               dayLabel: `→ ${s.endTime}`,
               available: s.booked < s.capacity,
+              isFree: showFreeBadge(s.isFree, getDisplayStatus(s)),
             }))}
             selectedId=""
             onSelect={(id) => {

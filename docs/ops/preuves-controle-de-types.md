@@ -69,7 +69,7 @@ npx tsc --noEmit --listFiles | grep -v node_modules | wc -l   # → 164
 
 ---
 
-## 3. Fonctions Edge — `deno check` sur LES 35, pas sur les seules touchées
+## 3. Fonctions Edge — `deno check` sur TOUTES (39 au 16/12/2026), pas sur les seules touchées
 
 `deno check` est une **bonne** preuve : elle suit le graphe d'imports jusqu'à `_shared`
 (vérifié par injection délibérée d'une erreur de type), et elle **nomme le fichier**
@@ -84,7 +84,7 @@ fail=0
 for f in supabase/functions/*/index.ts; do
   deno check "$f" >/dev/null 2>&1 || { fail=$((fail+1)); echo "ECHEC: $f"; }
 done
-echo "en échec: $fail"   # → attendu : 0 sur 35
+echo "en échec: $fail"   # → attendu : 0 sur toutes (39 au 16/12/2026). La CI (GYM-362) le rejoue sur chaque PR.
 ```
 
 ---

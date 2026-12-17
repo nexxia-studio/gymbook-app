@@ -347,7 +347,27 @@ const config = {
     // et comme dans tous les blocs précédents aucun n'est annoncé, seul le PLANCHER l'est.
     // ⚠️ Les compteurs ont avancé depuis le bloc 1.2.3 (28 et 10 lus le 02/11) : plusieurs
     // builds 1.2.3 sont partis entre-temps, sur les deux plateformes.
-    version: '1.2.4',
+    //
+    // 1.2.5 — PATCH. La 1.2.4 est publiée et clôturée. Le train :
+    //
+    //  · GYM-435 — cours gratuit côté membre : pastille « GRATUIT » et panneau
+    //    d'explication au planning, tarif, encart et bouton « Réserver gratuitement » sur la
+    //    fiche, message de suspension levée pour le seul membre concerné. Messages pour
+    //    FREE_STATUS_CHANGED, BOOKING_STATE_CHANGED, SUSPENDED et PROFILE_UNAVAILABLE.
+    //    Lecture `activities(*)` : sans la colonne `is_free` (prod avant la migration
+    //    GYM-428), le cours est vu payant et rien ne casse.
+    //
+    //  · GYM-435 (retours du build staging) — pastille sous le titre au planning, sur
+    //    l'« Accès libre », l'accueil et les réservations ; rien sur un cours terminé.
+    //    « Terminé / En cours / Annulé » quitte la ligne du titre. Libellés français accentués.
+    //
+    // 🔴 COMPTEURS DISTANTS LUS PAR ANTOINE LE 17/12, DANS UN VRAI TERMINAL, PAS DÉDUITS :
+    //     eas build:version:get --platform ios     --profile production → 34
+    //     eas build:version:get --platform android --profile production → 17
+    // Le prochain build de production doit donc porter buildNumber ≥ 35 (iOS) et
+    // versionCode ≥ 18 (Android). `autoIncrement: true` s'en charge : ces nombres ne sont PAS
+    // déclarés ici, seul le PLANCHER l'est. Les builds `preview-staging` n'incrémentent pas.
+    version: '1.2.5',
     orientation: 'portrait' as const,
     icon: './assets/icon-dopamine.png',
     userInterfaceStyle: 'automatic' as const,

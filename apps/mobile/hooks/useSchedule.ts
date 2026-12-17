@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useActiveGymId } from '../lib/activeGym'
 import { groupDayEntries, type DayEntry } from '../lib/openGymGroup'
+import { mapScheduleRow } from '../lib/scheduleRow'
 import { getBookingHorizonDays, DEFAULT_HORIZON_DAYS } from '../lib/gymProfile'
 
 /**
@@ -38,6 +39,8 @@ export interface ScheduleSlot {
    * cours collectifs sous une carte « Open Gym ».
    */
   requiresCoach: boolean
+  /** GYM-435 — cours gratuit (`activities.is_free === true`). Base sans la colonne → false. */
+  isFree: boolean
 }
 
 export interface DaySection {
@@ -54,7 +57,7 @@ export interface DaySection {
 
 // GYM-241 / GYM-93 — `getGymMonday` remplace le `getMonday` local, qui lisait le fuseau
 // du TÉLÉPHONE. Les frontières de semaine se calculent sur l'horloge de la SALLE.
-import { formatTime, formatDateStr as formatDateStrTz, toLocalTime, getGymMonday } from '../utils/timezone'
+import { formatDateStr as formatDateStrTz, getGymMonday } from '../utils/timezone'
 
 function toDateStr(d: Date): string {
   return formatDateStrTz(d)
@@ -99,11 +102,14 @@ export function useSchedule() {
       const end = new Date(start)
       end.setDate(end.getDate() + days)
 
+      // ⚠️ GYM-435 — `activities(*)` et NON une liste de colonnes : une colonne inconnue
+      // (`is_free` absente de la prod avant GYM-428) donne un 400 PostgREST qui vide le
+      // planning en silence. Colonne absente → clé absente → payant (`isFreeActivity`).
       const { data, error } = await supabase
         .from('time_slots')
         .select(`
           id, activity_id, starts_at, ends_at, capacity, bookings_count,
-          activities(name, color, duration_min, icon, requires_coach),
+          activities(*),
           coaches(name)
         `)
         .eq('gym_id', gymId)
@@ -114,29 +120,7 @@ export function useSchedule() {
 
       if (error) throw error
 
-      setAllSlots((data ?? []).map((row: Record<string, unknown>) => {
-        const act = row.activities as Record<string, unknown> | null
-        const coach = row.coaches as Record<string, unknown> | null
-        const startsAt = row.starts_at as string
-        const localD = toLocalTime(startsAt)
-        return {
-          id: row.id as string,
-          activityId: row.activity_id as string,
-          startsAt: startsAt,
-          date: toDateStr(localD),
-          dayOfWeek: localD.getDay(),
-          time: formatTime(startsAt),
-          endTime: formatTime(row.ends_at as string),
-          activity: (act?.name as string) ?? 'Open Gym',
-          coach: (coach?.name as string) ?? '',
-          duration: (act?.duration_min as number) ?? 60,
-          capacity: row.capacity as number,
-          booked: (row.bookings_count as number) ?? 0,
-          color: (act?.color as string) ?? '#4ECDC4',
-          icon: (act?.icon as string | null) ?? null,
-          requiresCoach: (act?.requires_coach as boolean | undefined) ?? true,
-        }
-      }))
+      setAllSlots((data ?? []).map((row: Record<string, unknown>) => mapScheduleRow(row)))
     } catch (e) {
       console.error('Failed to fetch schedule', e)
     } finally {

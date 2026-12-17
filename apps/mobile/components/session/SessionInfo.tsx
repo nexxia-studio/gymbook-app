@@ -21,6 +21,8 @@ interface SessionInfoProps {
   coachPhoto?: string | null
   booked: number
   capacity: number
+  /** GYM-435 — cours gratuit : ligne « Tarif : Gratuit, 0 crédit ». */
+  isFree?: boolean
 }
 
 function InfoChip({ icon: Icon, label, photo }: {
@@ -45,7 +47,7 @@ function InfoChip({ icon: Icon, label, photo }: {
   )
 }
 
-export function SessionInfo({ time, endTime, coach, coachPhoto, booked, capacity }: SessionInfoProps) {
+export function SessionInfo({ time, endTime, coach, coachPhoto, booked, capacity, isFree = false }: SessionInfoProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
   const remaining = capacity - booked
@@ -82,6 +84,21 @@ export function SessionInfo({ time, endTime, coach, coachPhoto, booked, capacity
       <Text className="mt-1 font-dmsans text-[10px]" style={{ color: tokens.onBackgroundMuted }}>
         {remaining <= 0 ? t('home.full') : `${remaining} ${remaining === 1 ? 'place' : 'places'}`}
       </Text>
+
+      {isFree ? (
+        <View
+          className="mt-3 flex-row items-center justify-between"
+          accessible
+          accessibilityLabel={`${t('free_course.price_label')} : ${t('free_course.price_value')}`}
+        >
+          <Text className="font-dmsans text-sm" style={{ color: tokens.onSurfaceSecondary }}>
+            {t('free_course.price_label')}
+          </Text>
+          <Text className="font-dmsans-bold text-sm" style={{ color: tokens.onSurface }}>
+            {t('free_course.price_value')}
+          </Text>
+        </View>
+      ) : null}
     </View>
   )
 }

@@ -40,39 +40,7 @@
 import * as Sentry from '@sentry/react-native'
 import { supabase } from './supabase'
 import { captureEvent } from './analytics'
-
-/**
- * REFUS MÉTIER CONNUS — relevés dans supabase/functions/, pas inventés.
- *
- * ⚠️ CE QUI N'Y FIGURE PAS EST DÉLIBÉRÉ :
- *   · les échecs d'infrastructure (BOOKING_FAILED, DB_INSERT_FAILED, MOLLIE_ERROR,
- *     CONFIG_ERROR, INTERNAL_ERROR, PLAN_RESOLUTION_FAILED…) : ce sont des pannes, elles
- *     doivent alerter ;
- *   · les MISSING_* (paramètre absent) : le serveur les rend en 400, mais c'est L'APP qui
- *     a mal appelé. Un bug d'appel doit se voir, pas se taire.
- *
- * Ajouter un code ici, c'est décider qu'on ne veut plus en être averti. À faire seulement
- * quand le produit sait l'afficher au membre.
- */
-const EXPECTED_EDGE_CODES: ReadonlySet<string> = new Set([
-  // ── Réservation / liste d'attente ──
-  'SUSPENDED', 'PAYMENT_REQUIRED', 'NO_CREDIT', 'MAX_BOOKINGS_REACHED',
-  'BOOKING_LIMIT_REACHED', 'ALREADY_BOOKED', 'ALREADY_WAITLISTED', 'ALREADY_CANCELLED',
-  'BOOKING_NOT_FOUND', 'NOT_WAITLISTED', 'WAITLIST_EXPIRED',
-  'SLOT_NOT_FOUND', 'SLOT_CANCELLED', 'SLOT_PAST', 'SLOT_FULL', 'FULL',
-  'PHONE_REQUIRED',
-  // ── Formules, paiements, abonnements ──
-  'SUBSCRIPTION_ACTIVE', 'SUBSCRIPTION_ALREADY_ACTIVE', 'SUBSCRIPTION_PAST_DUE',
-  'SUBSCRIPTION_ENGAGED',
-  'PLAN_NOT_FOUND', 'PLAN_MISCONFIGURED', 'PLAN_ALREADY_USED',
-  'PLAN_NOT_ONE_TIME', 'PLAN_NOT_RECURRING',
-  'PLAN_PAYMENTS_DISABLED', 'PLAN_MEMBER_LIMIT', 'PLAN_ADMIN_LIMIT',
-  // ── Facture ──
-  'NOT_PAID', 'NO_EMAIL', 'NOT_FOUND',
-  // ── Accès ──
-  'UNAUTHORIZED', 'FORBIDDEN', 'WRONG_GYM', 'GYM_FORBIDDEN', 'MEMBER_MISMATCH',
-  'PROFILE_NOT_FOUND',
-])
+import { EXPECTED_EDGE_CODES, isExpectedEdgeFailure } from './edgeExpected'
 
 /**
  * 🔴 GYM-276 — PANNE RÉSEAU : UN CODE À PART, ET SURTOUT UN MESSAGE.
@@ -199,7 +167,7 @@ async function toEdgeError(fn: string, error: unknown): Promise<EdgeError> {
   // La règle du ticket, écrite telle quelle : 4xx + code connu = attendu. Tout le reste
   // part. Un 5xx portant par hasard un code connu reste une panne : le test de statut
   // vient EN PREMIER.
-  const expected = status >= 400 && status < 500 && EXPECTED_EDGE_CODES.has(code)
+  const expected = isExpectedEdgeFailure(status, code)
 
   return new EdgeError({
     fn,

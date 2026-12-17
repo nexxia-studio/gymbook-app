@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { captureEvent } from '../lib/analytics'
 import { tryEdgeInvoke } from '../lib/edgeInvoke'
+import { isFreeActivity } from '../lib/freeCourse'
 
 // GYM-178 — valeurs RÉELLES de bookings.status en base (mapRow caste le statut brut).
 // L'ancienne valeur 'noshow' (sans underscore) était morte : la DB écrit 'no_show', jamais
@@ -23,6 +24,8 @@ export interface Booking {
   bookedAt: string
   waitlistNotifiedAt: string | null
   waitlistConfirmationDeadline: string | null
+  /** GYM-435 — activities.is_free. Clé absente (base sans la colonne) → payant. */
+  isFree: boolean
 }
 
 interface BookingState {
@@ -39,7 +42,7 @@ interface BookingState {
   // GYM-387 (suite) — `message` accompagne PHONE_REQUIRED : c'est le texte du serveur.
   createBooking: (slotId: string) => Promise<{ status: string; code?: string; position?: number; suspended_until?: string | null; limit?: number; message?: string }>
   cancelBooking: (slotId: string) => Promise<{ noshow?: { level: string; hours?: number } } | void>
-  confirmWaitlist: (bookingId: string) => Promise<{ confirmed: boolean; code?: string }>
+  confirmWaitlist: (bookingId: string) => Promise<{ confirmed: boolean; code?: string; suspended_until?: string | null }>
   fetchBookings: (userId: string) => Promise<void>
   clearPromotion: () => void
   isBooked: (slotId: string) => boolean
@@ -199,7 +202,8 @@ export const useBookingStore = create<BookingState>((set, get) => ({
         // et la liste affichée doit refléter l'état réel avant que le membre ne réessaie.
         const { data: { user } } = await supabase.auth.getUser()
         if (user) get().fetchBookings(user.id)
-        return { confirmed: false, code: res.error.code }
+        const until = res.error.body?.suspended_until
+        return { confirmed: false, code: res.error.code, suspended_until: typeof until === 'string' ? until : null }
       }
 
       const data = res.data
@@ -247,7 +251,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       const slotIds = [...new Set(rawBookings.map((b) => b.slot_id))]
       const { data: rawSlots } = await supabase
         .from('time_slots')
-        .select('id, starts_at, ends_at, capacity, bookings_count, activities(name, color, image_url), coaches(name)')
+        .select('id, starts_at, ends_at, capacity, bookings_count, activities(*), coaches(name)')
         .in('id', slotIds)
 
       // Step 3: combine and split
@@ -275,6 +279,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
           bookedAt: row.booked_at ?? '',
           waitlistNotifiedAt: row.waitlist_notified_at ?? null,
           waitlistConfirmationDeadline: row.waitlist_confirmation_deadline ?? null,
+          isFree: isFreeActivity(act),
         }
       }
 

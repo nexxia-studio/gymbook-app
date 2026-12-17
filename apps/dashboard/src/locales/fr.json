@@ -309,6 +309,8 @@
     "week_of": "{{start}} — {{end}}",
     "empty": "Aucun créneau cette semaine",
     "empty_day": "Aucun créneau ce jour",
+    "free_badge": "Gratuit",
+    "tariff": "Tarif",
     "slot_detail": "Détail du créneau",
     "date": "Date",
     "time": "Horaire",
@@ -568,7 +570,7 @@
       "summary": {
         "noshow_count_one": "{{count}} absence au compteur",
         "noshow_count_other": "{{count}} absences au compteur",
-        "last_absence": "Dernière absence le {{date}}",
+        "last_incident": "Dernier incident le {{date}}",
         "current": "Sanction en cours : {{origin}}, posée le {{date}}",
         "prior_lifts_one": "{{count}} levée déjà accordée à ce membre",
         "prior_lifts_other": "{{count}} levées déjà accordées à ce membre"
@@ -586,7 +588,8 @@
       "sent": "Message envoyé.",
       "no_token": "Message envoyé dans l'app. Ce membre n'a pas activé les notifications : il le verra à sa prochaine ouverture.",
       "plan_off": "Message envoyé dans l'app. Ton offre n'inclut pas les notifications sur téléphone.",
-      "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir."
+      "push_failed": "Message envoyé dans l'app. La notification n'a pas pu partir.",
+      "already_sent": "Message déjà envoyé."
     },
     "add_member": "Ajouter un membre",
     "add": {
@@ -1061,6 +1064,9 @@
       "overbook_min": "Le dépassement ne peut pas être négatif",
       "overbook_max": "Maximum 20 places de dépassement"
     },
+    "is_free": "Cours gratuit (0 crédit)",
+    "is_free_hint": "Réservable par tout membre de la salle, sans abonnement ni crédit. Les absences et annulations tardives ne comptent pas.",
+    "is_free_warning": "Les réservations déjà prises ne sont pas recalculées. Les absences et annulations tardives passées sont traitées selon le nouveau réglage pour la remise à zéro du compteur.",
     "requires_coach": "Cette activité nécessite un coach",
     "requires_coach_hint": "Décochez pour les créneaux en accès libre, sans encadrement (Open Gym).",
     "hidden_in_planning": "Masquer par défaut dans le planning",
@@ -1353,6 +1359,7 @@
     "NO_CREDIT": "{{name}} n'a plus de crédit. Vends-lui une séance depuis sa fiche avant de l'ajouter.",
     "ALREADY_BOOKED": "{{name}} est déjà inscrit à ce cours.",
     "SLOT_CANCELLED": "Ce cours est annulé.",
+    "FREE_STATUS_CHANGED": "Ce cours n'est plus gratuit. Rafraîchis le planning avant de réessayer.",
     "SLOT_TOO_OLD": "Ce cours est trop ancien pour être pointé.",
     "BOOKING_NOT_FOUND": "Cette réservation n'existe plus. Rafraîchis le planning.",
     "SLOT_NOT_FOUND": "Ce cours n'existe plus. Rafraîchis le planning.",

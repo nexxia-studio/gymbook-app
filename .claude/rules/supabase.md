@@ -22,6 +22,7 @@ paths:
 - `bookings.booked_at` est immuable (trigger).
 - Écritures argent et sièges : RPC atomiques `SECURITY DEFINER` avec `FOR UPDATE` (`create_booking_atomic`, `debit_credit_fifo`, `promote_waitlist_atomic`), `EXECUTE` réservé à `service_role`. `REVOKE` en nommant `PUBLIC`, `anon` et `authenticated` séparément (les DEFAULT PRIVILEGES les accordent). Test : `has_function_privilege('anon', 'public.fn(type)', 'EXECUTE')` doit renvoyer false.
 - `verify_jwt=true` n'est PAS une autorisation (la clé anon passe). Webhooks Mollie en `verify_jwt=false` (signature / relecture API), fonctions `create-*` en `true` + contrôle explicite du rôle et du `gym_id`.
+- Une fonction en clé service qui lit member_id ou gym_id du corps vérifie l'appartenance via member_gyms, et le rôle de l'appelant, avant toute lecture (GYM-427).
 - Mollie : `startDate` toujours explicite (sinon prélèvement dès J0), `profileId` obligatoire, `metadata.plan_id` (UUID). Ne JAMAIS passer un abonnement récurrent en `expired` par SQL : l'annulation passe par l'API Mollie, sinon Mollie continue de prélever.
 - Migrations : vérifier la présence par `supabase_migrations.schema_migrations.name` (le MCP réestampille la version). Un commentaire « NON DÉPLOYÉE » peut mentir : vérifier en base.
 - Fonctions : déployer APRÈS la fusion de la PR et un `git pull` de la branche cible. Sinon c'est l'ancienne version qui part.

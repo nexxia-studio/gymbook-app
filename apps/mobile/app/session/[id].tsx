@@ -1,5 +1,6 @@
+import * as Sentry from '@sentry/react-native'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, Alert, AppState } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, Alert, AppState, Platform } from 'react-native'
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router'
 import { useTranslation } from 'react-i18next'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -15,6 +16,7 @@ import { MaxBookingsModal } from '../../components/session/MaxBookingsModal'
 import { SuspensionModal } from '../../components/session/SuspensionModal'
 import { PaymentRequiredSheet } from '../../components/session/PaymentRequiredSheet'
 import { useBookingStore } from '../../stores/useBookingStore'
+import { outcomeForCode, formatSuspensionDate } from '../../lib/bookingOutcome'
 import { NETWORK_OFFLINE_CODE } from '../../lib/edgeInvoke'
 import { captureEvent } from '../../lib/analytics'
 import { useGymProfile } from '../../hooks/useGymProfile'
@@ -56,6 +58,8 @@ import { lireStatutPaiement } from '../../lib/paymentLookup'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { CrossGymInterstitial } from '../../components/gym/CrossGymInterstitial'
 import { raiseNotMemberNotice } from '../../lib/activeGymSession'
+import { FreeCourseNotice } from '../../components/session/FreeCourseNotice'
+import { isFreeActivity, suspensionWaived } from '../../lib/freeCourse'
 
 export default function SessionDetail() {
   const { tokens } = useTheme()
@@ -75,9 +79,10 @@ export default function SessionDetail() {
     duration: string
     capacity: string
     booked: string
+    isFree?: string
   }>()
 
-  const { createBooking, cancelBooking, confirmWaitlist, favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
+  const { createBooking, cancelBooking, confirmWaitlist, fetchBookings, favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
 
   // GYM-216 — identité de la salle (nom + adresse d'exploitation), lue en base.
   const gym = useGymProfile()
@@ -121,10 +126,19 @@ export default function SessionDetail() {
 
   const { activity, description, imageUrl, activityColor, icon, date, time, endTime, coach, coachPhoto, duration, capacity } = slotData
 
+  // GYM-435 — cours gratuit. Initialisé par le paramètre du planning (pas de clignotement),
+  // puis corrigé par le fetch ; absent (accueil, notifications) → payant jusqu'au fetch.
+  const [isFree, setIsFree] = useState(params.isFree === '1')
+  const suspendedUntil = useAuthStore((s) => s.profile?.suspendedUntil ?? null)
+  const waived = suspensionWaived(isFree, suspendedUntil, new Date())
   const [bookedCount, setBookedCount] = useState(slotData.booked)
   const [loading, setLoading] = useState(false)
   const [bookingModalVisible, setBookingModalVisible] = useState(false)
   const [cancelModalVisible, setCancelModalVisible] = useState(false)
+  // GYM-435 — valeur À JOUR pour le filet d'alerte : `handleCancel` reprend la main après
+  // un `await`, avec la fermeture de son rendu ; l'état lu là serait périmé.
+  const cancelModalVisibleRef = useRef(false)
+  cancelModalVisibleRef.current = cancelModalVisible
   const [maxBookingsVisible, setMaxBookingsVisible] = useState(false)
   // GYM-196 — limite renvoyée par le serveur (configurable par salle), jamais devinée.
   const [maxBookingsLimit, setMaxBookingsLimit] = useState<number | undefined>(undefined)
@@ -171,17 +185,14 @@ export default function SessionDetail() {
   // Rien ne vérifiait que le créneau appartenait à la salle ACTIVE : un lien profond vers
   // un créneau d'une autre salle l'affichait sous la marque de la sienne. La requête ramène
   // désormais `gym_id`, et `useCrossGymGuard` tranche — interstitiel, refus, ou rien.
-  useEffect(() => {
-    if (!slotId) return
-    setBookingModalVisible(false)
-    setCancelModalVisible(false)
-
-    async function loadSlot() {
+  // GYM-435 — extraits du useEffect en useCallback, comportement inchangé : les codes serveur
+  // FREE_STATUS_CHANGED et BOOKING_STATE_CHANGED rechargent la fiche ou la réservation.
+  const loadSlot = useCallback(async () => {
       const { data } = await supabase
         .from('time_slots')
         .select(`
           id, gym_id, activity_id, starts_at, ends_at, capacity, bookings_count, status,
-          activities(name, duration_min, description, image_url, color, icon),
+          activities(*),
           coaches(name, photo_url)
         `)
         .eq('id', slotId)
@@ -199,6 +210,7 @@ export default function SessionDetail() {
           image_url: string | null
           color: string | null
           icon: string | null
+          is_free?: unknown
         } | null
         // 🔴 22/09 — `photo_url` EST ENFIN DEMANDÉE. La colonne existait, le dashboard la
         // remplit, et aucune des trois requêtes de l'app ne l'avait jamais réclamée.
@@ -224,11 +236,13 @@ export default function SessionDetail() {
           capacity: data.capacity,
           booked: data.bookings_count ?? 0,
         })
+        setIsFree(isFreeActivity(act))
         setBookedCount(data.bookings_count ?? 0)
       }
-    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotId])
 
-    async function checkExistingBooking() {
+  const checkExistingBooking = useCallback(async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setBookingState('available'); return }
 
@@ -247,14 +261,20 @@ export default function SessionDetail() {
       if (existing?.status === 'confirmed') setBookingState('confirmed')
       else if (existing?.status === 'waitlisted') setBookingState('waitlisted')
       else setBookingState('available')
-    }
-
-    loadSlot()
-    checkExistingBooking()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotId])
 
+  useEffect(() => {
+    if (!slotId) return
+    setBookingModalVisible(false)
+    setCancelModalVisible(false)
+    loadSlot()
+    checkExistingBooking()
+  }, [slotId, loadSlot, checkExistingBooking])
+
   const isFull = bookedCount >= capacity
+  // GYM-435 — « Réserver gratuitement » : cours gratuit, action de réservation simple (pas complet,
+  // pas de retour d'achat à confirmer).
+  const bookFree = isFree && !isFull && !intentionArmee
   // `favorites` in deps so the heart reflects motif membership after changes
   const isFav = useMemo(
     () => isFavorite({ activityId: slotData.activityId, startsAt: slotData.startsAt }),
@@ -554,6 +574,13 @@ export default function SessionDetail() {
       annoncerTelephoneRequis(result.message)
       return
     }
+    // GYM-435 — FREE_STATUS_CHANGED : le cours a changé de statut gratuit, on le dit puis on relit la fiche.
+    const outcome = outcomeForCode(result.code)
+    if (outcome) {
+      Alert.alert(t(outcome.titleKey), t(outcome.messageKey))
+      if (outcome.reload === 'slot') await loadSlot()
+      return
+    }
     if (result.status === 'error') return // generic error, logged in store
 
     if (result.status === 'waitlisted') {
@@ -576,7 +603,7 @@ export default function SessionDetail() {
     setBookedCount((c) => c + 1)
     setBookingState('confirmed')
     setBookingModalVisible(true)
-  }, [slotId, createBooking, intentionArmee, isFull, rafraichirDroits, reprendreAchat, annoncerTelephoneRequis, t])
+  }, [slotId, createBooking, intentionArmee, isFull, rafraichirDroits, reprendreAchat, annoncerTelephoneRequis, loadSlot, t])
 
   // ╔═══════════════════════════════════════════════════════════════════════════════════╗
   // ║  🔴 GYM-379 (09/11) — « PAYER ET RÉSERVER » : LA FICHE RÉSERVE D'ELLE-MÊME        ║
@@ -874,6 +901,39 @@ export default function SessionDetail() {
     return () => sub.remove()
   }, [intentionArmee, ecranVisible, relireIntention, rafraichirDroits])
 
+  // GYM-435 — alerte à présenter APRÈS la fermeture de CancelModal. Sur iOS, une alerte et une
+  // modale présentées dans le même tour se disputent la présentation (voir l'intention de
+  // paiement plus haut, et PurchaseConsentSheet dans profile/subscription.tsx) : on attend
+  // `Modal.onDismiss`, avec un filet de 2 s si UIKit ne le dit pas. Android n'appelle jamais
+  // `onDismiss` : le filet y sert de mécanisme.
+  const alerteApresFermetureRef = useRef<(() => void) | null>(null)
+  const filetAlerteRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const jouerAlerteEnAttente = useCallback(() => {
+    if (filetAlerteRef.current) { clearTimeout(filetAlerteRef.current); filetAlerteRef.current = null }
+    const f = alerteApresFermetureRef.current
+    alerteApresFermetureRef.current = null
+    f?.()
+  }, [])
+  const alerterApresFermeture = useCallback((f: () => void) => {
+    alerteApresFermetureRef.current = f
+    if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current)
+    // iOS, modale encore ouverte : `onDismiss` DOIT arriver. Si le filet part quand même, on
+    // le dit à Sentry (comme PurchaseConsentSheet). Modale déjà fermée (« Garder » touché
+    // pendant la requête) : le filet est alors le chemin normal, pas de signal.
+    const signaler = Platform.OS === 'ios' && cancelModalVisibleRef.current
+    filetAlerteRef.current = setTimeout(() => {
+      if (signaler) {
+        Sentry.captureMessage('CancelModal: onDismiss jamais reçu, filet de 2 s déclenché', {
+          level: 'error',
+          tags: { screen: 'session_detail', platform: Platform.OS },
+        })
+      }
+      jouerAlerteEnAttente()
+    }, Platform.OS === 'ios' ? 2000 : 400)
+    setCancelModalVisible(false)
+  }, [jouerAlerteEnAttente])
+  useEffect(() => () => { if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current) }, [])
+
   const handleCancel = useCallback(async () => {
     // 🔴 GYM-276 — `cancelBooking` LÈVE (EdgeError) et RIEN ne l'attrapait : hors ligne,
     // l'annulation produisait une promesse rejetée non gérée, la modale restait ouverte et
@@ -883,6 +943,16 @@ export default function SessionDetail() {
       await cancelBooking(slotId)
     } catch (e) {
       const code = (e as { code?: string } | null)?.code
+      // GYM-435 — la réservation a changé côté serveur : message, puis relecture de la fiche.
+      const outcome = outcomeForCode(code)
+      if (outcome) {
+        alerterApresFermeture(() => Alert.alert(t(outcome.titleKey), t(outcome.messageKey)))
+        await checkExistingBooking()
+        await loadSlot()
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) void fetchBookings(user.id)
+        return
+      }
       Alert.alert(
         code === NETWORK_OFFLINE_CODE ? t('common.offline_title') : t('common.error'),
         code === NETWORK_OFFLINE_CODE ? t('common.offline_message') : t('session.cancel_failed'),
@@ -895,7 +965,7 @@ export default function SessionDetail() {
     setWaitlistNotifiedAt(null)
     setWaitlistConfirmationDeadline(null)
     setCancelModalVisible(false)
-  }, [slotId, cancelBooking, t])
+  }, [slotId, cancelBooking, checkExistingBooking, loadSlot, fetchBookings, alerterApresFermeture, t])
 
   const handleConfirmWaitlist = useCallback(async () => {
     if (!existingBookingId) return
@@ -925,8 +995,16 @@ export default function SessionDetail() {
       setExistingBookingId(null)
       setWaitlistNotifiedAt(null)
       setWaitlistConfirmationDeadline(null)
+      return
     }
-  }, [existingBookingId, confirmWaitlist, t])
+
+    // GYM-435 — SUSPENDED, PROFILE_UNAVAILABLE, FREE_STATUS_CHANGED : message, et fiche relue si besoin.
+    const outcome = outcomeForCode(result.code, formatSuspensionDate(result.suspended_until))
+    if (outcome) {
+      Alert.alert(t(outcome.titleKey), t(outcome.messageKey, outcome.params))
+      if (outcome.reload === 'slot') await loadSlot()
+    }
+  }, [existingBookingId, confirmWaitlist, loadSlot, t])
 
   const isNotified = (() => {
     if (bookingState !== 'waitlisted' || waitlistNotifiedAt === null) return false
@@ -992,6 +1070,7 @@ export default function SessionDetail() {
           onBack={() => router.back()}
           isFavorite={isFav}
           onToggleFavorite={toggleFav}
+          isFree={isFree}
         />
 
         {/* Info chips + progress */}
@@ -1002,9 +1081,12 @@ export default function SessionDetail() {
           coachPhoto={coachPhoto}
           booked={bookedCount}
           capacity={capacity}
+          isFree={isFree}
         />
 
         <View className="h-2" />
+
+        {isFree ? <FreeCourseNotice showSuspensionWaived={waived} /> : null}
 
         {/* Description — GYM-216 : activities.description. Le composant ne rend rien
             si elle est vide ; l'espaceur suit la même condition pour ne pas laisser
@@ -1192,13 +1274,13 @@ export default function SessionDetail() {
               // ⚠️ `bg-orange-500` VAUT EXACTEMENT #F97316, c'est-à-dire `SEMANTIC.warning` — ce
               // n'est pas une approximation mais la MÊME valeur, donc une migration licite
               // (règle absolue de 286b : on ne migre que sur une égalité exacte).
-              style={{ backgroundColor: isFull ? SEMANTIC.warning : tokens.actionBg }}
+              style={{ backgroundColor: isFull ? SEMANTIC.warning : bookFree ? tokens.accent : tokens.actionBg }}
               className="rounded-xl px-6 py-3.5"
             >
               {loading ? (
-                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: tokens.onAction }}>...</Text>
+                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: bookFree ? tokens.onAccent : tokens.onAction }}>...</Text>
               ) : (
-                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: isFull ? '#FFFFFF' : tokens.onAction }}>
+                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: isFull ? '#FFFFFF' : bookFree ? tokens.onAccent : tokens.onAction }}>
                   {/* GYM-352 — « CONFIRMER MA RÉSERVATION » quand le membre revient d'un
                       achat fait POUR CE COURS. Le geste reste le même (handleBook, donc
                       create_booking_atomic inchangé) ; c'est le libellé qui cesse de
@@ -1206,6 +1288,8 @@ export default function SessionDetail() {
                       libellé de liste d'attente : il prime, c'est l'état du cours. */}
                   {isFull
                     ? t('session.waitlist').toUpperCase()
+                    : bookFree
+                      ? t('free_course.book_free').toUpperCase()
                     : intentionArmee
                       ? t('session.confirm_booking').toUpperCase()
                       : t('session.enroll').toUpperCase()}
@@ -1271,6 +1355,7 @@ export default function SessionDetail() {
         isLate={isLateCancellation}
         onConfirm={handleCancel}
         onClose={() => setCancelModalVisible(false)}
+        onDismissed={jouerAlerteEnAttente}
       />
 
       <MaxBookingsModal

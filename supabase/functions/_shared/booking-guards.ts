@@ -158,20 +158,194 @@ export async function hasAvailableCredits(
  * le plafond lu est celui de la salle du créneau, mais le décompte n'est pas restreint
  * (un membre n'appartient qu'à une salle — profiles.gym_id est unique et immuable
  * depuis GYM-203).
+ *
+ * GYM-428 (Q1) — les réservations dont l'activité est GRATUITE ne comptent pas : un membre
+ * qui a réservé le running du 26/12 ne doit pas être bloqué sur un cours payant.
+ * « Gratuit » = `activityIsFree(activité, salle du créneau)`, donc le filtre de salle est
+ * celui de la règle commune (activité d'une autre salle = payante). PostgREST ne sait pas
+ * comparer `activities.gym_id` à `time_slots.gym_id` dans un filtre : on lit les lignes
+ * (statut, date et membre filtrés comme avant) et on écarte les gratuites ici. Le volume
+ * est celui des réservations à venir d'UN membre, donc petit.
+ * // raccourci: lecture des lignes au lieu d'un count head (limite PostgREST de 1000 lignes,
+ * // sans objet pour les réservations à venir d'un membre) — à revoir si un plafond > 1000 existe.
  */
 export async function countFutureConfirmedBookings(
   supabase: SupabaseClient,
   memberId: string,
 ): Promise<number> {
-  const { count } = await supabase
+  const { data, error } = await supabase
     .from('bookings')
-    .select('id, time_slots!inner(starts_at)', { count: 'exact', head: true })
+    .select('id, time_slots!inner(starts_at, gym_id, activities(is_free, gym_id))')
     .eq('member_id', memberId)
     .eq('status', 'confirmed')
     .gte('time_slots.starts_at', new Date().toISOString())
 
-  return count ?? 0
+  // Repli déployé conservé : lecture en échec → 0 (plafond non appliqué). Mais on le dit.
+  if (error) console.error('[booking-guards] countFutureConfirmedBookings read failed', { memberId, message: error.message })
+
+  const rows = (data ?? []) as { time_slots: unknown }[]
+  return rows.filter((row) => {
+    const ts = one(row.time_slots) as { gym_id?: string; activities?: unknown } | null
+    return !activityIsFree(ts?.activities, ts?.gym_id)
+  }).length
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// GYM-428 — COURS GRATUIT
+// ════════════════════════════════════════════════════════════════════════════════════════
+// Le caractère gratuit vient TOUJOURS du serveur : lu sur l'activité du créneau, filtré sur
+// la salle du créneau. Aucun paramètre client. Une lecture manquante, une activité absente
+// ou d'une autre salle = cours PAYANT (on ne lève jamais une garde sur un doute).
+// Les gardes levées sont rejouées par la RPC sous verrou via `p_expect_free = true` : si
+// l'activité n'est plus gratuite à ce moment, la RPC répond `not_free` sans rien écrire.
+
+// Un embed to-one est typé en tableau par le client généré, objet unique à l'exécution.
+function one(value: unknown): unknown {
+  return Array.isArray(value) ? value[0] ?? null : value ?? null
+}
+
+/**
+ * Règle unique du « gratuit » : `is_free === true` STRICT et activité de la salle donnée.
+ * Sert à la lecture du créneau ET au décompte du plafond.
+ */
+export function activityIsFree(activity: unknown, gymId: string | undefined | null): boolean {
+  const a = one(activity) as { is_free?: unknown; gym_id?: unknown } | null
+  return a?.is_free === true && !!gymId && a.gym_id === gymId
+}
+
+/**
+ * Lit le créneau puis le caractère gratuit de son activité, en deux requêtes : le filtre
+ * `activities.gym_id = time_slots.gym_id` ne s'exprime pas en embed PostgREST.
+ *
+ * `extraColumns` : constante de l'appelant, jamais une entrée utilisateur (elle est insérée
+ * telle quelle dans le select). Colonnes propres à l'appelant (`starts_at, capacity, activities(name)…`) ;
+ * `id, gym_id, activity_id` sont toujours lues. Créneau introuvable → `{ slot: null,
+ * isFree: false }`. Erreur de lecture de l'activité → payant.
+ */
+export async function readSlotForBooking(
+  supabase: SupabaseClient,
+  slotId: string,
+  extraColumns = '',
+  // deno-lint-ignore no-explicit-any
+): Promise<{ slot: any | null; isFree: boolean }> {
+  const columns = ['id', 'gym_id', 'activity_id', extraColumns.trim()].filter(Boolean).join(', ')
+  const { data: slot, error: slotError } = await supabase
+    .from('time_slots')
+    .select(columns)
+    .eq('id', slotId)
+    .single()
+
+  // Repli conservé : créneau illisible = introuvable (l'appelant répond 404). Mais on le dit.
+  if (slotError) console.error('[booking-guards] readSlotForBooking slot read failed', { slotId, message: slotError.message })
+  if (!slot) return { slot: null, isFree: false }
+
+  // deno-lint-ignore no-explicit-any
+  const { gym_id: gymId, activity_id: activityId } = slot as any
+  if (!activityId || !gymId) return { slot, isFree: false }
+
+  const { data: activity, error } = await supabase
+    .from('activities')
+    .select('id, gym_id, is_free')
+    .eq('id', activityId)
+    .eq('gym_id', gymId)
+    .maybeSingle()
+
+  if (error) console.error('[booking-guards] readSlotForBooking activity read failed (treated as paid)', { slotId, message: error.message })
+
+  return { slot, isFree: !error && activityIsFree(activity, gymId) }
+}
+
+export interface BookingGuards {
+  /** SUSPENDED (no-show) */
+  suspended: boolean
+  /** MAX_BOOKINGS_REACHED (plafond de réservations à venir) */
+  maxBookings: boolean
+  /** lecture abonnement / crédits (hasAccessRights, hasAvailableCredits) */
+  accessRights: boolean
+  /** PAYMENT_REQUIRED (402) */
+  paymentRequired: boolean
+  /** PHONE_REQUIRED (Q3 : gardée sur un cours gratuit) */
+  phone: boolean
+  /** ALREADY_BOOKED / ALREADY_WAITLISTED */
+  duplicate: boolean
+  /** à passer tel quel en `p_expect_free` : vrai dès qu'une garde est sautée */
+  expectFree: boolean
+}
+
+/**
+ * Quelles gardes s'appliquent. Gratuit : SUSPENDED, plafond, droits/crédits et
+ * PAYMENT_REQUIRED sautés ; téléphone et doublon gardés. L'authentification et la capacité
+ * ne dépendent jamais de ce helper (toujours appliquées, la capacité par la RPC).
+ */
+export function bookingGuardsFor(input: { isFree: boolean }): BookingGuards {
+  const free = input.isFree === true
+  return {
+    suspended: !free,
+    maxBookings: !free,
+    accessRights: !free,
+    paymentRequired: !free,
+    phone: true,
+    duplicate: true,
+    expectFree: free,
+  }
+}
+
+function assertExpectFreeInvariant(g: BookingGuards): void {
+  const skipped = !g.suspended || !g.maxBookings || !g.accessRights || !g.paymentRequired
+  if (skipped && g.expectFree !== true) {
+    throw new Error('GYM-428: garde sautée sans expectFree : refus de construire les paramètres RPC')
+  }
+}
+
+/**
+ * Paramètres de `create_booking_atomic`. INVARIANT (audit sécurité) : toute garde sautée
+ * ⇒ `p_expect_free === true` ; des gardes incohérentes lèvent une erreur. `p_allow_overbook`
+ * n'est posé que par admin-book-member (qui passe `allowOverbook`).
+ */
+export function buildCreateBookingRpcParams(input: {
+  memberId: string
+  slotId: string
+  gymId: string
+  hasSubscription: boolean
+  existingBookingId: string | null
+  guards: BookingGuards
+  allowOverbook?: boolean
+}): Record<string, unknown> {
+  assertExpectFreeInvariant(input.guards)
+  const params: Record<string, unknown> = {
+    p_member_id: input.memberId,
+    p_slot_id: input.slotId,
+    p_gym_id: input.gymId,
+    // Audit : droits non lus (accessRights false) ⇒ jamais `true` ici, sinon la RPC croirait
+    // à un abonnement qu'on n'a pas vérifié.
+    p_has_subscription: input.guards.accessRights ? input.hasSubscription : false,
+    p_existing_booking_id: input.existingBookingId,
+    p_expect_free: input.guards.expectFree,
+  }
+  if (input.allowOverbook !== undefined) params.p_allow_overbook = input.allowOverbook
+  return params
+}
+
+/** Paramètres de `promote_waitlist_atomic` (confirm-waitlist), même invariant. */
+export function buildPromoteWaitlistRpcParams(input: {
+  bookingId: string
+  guards: BookingGuards
+}): Record<string, unknown> {
+  assertExpectFreeInvariant(input.guards)
+  return { p_booking_id: input.bookingId, p_expect_free: input.guards.expectFree }
+}
+
+/** La RPC répond `{ status: 'not_free' }` sans rien écrire quand l'activité a cessé d'être gratuite. */
+export function isNotFreeResult(rpcResult: unknown): boolean {
+  return (rpcResult as { status?: unknown } | null | undefined)?.status === 'not_free'
+}
+
+/** Réponse commune (409). Les appelants l'habillent dans leur propre forme d'erreur. */
+export const FREE_STATUS_CHANGED = {
+  status: 409,
+  code: 'FREE_STATUS_CHANGED',
+  message: "Ce cours n'est plus gratuit. Réessaie pour voir les conditions de réservation.",
+} as const
 
 /**
  * GYM-387 (suite) — « CE CRÉNEAU EXIGE-T-IL UN TÉLÉPHONE QUE LE MEMBRE N'A PAS ? »

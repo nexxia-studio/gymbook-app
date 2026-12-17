@@ -308,6 +308,8 @@
     "new_slot": "New slot",
     "week_of": "{{start}} — {{end}}",
     "empty": "No slots this week",
+    "free_badge": "Free",
+    "tariff": "Rate",
     "empty_day": "No slots this day",
     "slot_detail": "Slot details",
     "date": "Date",
@@ -568,7 +570,7 @@
       "summary": {
         "noshow_count_one": "{{count}} absence on record",
         "noshow_count_other": "{{count}} absences on record",
-        "last_absence": "Last absence on {{date}}",
+        "last_incident": "Last incident on {{date}}",
         "current": "Current penalty: {{origin}}, issued on {{date}}",
         "prior_lifts_one": "{{count}} lift already granted to this member",
         "prior_lifts_other": "{{count}} lifts already granted to this member"
@@ -586,7 +588,8 @@
       "sent": "Message sent.",
       "no_token": "Message sent in the app. This member hasn't enabled notifications: they'll see it next time they open the app.",
       "plan_off": "Message sent in the app. Your plan doesn't include phone notifications.",
-      "push_failed": "Message sent in the app. The notification couldn't be delivered."
+      "push_failed": "Message sent in the app. The notification couldn't be delivered.",
+      "already_sent": "Message already sent."
     },
     "add_member": "Add a member",
     "add": {
@@ -1061,6 +1064,9 @@
       "overbook_min": "Extra seats cannot be negative",
       "overbook_max": "Maximum 20 extra seats"
     },
+    "is_free": "Free class (0 credits)",
+    "is_free_hint": "Bookable by any member of the gym, with no plan or credit. No-shows and late cancellations do not count.",
+    "is_free_warning": "Existing bookings are not recalculated. Past no-shows and late cancellations are handled by the new setting when the counter is reset.",
     "requires_coach": "This activity requires a coach",
     "requires_coach_hint": "Uncheck for open-access slots with no supervision (Open Gym).",
     "hidden_in_planning": "Hide by default in the planning",
@@ -1353,6 +1359,7 @@
     "NO_CREDIT": "{{name}} has no credit left. Sell them a session from their profile before adding them.",
     "ALREADY_BOOKED": "{{name}} is already booked into this class.",
     "SLOT_CANCELLED": "This class is cancelled.",
+    "FREE_STATUS_CHANGED": "This class is no longer free. Refresh the planning before trying again.",
     "SLOT_TOO_OLD": "This class is too old to take attendance for.",
     "BOOKING_NOT_FOUND": "This booking no longer exists. Refresh the schedule.",
     "SLOT_NOT_FOUND": "This class no longer exists. Refresh the schedule.",

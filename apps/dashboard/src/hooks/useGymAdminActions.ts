@@ -4,7 +4,7 @@ import { extractErrorCode } from '@/lib/edgeErrors'
 import { useAuthStore } from '@/stores/useAuthStore'
 import type { Json } from '@/types/database'
 import { invokeEdge } from '@/lib/edgeInvoke'
-import { pushOutcome, type PushOutcome } from '@/lib/adminPush'
+import { pushOutcome, shouldLogPush, type PushOutcome } from '@/lib/adminPush'
 
 /** GYM-204 — Résultat explicite : l'appelant DOIT distinguer succès et échec. */
 export interface LiftSuspensionResult {
@@ -140,7 +140,8 @@ export function useGymAdminActions() {
     // depuis la mise en service — aucune notification n'y a JAMAIS laissé de trace. La
     // valeur prévue est 'push_notification_send'.
     const outcome = pushOutcome(data)
-    await logAction('push_notification_send', memberId, { title, push_outcome: outcome })
+    // GYM-410 : un doublon refusé n'a rien envoyé, le premier envoi est déjà journalisé.
+    if (shouldLogPush(outcome)) await logAction('push_notification_send', memberId, { title, push_outcome: outcome })
     return { ok: true, outcome }
   }, [logAction])
 

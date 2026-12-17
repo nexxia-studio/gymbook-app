@@ -5,6 +5,7 @@ import { ActivityImage } from '../shared/ActivityImage'
 import { resolveActivityIcon } from '../../lib/activityIcons'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
+import { FreeBadge } from '../schedule/FreeBadge'
 
 interface SessionHeroProps {
   activity: string
@@ -17,9 +18,11 @@ interface SessionHeroProps {
   onBack: () => void
   isFavorite: boolean
   onToggleFavorite: () => void
+  /** GYM-435 — cours gratuit : pastille « GRATUIT » au-dessus du titre. */
+  isFree?: boolean
 }
 
-export function SessionHero({ activity, imageUrl, activityColor, icon, onBack, isFavorite, onToggleFavorite }: SessionHeroProps) {
+export function SessionHero({ activity, imageUrl, activityColor, icon, onBack, isFavorite, onToggleFavorite, isFree = false }: SessionHeroProps) {
   const insets = useSafeAreaInsets()
   const { tokens } = useTheme()
   // GYM-220 — icône choisie par le gérant (activities.icon), plus déduite du nom.
@@ -62,12 +65,24 @@ export function SessionHero({ activity, imageUrl, activityColor, icon, onBack, i
       </View>
 
       {/* Activity name */}
-      <View className="absolute bottom-5 left-5 flex-row items-center gap-2">
-        <Icon size={22} color={tokens.onBackground} />
-        <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 30, color: tokens.onBackground }}>
-          {activity.toUpperCase()}
-        </Text>
-      </View>
+      {isFree ? (
+        <View className="absolute bottom-5 left-5 items-start">
+          <FreeBadge size="md" />
+          <View className="mt-1.5 flex-row items-center gap-2">
+            <Icon size={22} color={tokens.onBackground} />
+            <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 30, color: tokens.onBackground }}>
+              {activity.toUpperCase()}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View className="absolute bottom-5 left-5 flex-row items-center gap-2">
+          <Icon size={22} color={tokens.onBackground} />
+          <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 30, color: tokens.onBackground }}>
+            {activity.toUpperCase()}
+          </Text>
+        </View>
+      )}
     </ActivityImage>
   )
 }
