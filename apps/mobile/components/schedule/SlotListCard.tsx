@@ -1,10 +1,11 @@
 import { View, Text, TouchableOpacity } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import { Heart, ChevronRight } from 'lucide-react-native'
+import { Heart, ChevronRight, Info } from 'lucide-react-native'
 import { resolveActivityIcon } from '../../lib/activityIcons'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import { CapacityBadge } from '../home/CapacityBadge'
+import { FreeBadge } from './FreeBadge'
 import { getDisplayStatus } from '../../utils/slotStatus'
 import type { ScheduleSlot } from '../../hooks/useSchedule'
 
@@ -13,9 +14,11 @@ interface SlotListCardProps {
   isFavorite: boolean
   onToggleFavorite: () => void
   onPress: () => void
+  /** GYM-435 — ouvre le panneau d'explication d'un cours gratuit. */
+  onInfoPress?: () => void
 }
 
-export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: SlotListCardProps) {
+export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
 
@@ -56,11 +59,14 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: Sl
 
       {/* Activity + Coach + Status badge */}
       <View className="flex-1 py-3">
-        <View className="flex-row items-center gap-1.5">
-          <Icon size={14} color={tokens.onSurface} />
-          <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
-            {slot.activity}
-          </Text>
+        <View className="flex-row flex-wrap items-center gap-2">
+          <View className="flex-row items-center gap-1.5">
+            <Icon size={14} color={tokens.onSurface} />
+            <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
+              {slot.activity}
+            </Text>
+          </View>
+          {slot.isFree ? <FreeBadge size="sm" /> : null}
           {displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] && (
             <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: STATUS_STYLES[displayStatus].bg }}>
               <Text className="font-dmsans-bold text-[9px]" style={{ color: STATUS_STYLES[displayStatus].text }}>
@@ -84,6 +90,20 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: Sl
       {/* Right: capacity + fav + chevron */}
       <View className="flex-row items-center gap-2 pr-3">
         <CapacityBadge booked={slot.booked} capacity={slot.capacity} />
+
+        {/* GYM-435 — bouton info, cours gratuit seulement. Le TouchableOpacity interne capte le
+            toucher : il n'ouvre pas la fiche (même mécanisme que le coeur des favoris). */}
+        {slot.isFree ? (
+          <TouchableOpacity
+            onPress={onInfoPress}
+            accessibilityRole="button"
+            accessibilityLabel={t('free_course.info_a11y')}
+            className="items-center justify-center"
+            style={{ minWidth: 44, minHeight: 44 }}
+          >
+            <Info size={20} color={tokens.onBackground} />
+          </TouchableOpacity>
+        ) : null}
 
         <TouchableOpacity onPress={onToggleFavorite} hitSlop={8}>
           <Heart
