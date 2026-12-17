@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { outcomeForCode } from '../lib/bookingOutcome'
+import { outcomeForCode, formatSuspensionDate } from '../lib/bookingOutcome'
 import { isExpectedEdgeFailure } from '../lib/edgeExpected'
 
 let failures = 0
@@ -17,7 +17,9 @@ const ici = dirname(fileURLToPath(import.meta.url))
 const charger = (nom: string) => JSON.parse(readFileSync(join(ici, '..', 'locales', nom), 'utf8'))
 const fr = charger('fr.json')
 const en = charger('en.json')
-const lire = (o: any, cle: string) => cle.split('.').reduce((a, k) => a?.[k], o)
+type Arbre = { [cle: string]: Arbre | string | undefined }
+const lire = (o: Arbre, cle: string): unknown =>
+  cle.split('.').reduce<unknown>((a, k) => (a as Arbre | undefined)?.[k], o)
 
 console.log('Décision d\'affichage')
 const cas: Array<[string, string, string | null]> = [
@@ -41,6 +43,13 @@ check('SUSPENDED avec date : clé _until et params.date',
 check('clé _until présente en fr et en', typeof lire(fr, u!.messageKey) === 'string' && typeof lire(en, u!.messageKey) === 'string')
 check('code inconnu : null', outcomeForCode('SLOT_FULL') === null)
 check('code vide ou absent : null', outcomeForCode('') === null && outcomeForCode(null) === null && outcomeForCode(undefined) === null)
+
+console.log('Date de fin de suspension')
+check('null : null', formatSuspensionDate(null) === null)
+check('chaîne vide : null', formatSuspensionDate('') === null)
+check('date invalide : null', formatSuspensionDate('pas une date') === null)
+const f = formatSuspensionDate('2026-12-31T08:30:00Z')
+check('date valide : heure de la salle (09:30)', !!f && f.length > 0 && f.includes('09:30'), String(f))
 
 console.log('Classement Sentry')
 check('un 409 FREE_STATUS_CHANGED est attendu', isExpectedEdgeFailure(409, 'FREE_STATUS_CHANGED'))

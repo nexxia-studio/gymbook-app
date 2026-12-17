@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, Alert, AppState } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, Alert, AppState, Platform } from 'react-native'
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router'
 import { useTranslation } from 'react-i18next'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -896,6 +896,27 @@ export default function SessionDetail() {
     return () => sub.remove()
   }, [intentionArmee, ecranVisible, relireIntention, rafraichirDroits])
 
+  // GYM-435 — alerte à présenter APRÈS la fermeture de CancelModal. Sur iOS, une alerte et une
+  // modale présentées dans le même tour se disputent la présentation (voir l'intention de
+  // paiement plus haut, et PurchaseConsentSheet dans profile/subscription.tsx) : on attend
+  // `Modal.onDismiss`, avec un filet de 2 s si UIKit ne le dit pas. Android n'appelle jamais
+  // `onDismiss` : le filet y sert de mécanisme.
+  const alerteApresFermetureRef = useRef<(() => void) | null>(null)
+  const filetAlerteRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const jouerAlerteEnAttente = useCallback(() => {
+    if (filetAlerteRef.current) { clearTimeout(filetAlerteRef.current); filetAlerteRef.current = null }
+    const f = alerteApresFermetureRef.current
+    alerteApresFermetureRef.current = null
+    f?.()
+  }, [])
+  const alerterApresFermeture = useCallback((f: () => void) => {
+    alerteApresFermetureRef.current = f
+    if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current)
+    filetAlerteRef.current = setTimeout(jouerAlerteEnAttente, Platform.OS === 'ios' ? 2000 : 400)
+    setCancelModalVisible(false)
+  }, [jouerAlerteEnAttente])
+  useEffect(() => () => { if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current) }, [])
+
   const handleCancel = useCallback(async () => {
     // 🔴 GYM-276 — `cancelBooking` LÈVE (EdgeError) et RIEN ne l'attrapait : hors ligne,
     // l'annulation produisait une promesse rejetée non gérée, la modale restait ouverte et
@@ -908,8 +929,7 @@ export default function SessionDetail() {
       // GYM-435 — la réservation a changé côté serveur : message, puis relecture de la fiche.
       const outcome = outcomeForCode(code)
       if (outcome) {
-        Alert.alert(t(outcome.titleKey), t(outcome.messageKey))
-        setCancelModalVisible(false)
+        alerterApresFermeture(() => Alert.alert(t(outcome.titleKey), t(outcome.messageKey)))
         await checkExistingBooking()
         await loadSlot()
         const { data: { user } } = await supabase.auth.getUser()
@@ -928,7 +948,7 @@ export default function SessionDetail() {
     setWaitlistNotifiedAt(null)
     setWaitlistConfirmationDeadline(null)
     setCancelModalVisible(false)
-  }, [slotId, cancelBooking, checkExistingBooking, loadSlot, fetchBookings, t])
+  }, [slotId, cancelBooking, checkExistingBooking, loadSlot, fetchBookings, alerterApresFermeture, t])
 
   const handleConfirmWaitlist = useCallback(async () => {
     if (!existingBookingId) return
@@ -1318,6 +1338,7 @@ export default function SessionDetail() {
         isLate={isLateCancellation}
         onConfirm={handleCancel}
         onClose={() => setCancelModalVisible(false)}
+        onDismissed={jouerAlerteEnAttente}
       />
 
       <MaxBookingsModal

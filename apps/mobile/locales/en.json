@@ -930,7 +930,7 @@
     "book_free": "Book for free",
     "suspension_waived": "Your suspension does not apply to this class.",
     "free_status_changed_title": "This class is no longer free",
-    "free_status_changed_message": "The manager just made this class paid. The class page has been updated.",
+    "free_status_changed_message": "The manager just made this class paid. The details have been updated.",
     "booking_state_changed_title": "Your spot is confirmed",
     "booking_state_changed_message": "Your spot was confirmed while you were leaving the waitlist. Your booking is up to date. If you can't make it, cancel it from the class page.",
     "waitlist_suspended_title": "Can't confirm right now",

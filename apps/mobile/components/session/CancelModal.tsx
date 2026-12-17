@@ -9,14 +9,16 @@ interface CancelModalProps {
   isLate: boolean
   onConfirm: () => void
   onClose: () => void
+  /** `Modal.onDismiss` (iOS uniquement) : la modale a fini de partir de l'écran. */
+  onDismissed?: () => void
 }
 
-export function CancelModal({ visible, isLate, onConfirm, onClose }: CancelModalProps) {
+export function CancelModal({ visible, isLate, onConfirm, onClose, onDismissed }: CancelModalProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onDismiss={onDismissed}>
       <View className="flex-1 justify-end bg-black/40">
         {/* `bg-black/40` reste : un voile noir à 40 % n'est nommé par aucun jeton. */}
         <View className="rounded-t-3xl px-6 pb-10 pt-8" style={{ backgroundColor: tokens.surface }}>

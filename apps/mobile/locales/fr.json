@@ -930,7 +930,7 @@
     "book_free": "Réserver gratuitement",
     "suspension_waived": "Ta suspension ne s'applique pas à ce cours.",
     "free_status_changed_title": "Ce cours n'est plus gratuit",
-    "free_status_changed_message": "Le gérant vient de rendre ce cours payant. La fiche a été mise à jour.",
+    "free_status_changed_message": "Le gérant vient de rendre ce cours payant. Les informations ont été mises à jour.",
     "booking_state_changed_title": "Ta place est confirmée",
     "booking_state_changed_message": "Ta place vient d'être confirmée pendant que tu quittais la liste d'attente. Ta réservation est à jour. Si tu ne viens pas, annule-la depuis la fiche du cours.",
     "waitlist_suspended_title": "Confirmation impossible",

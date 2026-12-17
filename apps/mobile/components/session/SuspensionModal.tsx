@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity, Modal, Linking } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { ShieldAlert } from 'lucide-react-native'
 import { toLocalTime } from '../../utils/timezone'
+import { formatSuspensionDate } from '../../lib/bookingOutcome'
 import { useGymProfile } from '../../hooks/useGymProfile'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
@@ -27,7 +28,7 @@ export function SuspensionModal({ visible, suspendedUntil, onClose }: Suspension
 
   const message = deadline
     ? t('session.suspended_message', {
-        date: `${deadline.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })} \u00e0 ${deadline.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}`,
+        date: formatSuspensionDate(suspendedUntil),
         hours: hoursLeft,
       })
     : t('session.suspended_message_generic')
