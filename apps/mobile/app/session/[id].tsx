@@ -56,6 +56,7 @@ import { lireStatutPaiement } from '../../lib/paymentLookup'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { CrossGymInterstitial } from '../../components/gym/CrossGymInterstitial'
 import { raiseNotMemberNotice } from '../../lib/activeGymSession'
+import { isFreeActivity } from '../../lib/freeCourse'
 
 export default function SessionDetail() {
   const { tokens } = useTheme()
@@ -121,6 +122,8 @@ export default function SessionDetail() {
 
   const { activity, description, imageUrl, activityColor, icon, date, time, endTime, coach, coachPhoto, duration, capacity } = slotData
 
+  // GYM-435 — cours gratuit ; affiché à la tâche 5.
+  const [isFree, setIsFree] = useState(false)
   const [bookedCount, setBookedCount] = useState(slotData.booked)
   const [loading, setLoading] = useState(false)
   const [bookingModalVisible, setBookingModalVisible] = useState(false)
@@ -181,7 +184,7 @@ export default function SessionDetail() {
         .from('time_slots')
         .select(`
           id, gym_id, activity_id, starts_at, ends_at, capacity, bookings_count, status,
-          activities(name, duration_min, description, image_url, color, icon),
+          activities(*),
           coaches(name, photo_url)
         `)
         .eq('id', slotId)
@@ -199,6 +202,7 @@ export default function SessionDetail() {
           image_url: string | null
           color: string | null
           icon: string | null
+          is_free?: unknown
         } | null
         // 🔴 22/09 — `photo_url` EST ENFIN DEMANDÉE. La colonne existait, le dashboard la
         // remplit, et aucune des trois requêtes de l'app ne l'avait jamais réclamée.
@@ -224,6 +228,7 @@ export default function SessionDetail() {
           capacity: data.capacity,
           booked: data.bookings_count ?? 0,
         })
+        setIsFree(isFreeActivity(act))
         setBookedCount(data.bookings_count ?? 0)
       }
     }

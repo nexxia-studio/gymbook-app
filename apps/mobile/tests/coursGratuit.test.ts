@@ -5,6 +5,7 @@
 // Script à corps de module, comme les autres tests de ce dossier. Les hex ci-dessous sont des
 // DONNÉES DE TEST, pas des couleurs de l'app.
 import { freeNoticeColors, isFreeActivity, suspensionWaived } from '../lib/freeCourse'
+import { mapScheduleRow } from '../lib/scheduleRow'
 import { AA_TEXT, contrastRatio, parseHex } from '../lib/theme/contrast'
 
 let failures = 0
@@ -12,6 +13,22 @@ function check(label: string, cond: boolean, detail = ''): void {
   if (cond) console.log(`  ✓ ${label}`)
   else { failures++; console.log(`  ✗ ${label}${detail ? ` — ${detail}` : ''}`) }
 }
+
+console.log('Mappage d’une ligne du planning')
+const ligne = (activities: Record<string, unknown> | null): Record<string, unknown> => ({
+  id: 's1', activity_id: 'a1', starts_at: '2026-12-18T17:00:00Z', ends_at: '2026-12-18T18:00:00Z',
+  capacity: 12, bookings_count: 3, activities, coaches: { name: 'Marie' },
+})
+const base = { name: 'Yoga', color: '#123456', duration_min: 45, icon: 'Leaf', requires_coach: true }
+const gratuit = mapScheduleRow(ligne({ ...base, is_free: true }))
+check('is_free true → isFree true', gratuit.isFree === true)
+const prod = mapScheduleRow(ligne(base))
+check('base prod (sans is_free) → isFree false', prod.isFree === false)
+check('autres champs inchangés', prod.activity === 'Yoga' && prod.duration === 45 && prod.color === '#123456'
+  && prod.icon === 'Leaf' && prod.requiresCoach === true && prod.coach === 'Marie'
+  && prod.capacity === 12 && prod.booked === 3 && prod.id === 's1' && prod.activityId === 'a1')
+const sans = mapScheduleRow(ligne(null))
+check('activities null → isFree false, Open Gym', sans.isFree === false && sans.activity === 'Open Gym')
 
 console.log('Activité gratuite')
 check('clé is_free absente → payante', isFreeActivity({}) === false)
