@@ -18,5 +18,6 @@
 - Tests dashboard lancés par `npx tsx` → l'alias `@/` n'est pas résolu et le JSX est en mode classique → composant testé sans alias, `globalThis.React` posé avant `await import`.
 - Tests des Edge Functions : `cd supabase/functions && deno test --no-check --allow-read` (sans `--allow-read`, le garde-fou des sites d'appel RPC échoue).
 - `. ./.env.test` (zsh) casse sur une apostrophe dans une valeur ou un commentaire (`unmatched '`) → charger le fichier au format dotenv : `node --env-file=.env.test --import tsx src/tests/rls-isolation.test.ts`.
+- Repère ajouté à `SlotCard` invisible sur la grille du planning → la grille (FullCalendar, `PlanningCalendar.tsx`) a ses propres cartes dans `PlanningEventContent.tsx` ; `SlotCard` ne sert qu'à la liste mobile, et `WeekGrid.tsx` n'est plus importé nulle part → tout ajout sur une carte de créneau se fait dans les deux, et la relecture part de `pages/Planning.tsx` (GYM-428).
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).

@@ -14,7 +14,7 @@ Méthode : h et j dans le navigateur d'Antoine (Chrome, onglet dédié, session 
 | e | m4 suspendu : gratuit puis payant | PASS | gratuit 200 `confirmed` ; payant 403 `SUSPENDED` |
 | f | no_show puis attended sur un cours gratuit | PASS | réponses `free: true`, `penalty: null` ; `noshow_count` 0, 0 ligne `penalties` |
 | g | cours payant : m1 sans droits, m2 à crédits | PASS | m1 402 `PAYMENT_REQUIRED` ; m2 200, crédits 0/5 → 1/5 |
-| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **FAIL** | case et texte d'aide OK, `is_free = true` en base, tiroir « Tarif : Gratuit » OK ; **aucun repère sur la grille du planning ni sur la liste mobile** |
+| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **FAIL**, corrigé puis rejoué (voir plus bas) | case et texte d'aide OK, `is_free = true` en base, tiroir « Tarif : Gratuit » OK ; **aucun repère sur la grille du planning** |
 | i | cours payant, deux `confirm-waitlist` simultanés sur la même réservation | PASS | un appel 200, l'autre 400 `NOT_WAITLISTED` ; un seul débit (1/5 → 2/5), `debited_credit_id` cohérent |
 | j | bascule gratuit ↔ payant dans la fiche activité | PASS | avertissement affiché avant enregistrement, dans les deux sens ; en payant, m1 reçoit 402 `PAYMENT_REQUIRED` ; remis en gratuit (`is_free = true` relu) |
 | k | walk-in sur cours gratuit, m1 sans droits ; refus gérant et compte supprimé | PASS | 200 `walkin`, pointé `attended`, `free: true`, aucun débit ; gérant 403 `NOT_A_MEMBER` ; compte supprimé (`gym348`) 409 `MEMBER_DELETED` |
@@ -23,12 +23,19 @@ Méthode : h et j dans le navigateur d'Antoine (Chrome, onglet dédié, session 
 Bilan : 11 PASS, 1 FAIL (h).
 
 ### Échecs détaillés
-- **h, repère « Gratuit » absent de la grille et de la liste mobile.**
+- **h, repère « Gratuit » absent de la grille du planning.**
   - Reproduire : dashboard staging, Planning, semaine du 21 au 27/12, créneaux « Recette GYM-428 gratuit » du 23/12 (10 h et 12 h).
   - Attendu (spec) : repère « Gratuit » sur la grille, la liste mobile et le tiroir.
-  - Obtenu : seul le tiroir l'affiche.
-  - Cause lue dans le code : la page Planning n'utilise pas `SlotCard` (qui porte `FreeBadge`). La grille est rendue par `components/planning/PlanningCalendar.tsx` (sa propre carte, lignes 100 à 170) et la liste mobile par `MobileDayList.tsx`. Aucun des deux n'affiche `FreeBadge`. Les données sont bonnes : `slot.activity.isFree` vaut `true`, la requête du planning lit `is_free` (vérifié dans le bundle servi et par l'API).
-  - Captures : grille (semaine 52) et tiroir (voir ci-dessous).
+  - Obtenu : le tiroir l'affiche, la grille non.
+  - Correction du premier rapport : la liste mobile n'avait pas été regardée au premier passage. Elle passe par `SlotCard`, qui porte déjà le repère ; seule la grille était en défaut.
+  - Cause : la page Planning rend la grille avec FullCalendar (`PlanningCalendar.tsx`), dont les cartes sont écrites à part (`EventContent` pour jour et semaine, `MonthCompactEvent` pour le mois). Elles n'affichaient pas `FreeBadge`. Les données étaient bonnes.
+  - Correctif (branche `fix/gym-428-badge-planning`) : cartes extraites dans `components/planning/PlanningEventContent.tsx`, `FreeBadge` ajouté aux vues jour, semaine et mois ; test `src/tests/gym428-planning-badge.test.ts`.
+
+### Pourquoi la relecture de la tâche dashboard l'a manqué
+- Le plan (tâche dashboard, `plan.md` l.88) désignait `SlotCard.tsx` comme la carte du planning. Or la grille n'utilise pas `SlotCard` : `SlotCard` sert à la liste mobile et à `WeekGrid.tsx`, composant que plus aucun écran n'importe (code mort). La cartographie de départ a pris `WeekGrid` pour la grille.
+- Le reviewer relit la conformité au plan : le fichier désigné était bien modifié, le test rendait `FreeBadge` isolément. Aucun contrôle ne partait de la page (`pages/Planning.tsx`) pour suivre ce qu'elle affiche vraiment.
+- Aucun coup d'œil au navigateur avant la recette : c'est la recette qui l'a vu, ce qui est son rôle, mais tard.
+- Garde-fou posé : le nouveau test vérifie le câblage (la grille rend les cartes du module partagé, la liste mobile passe par `SlotCard`) et pas seulement le composant. Piège ajouté à `docs/gotchas.md`.
 
 ### Hors spec mais observé
 - **Une activité gratuite sans coach exige un téléphone.** La règle GYM-387 (« Open Gym : téléphone exigé, gratuit ou non ») s'applique à toute activité dont la case « nécessite un coach » est décochée. Les 3 membres de recette ont reçu un numéro de test par `admin-update-member` pour continuer. À trancher : est-ce voulu pour le running du 26/12 ?
