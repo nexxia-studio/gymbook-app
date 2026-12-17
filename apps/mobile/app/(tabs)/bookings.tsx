@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -12,6 +12,8 @@ import { CancelModal } from '../../components/session/CancelModal'
 import { InScreenBanner } from '../../components/ui/InScreenBanner'
 import { useBookingStore, type FavoritePattern } from '../../stores/useBookingStore'
 import { supabase } from '../../lib/supabase'
+import { outcomeForCode, formatSuspensionDate } from '../../lib/bookingOutcome'
+import { NETWORK_OFFLINE_CODE } from '../../lib/edgeInvoke'
 import { useActiveGymId } from '../../lib/activeGym'
 import { formatTime, formatDateStr, toLocalTime } from '../../utils/timezone'
 import { useTheme } from '../../lib/theme/ThemeProvider'
@@ -104,12 +106,35 @@ export default function Bookings() {
     }
   }, [justPromoted, clearPromotion, t])
 
+  // GYM-435 — relit les réservations après un code serveur qui dit que l'état a changé.
+  const refetchBookings = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) await fetchBookings(user.id)
+  }, [fetchBookings])
+
   const handleCancel = useCallback(async () => {
-    if (cancelSlotId) {
+    if (!cancelSlotId) return
+    try {
       await cancelBooking(cancelSlotId)
       setCancelSlotId(null)
+    } catch (e) {
+      const code = (e as { code?: string } | null)?.code
+      const outcome = outcomeForCode(code)
+      if (outcome) {
+        // La réservation a changé côté serveur : la modale n'a plus d'objet, on la ferme.
+        setCancelSlotId(null)
+        setBanner(t(outcome.messageKey))
+        await refetchBookings()
+        return
+      }
+      // Autre erreur : la modale reste ouverte (le membre peut réessayer) et il est informé,
+      // même message que la fiche du cours. Rien n'est relancé : CancelModal n'attrape rien.
+      Alert.alert(
+        code === NETWORK_OFFLINE_CODE ? t('common.offline_title') : t('common.error'),
+        code === NETWORK_OFFLINE_CODE ? t('common.offline_message') : t('session.cancel_failed'),
+      )
     }
-  }, [cancelSlotId, cancelBooking])
+  }, [cancelSlotId, cancelBooking, refetchBookings, t])
 
   const handleConfirmWaitlist = useCallback(async (bookingId: string) => {
     const result = await confirmWaitlist(bookingId)
@@ -118,7 +143,13 @@ export default function Bookings() {
     // La carte reflète l'état expiré si la réservation est encore présente après refetch.
     if (result.code === 'WAITLIST_EXPIRED') {
       setBanner(t('bookings.waitlist_expired_card'))
+      return
     }
+    // GYM-435 — SUSPENDED, PROFILE_UNAVAILABLE, FREE_STATUS_CHANGED : message, puis relecture.
+    const outcome = outcomeForCode(result.code, formatSuspensionDate(result.suspended_until))
+    // Pas de relecture ici : confirmWaitlist relance fetchBookings sur tout échec
+    // (useBookingStore, branche `!res.ok`), ces codes en font partie.
+    if (outcome) setBanner(t(outcome.messageKey, outcome.params))
   }, [confirmWaitlist, t])
 
   const handleWaitlistExpire = useCallback(async () => {

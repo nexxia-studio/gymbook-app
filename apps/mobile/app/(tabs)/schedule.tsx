@@ -9,6 +9,7 @@ import { useBookingStore } from '../../stores/useBookingStore'
 // GYM-242 — les deux rangées de pastilles deviennent une ligne + une feuille modale.
 import { FilterBar } from '../../components/schedule/FilterBar'
 import { FilterSheet } from '../../components/schedule/FilterSheet'
+import { FreeCourseSheet } from '../../components/schedule/FreeCourseSheet'
 import { SlotListCard } from '../../components/schedule/SlotListCard'
 import { OpenGymListCard } from '../../components/schedule/OpenGymListCard'
 import { SectionHeader } from '../../components/schedule/SectionHeader'
@@ -33,6 +34,7 @@ export default function Schedule() {
     coaches, activities, refetch,
   } = useSchedule()
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [freeSheetOpen, setFreeSheetOpen] = useState(false)
 
   // Ce que le bouton de la feuille annonce : des COURS, pas des entrées de liste — une
   // carte Open Gym agrégée en représente plusieurs, l'annoncer comme un seul mentirait.
@@ -72,6 +74,8 @@ export default function Schedule() {
           duration: String(slot.duration),
           capacity: String(slot.capacity),
           booked: String(slot.booked),
+          // GYM-435 — évite le clignotement : la fiche connaît déjà la gratuité, le fetch la corrige.
+          isFree: slot.isFree ? '1' : '0',
         },
       })
     },
@@ -91,6 +95,7 @@ export default function Schedule() {
           isFavorite={isFavorite({ activityId: item.slot.activityId, startsAt: item.slot.startsAt })}
           onToggleFavorite={() => toggleFav(item.slot)}
           onPress={() => openSlot(item.slot)}
+          onInfoPress={() => setFreeSheetOpen(true)}
         />
       ),
     [favorites, toggleFav, openSlot, isFavorite],
@@ -188,6 +193,7 @@ export default function Schedule() {
         onReset={resetFilters}
         hasActiveFilters={hasActiveFilters}
       />
+      <FreeCourseSheet visible={freeSheetOpen} onClose={() => setFreeSheetOpen(false)} />
     </SafeAreaView>
   )
 }

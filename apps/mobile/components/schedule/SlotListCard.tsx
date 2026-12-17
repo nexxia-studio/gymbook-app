@@ -1,10 +1,11 @@
 import { View, Text, TouchableOpacity } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import { Heart, ChevronRight } from 'lucide-react-native'
+import { Heart, ChevronRight, Info } from 'lucide-react-native'
 import { resolveActivityIcon } from '../../lib/activityIcons'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import { CapacityBadge } from '../home/CapacityBadge'
+import { FreeBadge } from './FreeBadge'
 import { getDisplayStatus } from '../../utils/slotStatus'
 import type { ScheduleSlot } from '../../hooks/useSchedule'
 
@@ -13,9 +14,11 @@ interface SlotListCardProps {
   isFavorite: boolean
   onToggleFavorite: () => void
   onPress: () => void
+  /** GYM-435 — ouvre le panneau d'explication d'un cours gratuit. */
+  onInfoPress: () => void
 }
 
-export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: SlotListCardProps) {
+export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
 
@@ -40,6 +43,15 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: Sl
       activeOpacity={0.7}
       className="mb-2 flex-row items-center overflow-hidden rounded-2xl"
       style={{ backgroundColor: tokens.surface }}
+      // GYM-435 — VoiceOver regroupe la carte touchable en UN élément : le bouton info
+      // imbriqué n'y est pas atteignable. On l'expose donc aussi en action de la carte.
+      // Cours payant : props absentes, carte inchangée.
+      accessibilityActions={slot.isFree
+        ? [{ name: 'activate' }, { name: 'info', label: t('free_course.info_a11y') }]
+        : undefined}
+      onAccessibilityAction={slot.isFree
+        ? (e) => { if (e.nativeEvent.actionName === 'info') onInfoPress(); else onPress() }
+        : undefined}
     >
       {/* Color band */}
       <View className="w-1 self-stretch" style={{ backgroundColor: slot.color }} />
@@ -61,6 +73,12 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: Sl
           <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
             {slot.activity}
           </Text>
+          {/* GYM-435 — pastille après le nom, marge à part : le gap externe ne bouge pas. */}
+          {slot.isFree ? (
+            <View style={{ marginLeft: 2 }}>
+              <FreeBadge size="sm" />
+            </View>
+          ) : null}
           {displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] && (
             <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: STATUS_STYLES[displayStatus].bg }}>
               <Text className="font-dmsans-bold text-[9px]" style={{ color: STATUS_STYLES[displayStatus].text }}>
@@ -84,6 +102,22 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress }: Sl
       {/* Right: capacity + fav + chevron */}
       <View className="flex-row items-center gap-2 pr-3">
         <CapacityBadge booked={slot.booked} capacity={slot.capacity} />
+
+        {/* GYM-435 — bouton info, cours gratuit seulement. Le TouchableOpacity interne capte le
+            toucher : il n'ouvre pas la fiche (même mécanisme que le coeur des favoris). */}
+        {slot.isFree ? (
+          <TouchableOpacity
+            onPress={onInfoPress}
+            accessibilityRole="button"
+            accessibilityLabel={t('free_course.info_a11y')}
+            className="items-center justify-center"
+            style={{ minWidth: 44, minHeight: 44 }}
+          >
+            {/* `onSurface` : la carte est sur `surface` ; `onBackground` n'est garanti que sur la
+                bande (chez Dopamine : blanc sur carte blanche). */}
+            <Info size={20} color={tokens.onSurface} />
+          </TouchableOpacity>
+        ) : null}
 
         <TouchableOpacity onPress={onToggleFavorite} hitSlop={8}>
           <Heart
