@@ -12,6 +12,7 @@ import { CancelModal } from '../../components/session/CancelModal'
 import { InScreenBanner } from '../../components/ui/InScreenBanner'
 import { useBookingStore, type FavoritePattern } from '../../stores/useBookingStore'
 import { supabase } from '../../lib/supabase'
+import { outcomeForCode, formatSuspensionDate } from '../../lib/bookingOutcome'
 import { useActiveGymId } from '../../lib/activeGym'
 import { formatTime, formatDateStr, toLocalTime } from '../../utils/timezone'
 import { useTheme } from '../../lib/theme/ThemeProvider'
@@ -104,12 +105,26 @@ export default function Bookings() {
     }
   }, [justPromoted, clearPromotion, t])
 
+  // GYM-435 — relit les réservations après un code serveur qui dit que l'état a changé.
+  const refetchBookings = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) await fetchBookings(user.id)
+  }, [fetchBookings])
+
   const handleCancel = useCallback(async () => {
-    if (cancelSlotId) {
+    if (!cancelSlotId) return
+    try {
       await cancelBooking(cancelSlotId)
+    } catch (e) {
+      const code = (e as { code?: string } | null)?.code
+      const outcome = outcomeForCode(code)
+      if (!outcome) throw e // autre erreur : comportement d'avant, jamais avalée
+      setBanner(t(outcome.messageKey))
+      await refetchBookings()
+    } finally {
       setCancelSlotId(null)
     }
-  }, [cancelSlotId, cancelBooking])
+  }, [cancelSlotId, cancelBooking, refetchBookings, t])
 
   const handleConfirmWaitlist = useCallback(async (bookingId: string) => {
     const result = await confirmWaitlist(bookingId)
@@ -118,8 +133,15 @@ export default function Bookings() {
     // La carte reflète l'état expiré si la réservation est encore présente après refetch.
     if (result.code === 'WAITLIST_EXPIRED') {
       setBanner(t('bookings.waitlist_expired_card'))
+      return
     }
-  }, [confirmWaitlist, t])
+    // GYM-435 — SUSPENDED, PROFILE_UNAVAILABLE, FREE_STATUS_CHANGED : message, puis relecture.
+    const outcome = outcomeForCode(result.code, formatSuspensionDate(result.suspended_until))
+    if (outcome) {
+      setBanner(t(outcome.messageKey, outcome.params))
+      if (outcome.reload !== null) await refetchBookings()
+    }
+  }, [confirmWaitlist, refetchBookings, t])
 
   const handleWaitlistExpire = useCallback(async () => {
     const { supabase } = await import('../../lib/supabase')

@@ -15,6 +15,7 @@ import { MaxBookingsModal } from '../../components/session/MaxBookingsModal'
 import { SuspensionModal } from '../../components/session/SuspensionModal'
 import { PaymentRequiredSheet } from '../../components/session/PaymentRequiredSheet'
 import { useBookingStore } from '../../stores/useBookingStore'
+import { outcomeForCode, formatSuspensionDate } from '../../lib/bookingOutcome'
 import { NETWORK_OFFLINE_CODE } from '../../lib/edgeInvoke'
 import { captureEvent } from '../../lib/analytics'
 import { useGymProfile } from '../../hooks/useGymProfile'
@@ -80,7 +81,7 @@ export default function SessionDetail() {
     isFree?: string
   }>()
 
-  const { createBooking, cancelBooking, confirmWaitlist, favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
+  const { createBooking, cancelBooking, confirmWaitlist, fetchBookings, favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
 
   // GYM-216 — identité de la salle (nom + adresse d'exploitation), lue en base.
   const gym = useGymProfile()
@@ -179,12 +180,9 @@ export default function SessionDetail() {
   // Rien ne vérifiait que le créneau appartenait à la salle ACTIVE : un lien profond vers
   // un créneau d'une autre salle l'affichait sous la marque de la sienne. La requête ramène
   // désormais `gym_id`, et `useCrossGymGuard` tranche — interstitiel, refus, ou rien.
-  useEffect(() => {
-    if (!slotId) return
-    setBookingModalVisible(false)
-    setCancelModalVisible(false)
-
-    async function loadSlot() {
+  // GYM-435 — extraits du useEffect en useCallback, comportement inchangé : les codes serveur
+  // FREE_STATUS_CHANGED et BOOKING_STATE_CHANGED rechargent la fiche ou la réservation.
+  const loadSlot = useCallback(async () => {
       const { data } = await supabase
         .from('time_slots')
         .select(`
@@ -236,9 +234,10 @@ export default function SessionDetail() {
         setIsFree(isFreeActivity(act))
         setBookedCount(data.bookings_count ?? 0)
       }
-    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotId])
 
-    async function checkExistingBooking() {
+  const checkExistingBooking = useCallback(async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setBookingState('available'); return }
 
@@ -257,12 +256,15 @@ export default function SessionDetail() {
       if (existing?.status === 'confirmed') setBookingState('confirmed')
       else if (existing?.status === 'waitlisted') setBookingState('waitlisted')
       else setBookingState('available')
-    }
+  }, [slotId])
 
+  useEffect(() => {
+    if (!slotId) return
+    setBookingModalVisible(false)
+    setCancelModalVisible(false)
     loadSlot()
     checkExistingBooking()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slotId])
+  }, [slotId, loadSlot, checkExistingBooking])
 
   const isFull = bookedCount >= capacity
   // GYM-435 — « Réserver gratuitement » : cours gratuit, action de réservation simple (pas complet,
@@ -567,6 +569,13 @@ export default function SessionDetail() {
       annoncerTelephoneRequis(result.message)
       return
     }
+    // GYM-435 — FREE_STATUS_CHANGED : le cours a changé de statut gratuit, on le dit puis on relit la fiche.
+    const outcome = outcomeForCode(result.code)
+    if (outcome) {
+      Alert.alert(t(outcome.titleKey), t(outcome.messageKey))
+      if (outcome.reload === 'slot') await loadSlot()
+      return
+    }
     if (result.status === 'error') return // generic error, logged in store
 
     if (result.status === 'waitlisted') {
@@ -589,7 +598,7 @@ export default function SessionDetail() {
     setBookedCount((c) => c + 1)
     setBookingState('confirmed')
     setBookingModalVisible(true)
-  }, [slotId, createBooking, intentionArmee, isFull, rafraichirDroits, reprendreAchat, annoncerTelephoneRequis, t])
+  }, [slotId, createBooking, intentionArmee, isFull, rafraichirDroits, reprendreAchat, annoncerTelephoneRequis, loadSlot, t])
 
   // ╔═══════════════════════════════════════════════════════════════════════════════════╗
   // ║  🔴 GYM-379 (09/11) — « PAYER ET RÉSERVER » : LA FICHE RÉSERVE D'ELLE-MÊME        ║
@@ -896,6 +905,17 @@ export default function SessionDetail() {
       await cancelBooking(slotId)
     } catch (e) {
       const code = (e as { code?: string } | null)?.code
+      // GYM-435 — la réservation a changé côté serveur : message, puis relecture de la fiche.
+      const outcome = outcomeForCode(code)
+      if (outcome) {
+        Alert.alert(t(outcome.titleKey), t(outcome.messageKey))
+        setCancelModalVisible(false)
+        await checkExistingBooking()
+        await loadSlot()
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) void fetchBookings(user.id)
+        return
+      }
       Alert.alert(
         code === NETWORK_OFFLINE_CODE ? t('common.offline_title') : t('common.error'),
         code === NETWORK_OFFLINE_CODE ? t('common.offline_message') : t('session.cancel_failed'),
@@ -908,7 +928,7 @@ export default function SessionDetail() {
     setWaitlistNotifiedAt(null)
     setWaitlistConfirmationDeadline(null)
     setCancelModalVisible(false)
-  }, [slotId, cancelBooking, t])
+  }, [slotId, cancelBooking, checkExistingBooking, loadSlot, fetchBookings, t])
 
   const handleConfirmWaitlist = useCallback(async () => {
     if (!existingBookingId) return
@@ -938,8 +958,16 @@ export default function SessionDetail() {
       setExistingBookingId(null)
       setWaitlistNotifiedAt(null)
       setWaitlistConfirmationDeadline(null)
+      return
     }
-  }, [existingBookingId, confirmWaitlist, t])
+
+    // GYM-435 — SUSPENDED, PROFILE_UNAVAILABLE, FREE_STATUS_CHANGED : message, et fiche relue si besoin.
+    const outcome = outcomeForCode(result.code, formatSuspensionDate(result.suspended_until))
+    if (outcome) {
+      Alert.alert(t(outcome.titleKey), t(outcome.messageKey, outcome.params))
+      if (outcome.reload === 'slot') await loadSlot()
+    }
+  }, [existingBookingId, confirmWaitlist, loadSlot, t])
 
   const isNotified = (() => {
     if (bookingState !== 'waitlisted' || waitlistNotifiedAt === null) return false

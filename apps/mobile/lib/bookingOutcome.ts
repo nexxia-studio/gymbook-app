@@ -1,6 +1,16 @@
 // GYM-435 — que dire au membre quand le serveur répond par un de ces codes. Module pur,
 // sans React Native ni Supabase. Les écrans gardent leur traitement pour tout autre code.
 
+import { toLocalTime } from '../utils/timezone'
+
+/** Date de fin de suspension, formatée comme SuspensionModal (fr-BE, fuseau de la salle). */
+export function formatSuspensionDate(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const d = toLocalTime(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return `${d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })} \u00e0 ${d.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 export type BookingOutcome = {
   titleKey: string
   messageKey: string
