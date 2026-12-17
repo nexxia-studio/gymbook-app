@@ -1,6 +1,6 @@
 # Spec — GYM-435 Cours gratuit, app membre (lot 2)
 
-**Créée le** : 17/12/2026 · **Statut** : brouillon · **Plan** : `plan.md` · **Version** : 1.2.5
+**Créée le** : 17/12/2026 · **Statut** : validée (17/12) · **Plan** : `plan.md` · **Version** : 1.2.5
 **Ticket** : GYM-435 · **Lot 1** : GYM-428 (`docs/features/gym-428-cours-gratuit/spec.md`)
 **Maquette** : https://claude.ai/artifact/EPQGsnWPobpraRGLpQ7B9a (variante C planning, variante D fiche), validée le 17/12.
 
@@ -28,6 +28,8 @@ Le membre voit qu'un cours est gratuit avant de le réserver, et l'app réagit a
 
 ## Décisions de conception
 1. **Repli sans la colonne** : les deux lectures concernées passent à `activities(*)`. Base sans `is_free` : la clé est absente, le cours est traité comme payant, rien ne casse. Lecture : `isFree = activity.is_free === true` (fonction pure unique). Aucun 400 possible lié à cette colonne.
+   - Exposition vérifiée le 17/12 (`information_schema` + `has_column_privilege('authenticated', …)`, staging et prod) : `authenticated` lit déjà les 19 colonnes de `activities` en prod (20 sur le staging avec `is_free`), sans GRANT par colonne. Policy SELECT « Activités visibles par les membres du gym » : `gym_id = get_my_gym_id()`. `activities(*)` ne renvoie donc rien qu'un membre ne pouvait déjà lire par l'API REST ; les colonnes en plus (`slug`, `default_capacity`, `default_level`, `requires_medical_check`, `active`, `sort_order`, `hidden_in_planning`, `max_overbook`, dates) sont des réglages d'activité, sans donnée personnelle ni montant.
+   - À revoir si une colonne sensible est un jour ajoutée à `activities` : `*` l'enverrait à l'app. Dans ce cas, un GRANT par colonne la masquerait, mais casserait aussi `*` (42501) : il faudrait alors revenir à une liste explicite.
 2. **Couleurs** : pastille et bouton = `tokens.accent` / `tokens.onAccent` (≥ 4,5:1 garanti par `resolveTheme`). Encart = `melange(accent, background, 0.15)` ; encre `onBackground` si elle tient 4,5:1 sur ce fond, sinon repli sur `tokens.surface`. Aucune couleur en dur, aucun nouveau jeton.
 3. **Message de suspension** : calculé côté client (`is_free` vrai et `suspendedUntil` futur). Personne d'autre ne le voit, par construction.
 4. **Sentry** : `FREE_STATUS_CHANGED` et `BOOKING_STATE_CHANGED` ajoutés à `EXPECTED_EDGE_CODES` (l'app sait désormais les afficher). `SUSPENDED` y est déjà. `PROFILE_UNAVAILABLE` n'y est pas ajouté : c'est un 503, une panne de lecture du profil qui doit rester visible dans Sentry ; l'app affiche quand même un message. La règle des 4xx n'est pas modifiée.
@@ -65,4 +67,4 @@ f. Non-régression : cours payant, planning et fiche inchangés ; la feuille de 
 - Skill `nexxia-design`, composants existants (`Button`, Modal du bas), zones tactiles ≥ 44 px.
 
 ## Questions ouvertes
-- [ ] Décision 4 (`PROFILE_UNAVAILABLE` hors de `EXPECTED_EDGE_CODES`) : à confirmer par Antoine, écart volontaire avec le brief.
+- [x] Décision 4 (`PROFILE_UNAVAILABLE` hors de `EXPECTED_EDGE_CODES`) : validée par Antoine le 17/12.
