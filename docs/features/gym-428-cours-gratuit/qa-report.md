@@ -14,13 +14,13 @@ Méthode : h et j dans le navigateur d'Antoine (Chrome, onglet dédié, session 
 | e | m4 suspendu : gratuit puis payant | PASS | gratuit 200 `confirmed` ; payant 403 `SUSPENDED` |
 | f | no_show puis attended sur un cours gratuit | PASS | réponses `free: true`, `penalty: null` ; `noshow_count` 0, 0 ligne `penalties` |
 | g | cours payant : m1 sans droits, m2 à crédits | PASS | m1 402 `PAYMENT_REQUIRED` ; m2 200, crédits 0/5 → 1/5 |
-| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **FAIL**, correctif en PR, à rejouer après déploiement | case et texte d'aide OK, `is_free = true` en base, tiroir « Tarif : Gratuit » OK ; **aucun repère sur la grille du planning** |
+| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **PASS** au second passage (17/12, après PR #405) ; FAIL au premier | grille semaine et mois, liste mobile et tiroir affichent « Gratuit » ; aucun repère sur les créneaux payants |
 | i | cours payant, deux `confirm-waitlist` simultanés sur la même réservation | PASS | un appel 200, l'autre 400 `NOT_WAITLISTED` ; un seul débit (1/5 → 2/5), `debited_credit_id` cohérent |
 | j | bascule gratuit ↔ payant dans la fiche activité | PASS | avertissement affiché avant enregistrement, dans les deux sens ; en payant, m1 reçoit 402 `PAYMENT_REQUIRED` ; remis en gratuit (`is_free = true` relu) |
 | k | walk-in sur cours gratuit, m1 sans droits ; refus gérant et compte supprimé | PASS | 200 `walkin`, pointé `attended`, `free: true`, aucun débit ; gérant 403 `NOT_A_MEMBER` ; compte supprimé (`gym348`) 409 `MEMBER_DELETED` |
 | l | +r1 abonné : une réservation gratuite et une sous abonnement après la fin, arrêt par le gérant | PASS | `already: true`, `cancelled_bookings` = la réservation payante seule ; la gratuite reste `confirmed` ; abonnement non modifié (`updated_at` 02/12) |
 
-Bilan : 11 PASS, 1 FAIL (h).
+Bilan : 12 PASS. h a échoué au premier passage, corrigé par la PR #405 (fusion 48abcd0) et rejoué le 17/12.
 
 ### Échecs détaillés
 - **h, repère « Gratuit » absent de la grille du planning.**
@@ -42,6 +42,15 @@ Bilan : 11 PASS, 1 FAIL (h).
 - **Scénarios c et l joués par la reprise d'un arrêt déjà fait.** L'abonnement de +r1 était déjà arrêté par la salle (`canceling`, motif `stopped_by_gym`, fin 21/12). Le nouvel appel du gérant a seulement repris l'annulation des réservations au-delà de la fin, sans écrire sur l'abonnement ni appeler Mollie. Le premier arrêt (abonnement actif → arrêté) n'a pas été rejoué : +r2 a un abonnement Mollie actif, l'arrêter l'aurait supprimé chez Mollie sans retour. Limite acceptée par le cockpit (17/12).
 - `confirm-waitlist` ne renvoie pas `credit_debited` dans sa réponse (`{confirmed, activity}`) ; l'absence de débit de d a été vérifiée en base.
 - L'activité « Running test » (gratuite, créée le 17/12 à 08h39) n'est pas de cette recette : non touchée.
+
+### Second passage de h (17/12, dashboard staging à jour de develop 48abcd0)
+- Chrome, onglet dédié sur staging.viniz.app, session `admin-clone` par lien magique, salle « Dopamine (Staging Clone) » vérifiée, déconnexion et fermeture de l'onglet en fin.
+- Grille semaine 52 : « Gratuit » sur les deux créneaux gratuits du 23/12, rien sur les deux HIIT / Hyrox payants.
+- Vue mois : « Gratuit » sur les créneaux gratuits (17, 18 et 23/12).
+- Liste mobile : la fenêtre ne se redimensionne pas, la page a été chargée dans un cadre de 400 px (même origine, même session). Repère présent sur les créneaux gratuits, absent sur les payants.
+- Tiroir : « Tarif : Gratuit ».
+- Observé hors GYM-428 : en vue mois, le titre indique « Novembre 2026 » pour décembre et les en-têtes de jours portent des numéros incohérents (« LUN. 5 », « DIM. 4 »). Défaut à ouvrir à part.
+- Captures : grille `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797501761394-6.jpg`, payants `…-1797501765529-7.jpg`, tiroir `…-1797501769217-8.jpg`, mois `…-1797501776019-9.jpg`, mobile `…-1797501806202-10.png`.
 
 ### Captures
 - Création, case cochée : `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797498009451-0.jpg`
