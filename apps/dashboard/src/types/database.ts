@@ -131,6 +131,42 @@ export type Database = {
           },
         ]
       }
+      admin_push_claims: {
+        Row: {
+          body_hash: string
+          created_at: string
+          gym_id: string
+          id: string
+          member_id: string
+          sender_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body_hash: string
+          created_at?: string
+          gym_id: string
+          id?: string
+          member_id: string
+          sender_id: string
+        }
+        Update: {
+          body_hash?: string
+          created_at?: string
+          gym_id?: string
+          id?: string
+          member_id?: string
+          sender_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_push_claims_gym_id_fkey"
+            columns: ["gym_id"]
+            isOneToOne: false
+            referencedRelation: "nexxia_gyms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_version_policy: {
         Row: {
           bundle_id: string
@@ -3119,6 +3155,15 @@ export type Database = {
         }
         Returns: boolean
       }
+      claim_admin_push: {
+        Args: {
+          p_body: string
+          p_gym_id: string
+          p_member_id: string
+          p_sender_id: string
+        }
+        Returns: string
+      }
       claim_app_gym: { Args: { p_gym_id: string }; Returns: Json }
       cleanup_oauth_states: {
         Args: Record<PropertyKey, never>
@@ -3172,6 +3217,7 @@ export type Database = {
         Args: {
           p_allow_overbook?: boolean
           p_existing_booking_id?: string
+          p_expect_free?: boolean
           p_gym_id: string
           p_has_subscription: boolean
           p_member_id: string
@@ -3411,7 +3457,10 @@ export type Database = {
           member_id: string
         }[]
       }
-      promote_waitlist_atomic: { Args: { p_booking_id: string }; Returns: Json }
+      promote_waitlist_atomic: {
+        Args: { p_booking_id: string; p_expect_free?: boolean }
+        Returns: Json
+      }
       public_gym_branding: {
         Args: { p_slug: string }
         Returns: {
