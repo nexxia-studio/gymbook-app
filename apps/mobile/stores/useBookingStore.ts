@@ -39,7 +39,7 @@ interface BookingState {
   // GYM-387 (suite) — `message` accompagne PHONE_REQUIRED : c'est le texte du serveur.
   createBooking: (slotId: string) => Promise<{ status: string; code?: string; position?: number; suspended_until?: string | null; limit?: number; message?: string }>
   cancelBooking: (slotId: string) => Promise<{ noshow?: { level: string; hours?: number } } | void>
-  confirmWaitlist: (bookingId: string) => Promise<{ confirmed: boolean; code?: string }>
+  confirmWaitlist: (bookingId: string) => Promise<{ confirmed: boolean; code?: string; suspended_until?: string | null }>
   fetchBookings: (userId: string) => Promise<void>
   clearPromotion: () => void
   isBooked: (slotId: string) => boolean
@@ -199,7 +199,8 @@ export const useBookingStore = create<BookingState>((set, get) => ({
         // et la liste affichée doit refléter l'état réel avant que le membre ne réessaie.
         const { data: { user } } = await supabase.auth.getUser()
         if (user) get().fetchBookings(user.id)
-        return { confirmed: false, code: res.error.code }
+        const until = res.error.body?.suspended_until
+        return { confirmed: false, code: res.error.code, suspended_until: typeof until === 'string' ? until : null }
       }
 
       const data = res.data
