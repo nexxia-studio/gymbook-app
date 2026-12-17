@@ -15,9 +15,12 @@ Branche `feature/gym-435-retours-staging`, partie de develop `3e3f174`. Panneau 
 - **Réservations** : « GRATUIT » après le titre ; le titre passe à la ligne, la pastille ne rétrécit pas.
 - **Données.** L'accueil (`useHomeSchedule`) et les réservations (`useBookingStore`) lisent `activities(*)`, comme le planning : même repli quand la colonne `is_free` manque, et aucune colonne nouvelle n'est exposée (vérifié le 17/12).
 
-## Écarts à valider
-- **320 pt : « GRATUIT » et les places ne tiennent pas sur la même ligne** : il faut 148 pt (FR) ou 121 pt (EN) pour 108 pt disponibles. Les places passent sous « GRATUIT », grâce au retour à la ligne (flexWrap), sans chevauchement. À partir de 375 pt, les deux pastilles sont sur la même ligne, et le test l'exige.
-- **Carte « Accès libre » de l'accueil** (`components/home/OpenGymCard.tsx`) : pas de pastille, ce n'était pas demandé. À ajouter si souhaité.
+## Écarts acceptés par Antoine (17/12)
+- **320 pt : « GRATUIT » et les places sur deux lignes** : il faut 148 pt (FR) ou 121 pt (EN) pour 108 pt disponibles. Les places passent sous « GRATUIT » (flexWrap), sans chevauchement. À partir de 375 pt, les deux pastilles sont sur la même ligne, et le test l'exige.
+- **Carte d'un cours payant à 320 pt** : disposition inchangée, titre de 55 à 61 pt.
+
+## Ajout du 17/12
+- **Carte « Accès libre » de l'accueil** (`components/home/OpenGymCard.tsx`) : « GRATUIT » en haut à gauche du visuel, et sur chaque créneau déplié encore à venir. Même règle que le planning (`showFreeBadgeOnGroup`). Le libellé accessible de la carte, posé à la main, ajoute « Cours gratuit ».
 
 ## Largeurs (tests/largeursCartes.test.ts)
 Le calcul utilise les métriques des polices DM Sans et Barlow (fichiers TTF), sans crénage. Pour chaque carte, il prend le pire texte, en FR et en EN. Place laissée au titre d'un cours gratuit :

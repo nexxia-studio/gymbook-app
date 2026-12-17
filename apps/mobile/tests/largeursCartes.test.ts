@@ -131,6 +131,16 @@ for (const [code, l] of LOCALES) {
     check(`${screen} pt : les deux pastilles tiennent sur une ligne`, used <= row, `${used.toFixed(0)} / ${row.toFixed(0)} pt`)
   }
 
+  console.log(`\nAccueil, carte « Accès libre » (${code}) : « ${l.free_course.badge} » en haut à gauche`)
+  for (const screen of SCREENS) {
+    // Ligne `left-3 right-3` sur la carte pleine largeur (pas de cœur sur cette carte).
+    const row = cardWidth(screen) - 12 - 12
+
+    const badge = freeBadge(l, 'md')
+
+    check(`${screen} pt : la pastille tient sur la ligne`, badge <= row, `${badge.toFixed(0)} / ${row.toFixed(0)} pt`)
+  }
+
   console.log(`\nRéservations à venir (${code}) : titre et pastille`)
   for (const screen of SCREENS) {
     // Carte - p-4 des deux côtés - bande 4 - ml-3 12 ; le titre est en Barlow 20.

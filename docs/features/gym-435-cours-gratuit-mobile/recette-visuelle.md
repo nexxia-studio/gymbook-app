@@ -30,9 +30,10 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 ## 1 ter. Accueil et réservations
 - [ ] Accueil : « GRATUIT » en haut à gauche du visuel, à l'opposé du cœur ; avec « En cours », les deux pastilles côte à côte ; bouton « Réserver » inchangé.
 - [ ] Accueil, cours gratuit terminé : pas de pastille.
+- [ ] Accueil, carte « Accès libre » d'une activité gratuite : « GRATUIT » en haut à gauche du visuel ; dépliée, sous chaque créneau à venir ; lecteur d'écran : « …, Cours gratuit » à la fin du libellé de la carte.
 - [ ] Réservations, onglet « À venir » : « GRATUIT » après le titre ; « Confirmé » et « Annuler » à leur place ; titre long sur deux lignes sans chevaucher la pastille.
 - [ ] Réservations, historique : « GRATUIT » après le titre ; le statut à droite reste entier.
-- [ ] Libellés accentués : « Terminé », « Confirmé », « À venir ».
+- [ ] Libellés accentués : « Terminé », « Confirmé », « À venir », et le reste de la liste de `retours-staging.md` (profil, fiche, réservations).
 - [ ] TalkBack (Android) : sur la carte de l'accueil, l'en-tête « Accès libre » et une tuile de créneau, « Cours gratuit » est lu avec la carte, pas comme un arrêt séparé qui ne fait rien. VoiceOver : même contrôle.
 
 ## 2. Panneau du bas
