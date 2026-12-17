@@ -2,6 +2,7 @@
 // des jetons du thème de la salle.
 import { AA_TEXT, contrastRatio, melange, parseHex, toHex } from './theme/contrast'
 import type { ThemeTokens } from './theme/resolveTheme'
+import type { DisplayStatus } from '../utils/slotStatus'
 
 /** Gratuit seulement si `is_free === true` : clé absente (base sans la colonne), null ou
  *  chaîne → payant. */
@@ -42,4 +43,18 @@ export function freeNoticeColors(
     return { background: toHex(melangee), ink: tokens.onSurface }
   }
   return repli
+}
+
+/** GYM-435 (retours staging) — la pastille « GRATUIT » et le bouton info ne s'affichent que
+ *  sur un cours gratuit NON terminé : un cours passé n'a plus rien à expliquer. Seule
+ *  exception voulue : l'historique des réservations, qui montre le caractère gratuit
+ *  d'un cours passé. */
+export function showFreeBadge(isFree: boolean, displayStatus: DisplayStatus): boolean {
+  return isFree && displayStatus !== 'completed'
+}
+
+/** Carte groupée « Accès libre » : pastille si l'activité est gratuite et qu'au moins un
+ *  créneau du jour n'est pas terminé. */
+export function showFreeBadgeOnGroup(isFree: boolean, statuses: DisplayStatus[]): boolean {
+  return statuses.some((st) => showFreeBadge(isFree, st))
 }

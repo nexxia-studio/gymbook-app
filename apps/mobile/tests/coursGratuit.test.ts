@@ -4,7 +4,7 @@
 //
 // Script à corps de module, comme les autres tests de ce dossier. Les hex ci-dessous sont des
 // DONNÉES DE TEST, pas des couleurs de l'app.
-import { freeNoticeColors, isFreeActivity, suspensionWaived } from '../lib/freeCourse'
+import { freeNoticeColors, isFreeActivity, showFreeBadge, showFreeBadgeOnGroup, suspensionWaived } from '../lib/freeCourse'
 import { mapScheduleRow } from '../lib/scheduleRow'
 import { AA_TEXT, contrastRatio, parseHex } from '../lib/theme/contrast'
 
@@ -37,6 +37,15 @@ check("is_free 'true' (chaîne) → payante", isFreeActivity({ is_free: 'true' }
 check('activité absente → payante', isFreeActivity(null) === false && isFreeActivity(undefined) === false)
 check('is_free false → payante', isFreeActivity({ is_free: false }) === false)
 check('is_free true → gratuite', isFreeActivity({ is_free: true }) === true)
+
+console.log('Pastille et bouton info selon l’état du cours')
+check('gratuit à venir → affichés', showFreeBadge(true, 'scheduled') === true)
+check('gratuit en cours → affichés', showFreeBadge(true, 'in_progress') === true)
+check('gratuit terminé → masqués', showFreeBadge(true, 'completed') === false)
+check('payant à venir → masqués', showFreeBadge(false, 'scheduled') === false)
+check('accès libre gratuit, un créneau encore à venir → pastille', showFreeBadgeOnGroup(true, ['completed', 'completed', 'scheduled']) === true)
+check('accès libre gratuit, tous les créneaux terminés → pas de pastille', showFreeBadgeOnGroup(true, ['completed', 'completed']) === false)
+check('accès libre payant → pas de pastille', showFreeBadgeOnGroup(false, ['scheduled']) === false)
 
 console.log('Levée de la suspension')
 const now = new Date('2026-12-17T12:00:00Z')

@@ -357,13 +357,16 @@ const config = {
     //    Lecture `activities(*)` : sans la colonne `is_free` (prod avant la migration
     //    GYM-428), le cours est vu payant et rien ne casse.
     //
-    // 🔴 COMPTEURS DISTANTS : NON LUS à ce commit (17/12). Aucune commande `eas` n'est lancée
-    // depuis Claude Code. À lire dans un vrai terminal AVANT le premier build 1.2.5, puis à
-    // reporter ici comme dans les blocs précédents :
-    //     eas build:version:get --platform ios     --profile production
-    //     eas build:version:get --platform android --profile production
-    // Plancher connu au 04/12 : buildNumber ≥ 33 (iOS), versionCode ≥ 16 (Android), avancé
-    // depuis par les builds 1.2.4. `autoIncrement: true` s'en charge.
+    //  · GYM-435 (retours du build staging) — pastille sous le titre au planning, sur
+    //    l'« Accès libre », l'accueil et les réservations ; rien sur un cours terminé.
+    //    « Terminé / En cours / Annulé » quitte la ligne du titre. Libellés français accentués.
+    //
+    // 🔴 COMPTEURS DISTANTS LUS PAR ANTOINE LE 17/12, DANS UN VRAI TERMINAL, PAS DÉDUITS :
+    //     eas build:version:get --platform ios     --profile production → 34
+    //     eas build:version:get --platform android --profile production → 17
+    // Le prochain build de production doit donc porter buildNumber ≥ 35 (iOS) et
+    // versionCode ≥ 18 (Android). `autoIncrement: true` s'en charge : ces nombres ne sont PAS
+    // déclarés ici, seul le PLANCHER l'est. Les builds `preview-staging` n'incrémentent pas.
     version: '1.2.5',
     orientation: 'portrait' as const,
     icon: './assets/icon-dopamine.png',

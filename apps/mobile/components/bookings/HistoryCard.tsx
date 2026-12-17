@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Booking, BookingStatus } from '../../stores/useBookingStore'
 import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
+import { FreeBadge } from '../schedule/FreeBadge'
 
 interface HistoryCardProps {
   booking: Booking
@@ -45,10 +46,19 @@ export function HistoryCard({ booking, dayLabel }: HistoryCardProps) {
     <View className="mb-2 flex-row items-center overflow-hidden rounded-2xl" style={{ backgroundColor: tokens.surface }}>
       <View className="w-1 self-stretch" style={{ backgroundColor: booking.activityColor }} />
 
-      <View className="flex-1 px-3 py-3">
-        <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
-          {booking.activity}
-        </Text>
+      <View className="flex-1 px-3 py-3" style={{ minWidth: 0 }}>
+        {/* GYM-435 — « GRATUIT » après le titre ; le titre rétrécit, la pastille non. Le statut
+            reste dans sa colonne à droite, hors de cette ligne. */}
+        <View className="flex-row items-center gap-1.5">
+          <Text
+            className="font-dmsans-bold text-[15px]"
+            numberOfLines={2}
+            style={{ color: tokens.onSurface, flexShrink: 1 }}
+          >
+            {booking.activity}
+          </Text>
+          {booking.isFree ? <FreeBadge size="sm" /> : null}
+        </View>
         <Text className="font-dmsans text-[13px]" style={{ color: tokens.onSurfaceSecondary }}>
           {dayLabel} · {booking.time}
         </Text>
@@ -64,7 +74,7 @@ export function HistoryCard({ booking, dayLabel }: HistoryCardProps) {
         ) : null}
       </View>
 
-      <View className={`mr-3 rounded-lg px-2.5 py-1 ${style.bg}`}>
+      <View className={`mr-3 rounded-lg px-2.5 py-1 ${style.bg}`} style={{ flexShrink: 0 }}>
         <Text className="font-dmsans-bold text-[10px]" style={{ color: style.text }}>
           {label}
         </Text>

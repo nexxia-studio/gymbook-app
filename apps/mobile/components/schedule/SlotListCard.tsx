@@ -7,6 +7,8 @@ import { SEMANTIC } from '../../lib/theme/semantic'
 import { CapacityBadge } from '../home/CapacityBadge'
 import { FreeBadge } from './FreeBadge'
 import { getDisplayStatus } from '../../utils/slotStatus'
+import { SLOT_CARD } from '../../lib/slotCardLayout'
+import { showFreeBadge } from '../../lib/freeCourse'
 import type { ScheduleSlot } from '../../hooks/useSchedule'
 
 interface SlotListCardProps {
@@ -36,6 +38,10 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
   // GYM-220 — icône choisie par le gérant (activities.icon), plus déduite du nom.
   const Icon = resolveActivityIcon(slot.icon)
   const displayStatus = getDisplayStatus(slot)
+  // GYM-435 (retours staging) — un cours terminé n'a plus rien à expliquer : ni pastille
+  // « GRATUIT » ni bouton info.
+  const showFree = showFreeBadge(slot.isFree, displayStatus)
+  const hasStatus = displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] !== undefined
 
   return (
     <TouchableOpacity
@@ -46,18 +52,18 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
       // GYM-435 — VoiceOver regroupe la carte touchable en UN élément : le bouton info
       // imbriqué n'y est pas atteignable. On l'expose donc aussi en action de la carte.
       // Cours payant : props absentes, carte inchangée.
-      accessibilityActions={slot.isFree
+      accessibilityActions={showFree
         ? [{ name: 'activate' }, { name: 'info', label: t('free_course.info_a11y') }]
         : undefined}
-      onAccessibilityAction={slot.isFree
+      onAccessibilityAction={showFree
         ? (e) => { if (e.nativeEvent.actionName === 'info') onInfoPress(); else onPress() }
         : undefined}
     >
       {/* Color band */}
-      <View className="w-1 self-stretch" style={{ backgroundColor: slot.color }} />
+      <View className="self-stretch" style={{ width: SLOT_CARD.band, backgroundColor: slot.color }} />
 
       {/* Time */}
-      <View className="w-16 items-center justify-center py-4">
+      <View className="items-center justify-center py-4" style={{ width: SLOT_CARD.timeColumn }}>
         <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 20, color: tokens.onSurface }}>
           {slot.time}
         </Text>
@@ -66,26 +72,24 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
         </Text>
       </View>
 
-      {/* Activity + Coach + Status badge */}
-      <View className="flex-1 py-3">
-        <View className="flex-row items-center gap-1.5">
-          <Icon size={14} color={tokens.onSurface} />
-          <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
+      {/* Activity + Coach + pastilles */}
+      {/* GYM-435 (retours staging, option 3 validée le 17/12). Le titre est SEUL sur sa ligne,
+          en `flexShrink: 1` (deux lignes au plus, puis « … »). En dessous : le coach, puis une
+          ligne de pastilles qui passe à la ligne si besoin (flexWrap) au lieu de chevaucher.
+          - Cours gratuit non terminé : « GRATUIT », puis les places, puis l'état éventuel.
+          - Autres cours : l'état seul (les places restent à droite).
+          Correctif à part, toutes cartes : l'état (« Terminé », « En cours », « Annulé ») a
+          quitté la ligne du titre, où il chevauchait le cœur en prod sur un titre long. */}
+      <View className="flex-1 py-3" style={{ minWidth: 0 }}>
+        <View className="flex-row items-center" style={{ gap: SLOT_CARD.titleGap }}>
+          <Icon size={SLOT_CARD.icon} color={tokens.onSurface} />
+          <Text
+            className="font-dmsans-bold text-[15px]"
+            numberOfLines={2}
+            style={{ color: tokens.onSurface, flexShrink: 1 }}
+          >
             {slot.activity}
           </Text>
-          {/* GYM-435 — pastille après le nom, marge à part : le gap externe ne bouge pas. */}
-          {slot.isFree ? (
-            <View style={{ marginLeft: 2 }}>
-              <FreeBadge size="sm" />
-            </View>
-          ) : null}
-          {displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] && (
-            <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: STATUS_STYLES[displayStatus].bg }}>
-              <Text className="font-dmsans-bold text-[9px]" style={{ color: STATUS_STYLES[displayStatus].text }}>
-                {t(`planning.status.${displayStatus}`)}
-              </Text>
-            </View>
-          )}
         </View>
         {/* GYM-229 — une activité en accès libre (Open Gym) n'a pas de coach.
           Masquer la ligne plutôt que rendre une chaîne vide, qui laisserait un blanc
@@ -93,25 +97,52 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
           en React Native, une chaîne vide rendue hors d'un <Text> déclenche un
           avertissement « text strings must be rendered within a <Text> ». */}
         {slot.coach ? (
-          <Text className="mt-0.5 font-dmsans text-[13px]" style={{ color: tokens.onSurfaceSecondary }}>
+          <Text className="mt-0.5 font-dmsans text-[13px]" numberOfLines={1} style={{ color: tokens.onSurfaceSecondary }}>
             {slot.coach}
           </Text>
         ) : null}
+        {showFree || hasStatus ? (
+          <View
+            className="flex-row flex-wrap items-center"
+            style={{ marginTop: SLOT_CARD.badgesMarginTop, gap: SLOT_CARD.badgesGap }}
+          >
+            {showFree ? <FreeBadge size="sm" /> : null}
+            {showFree ? <CapacityBadge booked={slot.booked} capacity={slot.capacity} /> : null}
+            {hasStatus ? (
+              <View
+                className="rounded-full py-0.5"
+                style={{ backgroundColor: STATUS_STYLES[displayStatus].bg, paddingHorizontal: SLOT_CARD.statusPaddingX }}
+              >
+                <Text
+                  className="font-dmsans-bold"
+                  numberOfLines={1}
+                  style={{ color: STATUS_STYLES[displayStatus].text, fontSize: SLOT_CARD.statusFontSize }}
+                >
+                  {t(`planning.status.${displayStatus}`)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
-      {/* Right: capacity + fav + chevron */}
-      <View className="flex-row items-center gap-2 pr-3">
-        <CapacityBadge booked={slot.booked} capacity={slot.capacity} />
+      {/* Right: [places, sauf cours gratuit] + info + fav + chevron. Colonne qui ne rétrécit
+          jamais ; ses largeurs sont vérifiées par tests/largeursCartes.test.ts. */}
+      <View
+        className="flex-row items-center"
+        style={{ gap: SLOT_CARD.rightGap, paddingRight: SLOT_CARD.rightPadding, flexShrink: 0 }}
+      >
+        {showFree ? null : <CapacityBadge booked={slot.booked} capacity={slot.capacity} />}
 
-        {/* GYM-435 — bouton info, cours gratuit seulement. Le TouchableOpacity interne capte le
+        {/* GYM-435 — bouton info, cours gratuit non terminé seulement. Le TouchableOpacity interne capte le
             toucher : il n'ouvre pas la fiche (même mécanisme que le coeur des favoris). */}
-        {slot.isFree ? (
+        {showFree ? (
           <TouchableOpacity
             onPress={onInfoPress}
             accessibilityRole="button"
             accessibilityLabel={t('free_course.info_a11y')}
             className="items-center justify-center"
-            style={{ minWidth: 44, minHeight: 44 }}
+            style={{ minWidth: SLOT_CARD.infoTouch, minHeight: SLOT_CARD.infoTouch }}
           >
             {/* `onSurface` : la carte est sur `surface` ; `onBackground` n'est garanti que sur la
                 bande (chez Dopamine : blanc sur carte blanche). */}
@@ -121,13 +152,13 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
 
         <TouchableOpacity onPress={onToggleFavorite} hitSlop={8}>
           <Heart
-            size={16}
+            size={SLOT_CARD.heart}
             color={isFavorite ? SEMANTIC.danger : tokens.onBackgroundMuted}
             fill={isFavorite ? SEMANTIC.danger : 'none'}
           />
         </TouchableOpacity>
 
-        <ChevronRight size={16} color={tokens.onBackgroundMuted} />
+        <ChevronRight size={SLOT_CARD.chevron} color={tokens.onBackgroundMuted} />
       </View>
     </TouchableOpacity>
   )
