@@ -1213,7 +1213,7 @@ export default function SessionDetail() {
               className="rounded-xl px-6 py-3.5"
             >
               {loading ? (
-                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: tokens.onAction }}>...</Text>
+                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: bookFree ? tokens.onAccent : tokens.onAction }}>...</Text>
               ) : (
                 <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: isFull ? '#FFFFFF' : bookFree ? tokens.onAccent : tokens.onAction }}>
                   {/* GYM-352 — « CONFIRMER MA RÉSERVATION » quand le membre revient d'un

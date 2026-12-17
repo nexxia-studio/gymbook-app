@@ -86,7 +86,11 @@ export function SessionInfo({ time, endTime, coach, coachPhoto, booked, capacity
       </Text>
 
       {isFree ? (
-        <View className="mt-3 flex-row items-center justify-between">
+        <View
+          className="mt-3 flex-row items-center justify-between"
+          accessible
+          accessibilityLabel={`${t('free_course.price_label')} : ${t('free_course.price_value')}`}
+        >
           <Text className="font-dmsans text-sm" style={{ color: tokens.onSurfaceSecondary }}>
             {t('free_course.price_label')}
           </Text>

@@ -15,7 +15,7 @@ interface SlotListCardProps {
   onToggleFavorite: () => void
   onPress: () => void
   /** GYM-435 — ouvre le panneau d'explication d'un cours gratuit. */
-  onInfoPress?: () => void
+  onInfoPress: () => void
 }
 
 export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
@@ -43,6 +43,15 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
       activeOpacity={0.7}
       className="mb-2 flex-row items-center overflow-hidden rounded-2xl"
       style={{ backgroundColor: tokens.surface }}
+      // GYM-435 — VoiceOver regroupe la carte touchable en UN élément : le bouton info
+      // imbriqué n'y est pas atteignable. On l'expose donc aussi en action de la carte.
+      // Cours payant : props absentes, carte inchangée.
+      accessibilityActions={slot.isFree
+        ? [{ name: 'activate' }, { name: 'info', label: t('free_course.info_a11y') }]
+        : undefined}
+      onAccessibilityAction={slot.isFree
+        ? (e) => { if (e.nativeEvent.actionName === 'info') onInfoPress(); else onPress() }
+        : undefined}
     >
       {/* Color band */}
       <View className="w-1 self-stretch" style={{ backgroundColor: slot.color }} />
@@ -104,7 +113,9 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
             className="items-center justify-center"
             style={{ minWidth: 44, minHeight: 44 }}
           >
-            <Info size={20} color={tokens.onBackground} />
+            {/* `onSurface` : la carte est sur `surface` ; `onBackground` n'est garanti que sur la
+                bande (chez Dopamine : blanc sur carte blanche). */}
+            <Info size={20} color={tokens.onSurface} />
           </TouchableOpacity>
         ) : null}
 
