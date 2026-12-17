@@ -127,7 +127,7 @@ export default function SessionDetail() {
   // GYM-435 — cours gratuit. Initialisé par le paramètre du planning (pas de clignotement),
   // puis corrigé par le fetch ; absent (accueil, notifications) → payant jusqu'au fetch.
   const [isFree, setIsFree] = useState(params.isFree === '1')
-  const suspendedUntil = useAuthStore((s) => s.suspendedUntil)
+  const suspendedUntil = useAuthStore((s) => s.profile?.suspendedUntil ?? null)
   const waived = suspensionWaived(isFree, suspendedUntil, new Date())
   const [bookedCount, setBookedCount] = useState(slotData.booked)
   const [loading, setLoading] = useState(false)
