@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react-native'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { View, Text, ScrollView, TouchableOpacity, Alert, AppState, Platform } from 'react-native'
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router'
@@ -134,6 +135,10 @@ export default function SessionDetail() {
   const [loading, setLoading] = useState(false)
   const [bookingModalVisible, setBookingModalVisible] = useState(false)
   const [cancelModalVisible, setCancelModalVisible] = useState(false)
+  // GYM-435 — valeur À JOUR pour le filet d'alerte : `handleCancel` reprend la main après
+  // un `await`, avec la fermeture de son rendu ; l'état lu là serait périmé.
+  const cancelModalVisibleRef = useRef(false)
+  cancelModalVisibleRef.current = cancelModalVisible
   const [maxBookingsVisible, setMaxBookingsVisible] = useState(false)
   // GYM-196 — limite renvoyée par le serveur (configurable par salle), jamais devinée.
   const [maxBookingsLimit, setMaxBookingsLimit] = useState<number | undefined>(undefined)
@@ -912,7 +917,19 @@ export default function SessionDetail() {
   const alerterApresFermeture = useCallback((f: () => void) => {
     alerteApresFermetureRef.current = f
     if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current)
-    filetAlerteRef.current = setTimeout(jouerAlerteEnAttente, Platform.OS === 'ios' ? 2000 : 400)
+    // iOS, modale encore ouverte : `onDismiss` DOIT arriver. Si le filet part quand même, on
+    // le dit à Sentry (comme PurchaseConsentSheet). Modale déjà fermée (« Garder » touché
+    // pendant la requête) : le filet est alors le chemin normal, pas de signal.
+    const signaler = Platform.OS === 'ios' && cancelModalVisibleRef.current
+    filetAlerteRef.current = setTimeout(() => {
+      if (signaler) {
+        Sentry.captureMessage('CancelModal: onDismiss jamais reçu, filet de 2 s déclenché', {
+          level: 'error',
+          tags: { screen: 'session_detail', platform: Platform.OS },
+        })
+      }
+      jouerAlerteEnAttente()
+    }, Platform.OS === 'ios' ? 2000 : 400)
     setCancelModalVisible(false)
   }, [jouerAlerteEnAttente])
   useEffect(() => () => { if (filetAlerteRef.current) clearTimeout(filetAlerteRef.current) }, [])

@@ -47,6 +47,9 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 ## 6. Codes serveur
 - [ ] Le gérant repasse l'activité en payant, fiche ouverte côté membre, « Réserver gratuitement » : message « Ce cours n'est plus gratuit », fiche rechargée en cours payant. Remettre l'activité en gratuit après.
 - [ ] Membre en attente promu, quitte la liste depuis un écran resté « en attente » : message, réservation affichée confirmée (fiche, puis onglet Réservations).
+- [ ] iOS, ce même cas depuis la fiche : la fenêtre d'annulation se ferme, PUIS le message s'affiche, une seule fois.
+- [ ] Android, ce même cas depuis la fiche : le message s'affiche moins d'une demi-seconde après la fermeture, une seule fois.
+- [ ] Annulation hors ligne (mode avion), fiche puis onglet Réservations : message hors ligne, la fenêtre d'annulation reste ouverte.
 - [ ] Sentry staging : aucun événement `FREE_STATUS_CHANGED` ni `BOOKING_STATE_CHANGED` après ces essais.
 
 ## 7. Thèmes
