@@ -347,7 +347,24 @@ const config = {
     // et comme dans tous les blocs précédents aucun n'est annoncé, seul le PLANCHER l'est.
     // ⚠️ Les compteurs ont avancé depuis le bloc 1.2.3 (28 et 10 lus le 02/11) : plusieurs
     // builds 1.2.3 sont partis entre-temps, sur les deux plateformes.
-    version: '1.2.4',
+    //
+    // 1.2.5 — PATCH. La 1.2.4 est publiée et clôturée. Le train :
+    //
+    //  · GYM-435 — cours gratuit côté membre : pastille « GRATUIT » et panneau
+    //    d'explication au planning, tarif, encart et bouton « Réserver gratuitement » sur la
+    //    fiche, message de suspension levée pour le seul membre concerné. Messages pour
+    //    FREE_STATUS_CHANGED, BOOKING_STATE_CHANGED, SUSPENDED et PROFILE_UNAVAILABLE.
+    //    Lecture `activities(*)` : sans la colonne `is_free` (prod avant la migration
+    //    GYM-428), le cours est vu payant et rien ne casse.
+    //
+    // 🔴 COMPTEURS DISTANTS : NON LUS à ce commit (17/12). Aucune commande `eas` n'est lancée
+    // depuis Claude Code. À lire dans un vrai terminal AVANT le premier build 1.2.5, puis à
+    // reporter ici comme dans les blocs précédents :
+    //     eas build:version:get --platform ios     --profile production
+    //     eas build:version:get --platform android --profile production
+    // Plancher connu au 04/12 : buildNumber ≥ 33 (iOS), versionCode ≥ 16 (Android), avancé
+    // depuis par les builds 1.2.4. `autoIncrement: true` s'en charge.
+    version: '1.2.5',
     orientation: 'portrait' as const,
     icon: './assets/icon-dopamine.png',
     userInterfaceStyle: 'automatic' as const,
