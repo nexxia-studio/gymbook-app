@@ -49,8 +49,8 @@ Bilan : 12 PASS. h a échoué au premier passage, corrigé par la PR #405 (fusio
 - Vue mois : « Gratuit » sur les créneaux gratuits (17, 18 et 23/12).
 - Liste mobile : la fenêtre ne se redimensionne pas, la page a été chargée dans un cadre de 400 px (même origine, même session). Repère présent sur les créneaux gratuits, absent sur les payants.
 - Tiroir : « Tarif : Gratuit ».
-- Observé hors GYM-428 : en vue mois, le titre indique « Novembre 2026 » pour décembre et les en-têtes de jours portent des numéros incohérents (« LUN. 5 », « DIM. 4 »). Défaut à ouvrir à part.
-- Captures : grille `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797501761394-6.jpg`, payants `…-1797501765529-7.jpg`, tiroir `…-1797501769217-8.jpg`, mois `…-1797501776019-9.jpg`, mobile `…-1797501806202-10.png`.
+- Observé hors GYM-428 : en vue mois, le titre indique « Novembre 2026 » pour décembre et les en-têtes de jours portent des numéros incohérents (« LUN. 5 », « DIM. 4 »). Suivi dans GYM-439.
+- Captures (dans le dépôt, `captures/`) : [grille semaine](captures/h-grille-semaine.jpg), [payants sans repère](captures/h-payants-sans-repere.jpg), [tiroir, rognée au-dessus de la liste des inscrits](captures/h-tiroir.jpg), [vue mois](captures/h-vue-mois.jpg), [liste mobile](captures/h-liste-mobile.png).
 
 ### Captures
 - Création, case cochée : `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797498009451-0.jpg`
