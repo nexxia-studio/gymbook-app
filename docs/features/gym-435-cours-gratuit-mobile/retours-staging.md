@@ -28,7 +28,8 @@ Le calcul utilise les métriques des polices DM Sans et Barlow (fichiers TTF), s
 
 Antérieur au lot et inchangé : la carte d'un cours payant garde 55 à 61 pt de titre sur 320 pt. Le test le signale sans échouer.
 
-## Libellés sans accent (fr.json), à valider avant correction
+## Libellés sans accent (fr.json), corrigés le 17/12 avec l'accord d'Antoine
+Valeurs du fichier français seulement : ni les clés, ni les autres langues. Aucune de ces valeurs n'est comparée dans le code ni dans les tests (recherche des chaînes exactes hors fichiers de traduction).
 Déjà corrigés (demandés) : `planning.status.completed` « Terminé », `bookings.status_confirmed` « Confirmé », `bookings.tab_upcoming` « À venir ».
 
 | Clé | Actuel | Proposé |
