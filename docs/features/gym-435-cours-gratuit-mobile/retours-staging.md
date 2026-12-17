@@ -58,7 +58,7 @@ Déjà corrigés (demandés) : `planning.status.completed` « Terminé », `book
 | session.view_bookings | Voir mes reservations | Voir mes réservations |
 | session.cancel_title | Annuler votre reservation ? | Annuler votre réservation ? |
 | session.cancel_keep | Garder ma reservation | Garder ma réservation |
-| session.cancel_late_warning | sera compte comme no-show | sera compté comme no-show |
+| session.cancel_late_warning | sera compte comme no-show | sera comptée comme no-show (accord avec « Annulation ») |
 | common.coming_soon | Bientot disponible | Bientôt disponible |
 | profile.reward | 1 seance offerte debloquee ! | 1 séance offerte débloquée ! |
 | profile.gamification.account_created | Compte cree | Compte créé |

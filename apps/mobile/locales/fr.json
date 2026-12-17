@@ -361,7 +361,7 @@
     "view_bookings": "Voir mes réservations",
     "back": "Retour",
     "cancel_title": "Annuler votre réservation ?",
-    "cancel_late_warning": "Annulation tardive — sera compté comme no-show",
+    "cancel_late_warning": "Annulation tardive — sera comptée comme no-show",
     "cancel_confirm": "Confirmer l'annulation",
     "cancel_keep": "Garder ma réservation",
     "max_bookings_message_one": "Vous avez déjà {{count}} réservation à venir. Annulez-la pour pouvoir en créer une nouvelle.",
