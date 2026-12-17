@@ -10,6 +10,7 @@ import { useTheme } from '../../lib/theme/ThemeProvider'
 import { SEMANTIC } from '../../lib/theme/semantic'
 import { resolveActivityIcon } from '../../lib/activityIcons'
 import { FreeBadge } from '../schedule/FreeBadge'
+import { showFreeBadge } from '../../lib/freeCourse'
 
 interface SessionCardProps {
   slot: HomeSlot
@@ -28,7 +29,7 @@ export function SessionCard({ slot, isFavorite, isBooked, isWaitlisted, onToggle
   const Icon = resolveActivityIcon(slot.icon)
   const displayStatus = getDisplayStatus(slot)
   // GYM-435 (retours staging) — même règle que le planning : rien sur un cours terminé.
-  const showFree = slot.isFree && displayStatus !== 'completed'
+  const showFree = showFreeBadge(slot.isFree, displayStatus)
 
   return (
     <Pressable

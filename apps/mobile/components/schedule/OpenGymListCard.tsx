@@ -22,6 +22,8 @@ import { availableSlotCount, formatAmplitudeHour, type OpenGymGroup } from '../.
 import type { ScheduleSlot } from '../../hooks/useSchedule'
 import { FreeBadge } from './FreeBadge'
 import { SLOT_CARD } from '../../lib/slotCardLayout'
+import { showFreeBadge, showFreeBadgeOnGroup } from '../../lib/freeCourse'
+import { getDisplayStatus } from '../../utils/slotStatus'
 
 interface OpenGymListCardProps {
   group: OpenGymGroup<ScheduleSlot>
@@ -45,8 +47,9 @@ export function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
   // Le calcul est partagé (lib/openGymGroup) et reprend le prédicat des cartes normales.
   const available = availableSlotCount(group.slots)
   // GYM-435 (retours staging) — les créneaux d'un groupe partagent l'activité, donc son
-  // caractère gratuit : le premier suffit.
-  const isFree = first.isFree
+  // caractère gratuit. Pastille tant qu'un créneau du jour n'est pas terminé ; sur la carte
+  // dépliée, créneau par créneau (rien sur un créneau passé).
+  const isFree = showFreeBadgeOnGroup(first.isFree, group.slots.map(getDisplayStatus))
 
   return (
     <View className="mb-2 overflow-hidden rounded-2xl" style={{ backgroundColor: tokens.surface }}>
@@ -91,7 +94,7 @@ export function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
           {/* GYM-435 — comme SlotListCard (option 3) : « GRATUIT » sous la ligne « Accès libre »,
               qui garde sa place ; la pastille des créneaux reste à droite. */}
           {isFree ? (
-            <View style={{ marginTop: SLOT_CARD.badgesMarginTop }}>
+            <View className="items-start" style={{ marginTop: SLOT_CARD.badgesMarginTop }}>
               <FreeBadge size="sm" />
             </View>
           ) : null}
@@ -120,7 +123,7 @@ export function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
               time: s.time,
               dayLabel: `→ ${s.endTime}`,
               available: s.booked < s.capacity,
-              isFree: s.isFree,
+              isFree: showFreeBadge(s.isFree, getDisplayStatus(s)),
             }))}
             selectedId=""
             onSelect={(id) => {

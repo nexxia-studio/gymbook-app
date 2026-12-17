@@ -8,6 +8,7 @@ import { CapacityBadge } from '../home/CapacityBadge'
 import { FreeBadge } from './FreeBadge'
 import { getDisplayStatus } from '../../utils/slotStatus'
 import { SLOT_CARD } from '../../lib/slotCardLayout'
+import { showFreeBadge } from '../../lib/freeCourse'
 import type { ScheduleSlot } from '../../hooks/useSchedule'
 
 interface SlotListCardProps {
@@ -39,7 +40,7 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
   const displayStatus = getDisplayStatus(slot)
   // GYM-435 (retours staging) — un cours terminé n'a plus rien à expliquer : ni pastille
   // « GRATUIT » ni bouton info.
-  const showFree = slot.isFree && displayStatus !== 'completed'
+  const showFree = showFreeBadge(slot.isFree, displayStatus)
   const hasStatus = displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] !== undefined
 
   return (

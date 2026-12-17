@@ -68,7 +68,7 @@ export function WeekSlots({ slots, selectedId, onSelect }: WeekSlotsProps) {
                 {s.dayLabel}
               </Text>
               {s.isFree ? (
-                <View className="mt-1.5">
+                <View className="mt-1.5 items-start">
                   <FreeBadge size="sm" />
                 </View>
               ) : null}

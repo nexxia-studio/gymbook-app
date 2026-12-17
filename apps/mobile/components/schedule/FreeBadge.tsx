@@ -21,7 +21,8 @@ export function FreeBadge({ size = 'sm' }: FreeBadgeProps) {
       accessibilityLabel={t('free_course.badge_a11y')}
       className="rounded-full"
       style={{
-        alignSelf: 'flex-start',
+        // Pas d'`alignSelf` : dans une ligne, la pastille suit le centrage de la ligne ; dans
+        // une colonne, l'appelant pose `items-start` pour qu'elle ne s'étire pas.
         // La pastille ne rétrécit jamais : c'est le titre qui cède la place.
         flexShrink: 0,
         backgroundColor: tokens.accent,

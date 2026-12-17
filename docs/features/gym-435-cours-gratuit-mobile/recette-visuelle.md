@@ -23,7 +23,8 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 
 ## 1 bis. Planning, carte « Accès libre » d'une activité gratuite
 - [ ] « GRATUIT » sous la ligne « Accès libre » ; pastille des créneaux à droite, inchangée.
-- [ ] Carte dépliée : « GRATUIT » sous l'horaire de chaque créneau ; toucher un créneau ouvre sa fiche.
+- [ ] Carte dépliée : « GRATUIT » sous l'horaire de chaque créneau à venir, rien sur les créneaux passés ; toucher un créneau ouvre sa fiche.
+- [ ] Tous les créneaux du jour passés : plus de pastille sur la carte groupée.
 - [ ] Activité payante en accès libre : aucune pastille, carte identique à avant.
 
 ## 1 ter. Accueil et réservations
@@ -32,6 +33,7 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 - [ ] Réservations, onglet « À venir » : « GRATUIT » après le titre ; « Confirmé » et « Annuler » à leur place ; titre long sur deux lignes sans chevaucher la pastille.
 - [ ] Réservations, historique : « GRATUIT » après le titre ; le statut à droite reste entier.
 - [ ] Libellés accentués : « Terminé », « Confirmé », « À venir ».
+- [ ] TalkBack (Android) : sur la carte de l'accueil, l'en-tête « Accès libre » et une tuile de créneau, « Cours gratuit » est lu avec la carte, pas comme un arrêt séparé qui ne fait rien. VoiceOver : même contrôle.
 
 ## 2. Panneau du bas
 - [ ] S'ouvre depuis le bas, fond assombri derrière.

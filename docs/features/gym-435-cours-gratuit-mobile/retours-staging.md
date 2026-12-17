@@ -8,13 +8,16 @@ Branche `feature/gym-435-retours-staging`, partie de develop `3e3f174`. Panneau 
   - ligne 2 : le coach, s'il y en a un ;
   - ligne 3 : « GRATUIT », les places, puis l'état éventuel.
   - À droite : info, cœur, flèche.
-  - Sur 320 pt, les places passent sous « GRATUIT » (flexWrap).
 - **Correctif à part, toutes cartes, payantes comprises.** « Terminé », « En cours » et « Annulé » quittent la ligne du titre pour la ligne des pastilles : ils chevauchaient le cœur en prod sur un titre long.
-- **Cours terminé** : ni « GRATUIT » ni bouton info (planning, accueil). Les places reviennent à droite.
+- **Cours terminé** : ni « GRATUIT » ni bouton info (planning, accueil, créneaux dépliés de l'« Accès libre »). Les places reviennent à droite. Une seule règle, `showFreeBadge` (lib/freeCourse.ts), testée. La carte groupée garde sa pastille tant qu'un créneau du jour n'est pas terminé. Exception voulue : l'historique des réservations montre « GRATUIT » sur un cours passé (point 5 de la demande).
 - **Carte « Accès libre »** : « GRATUIT » sous la ligne « Accès libre », qui joue le rôle de la ligne du coach. Sur la carte dépliée, « GRATUIT » apparaît sous l'horaire de chaque créneau.
 - **Accueil** : « GRATUIT » en haut à gauche du visuel, avant « En cours ». La ligne s'arrête avant le cœur.
 - **Réservations** : « GRATUIT » après le titre ; le titre passe à la ligne, la pastille ne rétrécit pas.
 - **Données.** L'accueil (`useHomeSchedule`) et les réservations (`useBookingStore`) lisent `activities(*)`, comme le planning : même repli quand la colonne `is_free` manque, et aucune colonne nouvelle n'est exposée (vérifié le 17/12).
+
+## Écarts à valider
+- **320 pt : « GRATUIT » et les places ne tiennent pas sur la même ligne** : il faut 148 pt (FR) ou 121 pt (EN) pour 108 pt disponibles. Les places passent sous « GRATUIT », grâce au retour à la ligne (flexWrap), sans chevauchement. À partir de 375 pt, les deux pastilles sont sur la même ligne, et le test l'exige.
+- **Carte « Accès libre » de l'accueil** (`components/home/OpenGymCard.tsx`) : pas de pastille, ce n'était pas demandé. À ajouter si souhaité.
 
 ## Largeurs (tests/largeursCartes.test.ts)
 Le calcul utilise les métriques des polices DM Sans et Barlow (fichiers TTF), sans crénage. Pour chaque carte, il prend le pire texte, en FR et en EN. Place laissée au titre d'un cours gratuit :

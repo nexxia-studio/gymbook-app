@@ -66,7 +66,7 @@ export function SessionHero({ activity, imageUrl, activityColor, icon, onBack, i
 
       {/* Activity name */}
       {isFree ? (
-        <View className="absolute bottom-5 left-5">
+        <View className="absolute bottom-5 left-5 items-start">
           <FreeBadge size="md" />
           <View className="mt-1.5 flex-row items-center gap-2">
             <Icon size={22} color={tokens.onBackground} />

@@ -1,9 +1,12 @@
 // GYM-435 (retours du build staging) — largeurs FIXES des cartes de créneau du planning.
 //
-// Les composants (SlotListCard, OpenGymListCard, FreeBadge) lisent ces valeurs, et le test
-// `tests/largeursCartes.test.ts` les relit aussi pour vérifier, sur 320, 375 et 430 points,
-// que tout ce qui ne rétrécit pas tient dans la carte. Une valeur changée ici est donc
-// recontrôlée par le test ; une valeur écrite en dur dans un composant ne le serait pas.
+// SlotListCard, OpenGymListCard et FreeBadge lisent ces valeurs, et le test
+// `tests/largeursCartes.test.ts` les relit pour vérifier, sur 320, 375 et 430 points, que
+// tout ce qui ne rétrécit pas tient dans la carte. Pour ces trois composants, une valeur
+// changée ici est donc recontrôlée.
+// ⚠️ Pas pour les autres : CapacityBadge (`px-2.5 text-xs`, recopié ci-dessous en
+// `capacity*`), l'accueil, les réservations et WeekSlots gardent leurs classes, que le test
+// recopie en dur. Modifier l'une de ces classes demande de mettre le test à jour.
 
 /** Marge horizontale de la liste du planning (`contentContainerStyle`, schedule.tsx). */
 export const LIST_PADDING_X = 20
