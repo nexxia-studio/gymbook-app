@@ -14,6 +14,9 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 - [ ] Toucher le reste de la carte ouvre la fiche, comme avant.
 - [ ] Cœur favori, jauge de places et chevron toujours visibles et utilisables ; rien ne déborde sur un nom de cours long.
 - [ ] Lecteur d'écran : la pastille est lue « Cours gratuit » ; le bouton info est lu comme un bouton « En savoir plus sur le cours gratuit ».
+- [ ] VoiceOver (iOS) : la carte gratuite est un seul élément ; le rotor « Actions » propose « En savoir plus sur le cours gratuit », qui ouvre le panneau ; double-toucher ouvre la fiche.
+- [ ] TalkBack (Android) : même parcours, le bouton info est atteignable (élément séparé ou action personnalisée).
+- [ ] Nom de cours long + pastille : la pastille reste visible, rien ne passe sous le cœur ni la jauge.
 
 ## 2. Panneau du bas
 - [ ] S'ouvre depuis le bas, fond assombri derrière.
@@ -24,7 +27,9 @@ Données staging lues le 17/12 : la salle 5ba a 2 activités gratuites ; accent 
 
 ## 3. Fiche d'un cours gratuit
 - [ ] Pastille « GRATUIT » au-dessus du titre.
-- [ ] Ligne « Tarif : Gratuit, 0 crédit ».
+- [ ] Ligne « Tarif : Gratuit, 0 crédit » ; le lecteur d'écran la lit d'un seul tenant.
+- [ ] En arrivant du planning, la fiche s'affiche directement en cours gratuit (pas d'affichage payant puis gratuit). Depuis l'accueil ou une notification, un bref passage payant puis gratuit est attendu.
+- [ ] Pendant la réservation, les « ... » du bouton restent lisibles.
 - [ ] Encart « Ce cours est offert » + « Aucun crédit débité. Ouvert à tous les membres, avec ou sans abonnement. », texte lisible sur son fond teinté.
 - [ ] Bouton principal « Réserver gratuitement » ; réservation confirmée, solde de crédits inchangé (membre à crédits).
 - [ ] Après réservation, la fiche affiche l'état réservé habituel.
