@@ -84,13 +84,13 @@ Règles du lot :
   - Test d'abord : « une réservation gratuite après la date de fin n'est pas annulée » ; « une réservation sous abonnement après la date de fin est annulée (non-régression) ».
   - Fini quand : `deno test --no-check` de `logic_test.ts` et `handler_test.ts` verts.
 
-- [ ] **11. Dashboard : case et repère** (pas [security] : écrit via la policy existante, aucune logique serveur)
+- [x] **11. Dashboard : case et repère** (terminée 17/12, PR #405, fusion 48abcd0 ; pas [security] : écrit via la policy existante, aucune logique serveur)
   - Fichiers : `apps/dashboard/src/types/database.ts` (régénéré depuis le staging), `hooks/useMemberDiscipline.ts` (`lastNoShowAt`, ~l.156 : aligné sur le serveur, no_show OU is_late_cancel, activités payantes seulement ; l'avertissement de la modale (Q4) mentionne aussi les incidents passés), `hooks/useActivities.ts`, `components/settings/ActivityModal.tsx`, `hooks/usePlanning.ts`, `lib/edgeErrors.ts`, `components/planning/SlotCard.tsx`, `MobileDayList.tsx`, `SlotDrawer.tsx`, `locales/fr.json`, `locales/en.json`
   - Contenu : case « Cours gratuit (0 crédit) » (modèle `requiresCoach`) ; avertissement à chaque changement de la case en édition, réservations à venir ou non, car il couvre aussi les incidents passés (Q4) ; pastille « Gratuit » sur le créneau ; ajouter `FREE_STATUS_CHANGED` à `KNOWN_EDGE_ERROR_CODES` (`apps/dashboard/src/lib/edgeErrors.ts`, ~l.113) avec les clés `edge_errors.FREE_STATUS_CHANGED` en fr et en en (texte sans tiret long) ; skill `nexxia-design`, thème existant, pas de tiret long.
   - Test d'abord : `apps/dashboard/src/tests/gym428-activity-free.test.ts` (tsx) sur le mapping `useActivities` (is_free lu et écrit) et sur le libellé de pastille.
   - Fini quand : test vert, `npm run build` vert dans `apps/dashboard`.
 
-- [ ] **12. Recette et déploiement staging**
+- [x] **12. Recette et déploiement staging** (terminée 17/12, PR #407, fusion 3e3f174)
   - Fichiers : `docs/recettes/gym-428-cours-gratuit.md`
   - Contenu : ordre de déploiement staging après fusion de la PR dans `develop` et `git pull` : migrations 1 → 4 bis, soit 20261217100000 → 20261217140000 (staging uniquement), puis fonctions `confirm-waitlist` (tâche 6 bis, avant `create-booking` ou en même temps), `create-booking` (6), `admin-book-member` (7), `mark-attendance` (8), `cancel-booking` (9), `admin-stop-subscription` (10). Les migrations précèdent les fonctions (le paramètre `p_expect_free` a un défaut, l'ancien code reste compatible). Prod : uniquement sur GO d'Antoine, le 22/12.
   - Avant d'appliquer chaque migration, sur la base cible : `SELECT oid::regprocedure FROM pg_proc WHERE proname = 'create_booking_atomic';` (exactement une ligne attendue) ; idem pour `promote_waitlist_atomic` (une seule surcharge, `(uuid)`) et `mark_attendance_atomic`. Après application : relire `obj_description` de la fonction (le commentaire déployé doit être conservé, phrase GYM-428 ajoutée).
@@ -106,3 +106,6 @@ Règles du lot :
 ## Corrections QA
 
 ## Terminé
+- 16/12 : tâches 1 à 10, serveur et gardes (PR #403, fusion a3cf2f1).
+- 17/12 : tâche 11, dashboard, repère « Gratuit » sur grille, mois, liste mobile et tiroir (PR #405, fusion 48abcd0 ; types régénérés 0e0bb44).
+- 17/12 : tâche 12, recette staging 12 PASS, h PASS au second passage, cas 61 à 63 exclus (PR #407, fusion 3e3f174). Prod du lot 1 : 22/12, sur GO.
