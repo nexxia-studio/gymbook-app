@@ -59,14 +59,17 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
 
       {/* Activity + Coach + Status badge */}
       <View className="flex-1 py-3">
-        <View className="flex-row flex-wrap items-center gap-2">
-          <View className="flex-row items-center gap-1.5">
-            <Icon size={14} color={tokens.onSurface} />
-            <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
-              {slot.activity}
-            </Text>
-          </View>
-          {slot.isFree ? <FreeBadge size="sm" /> : null}
+        <View className="flex-row items-center gap-1.5">
+          <Icon size={14} color={tokens.onSurface} />
+          <Text className="font-dmsans-bold text-[15px]" style={{ color: tokens.onSurface }}>
+            {slot.activity}
+          </Text>
+          {/* GYM-435 — pastille après le nom, marge à part : le gap externe ne bouge pas. */}
+          {slot.isFree ? (
+            <View style={{ marginLeft: 2 }}>
+              <FreeBadge size="sm" />
+            </View>
+          ) : null}
           {displayStatus !== 'scheduled' && STATUS_STYLES[displayStatus] && (
             <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: STATUS_STYLES[displayStatus].bg }}>
               <Text className="font-dmsans-bold text-[9px]" style={{ color: STATUS_STYLES[displayStatus].text }}>

@@ -52,7 +52,7 @@ export function FreeCourseSheet({ visible, onClose }: FreeCourseSheetProps) {
                   importantForAccessibility="no-hide-descendants"
                   className="pt-0.5"
                 >
-                  <Check size={18} color={tokens.onBackground} />
+                  <Check size={18} color={tokens.onSurface} />
                 </View>
                 <Text className="flex-1 font-dmsans text-[15px]" style={{ color: tokens.onSurface }}>
                   {t(key)}
