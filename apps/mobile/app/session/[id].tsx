@@ -56,7 +56,8 @@ import { lireStatutPaiement } from '../../lib/paymentLookup'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { CrossGymInterstitial } from '../../components/gym/CrossGymInterstitial'
 import { raiseNotMemberNotice } from '../../lib/activeGymSession'
-import { isFreeActivity } from '../../lib/freeCourse'
+import { FreeCourseNotice } from '../../components/session/FreeCourseNotice'
+import { isFreeActivity, suspensionWaived } from '../../lib/freeCourse'
 
 export default function SessionDetail() {
   const { tokens } = useTheme()
@@ -76,6 +77,7 @@ export default function SessionDetail() {
     duration: string
     capacity: string
     booked: string
+    isFree?: string
   }>()
 
   const { createBooking, cancelBooking, confirmWaitlist, favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
@@ -122,8 +124,11 @@ export default function SessionDetail() {
 
   const { activity, description, imageUrl, activityColor, icon, date, time, endTime, coach, coachPhoto, duration, capacity } = slotData
 
-  // GYM-435 — cours gratuit ; affiché à la tâche 5.
-  const [isFree, setIsFree] = useState(false)
+  // GYM-435 — cours gratuit. Initialisé par le paramètre du planning (pas de clignotement),
+  // puis corrigé par le fetch ; absent (accueil, notifications) → payant jusqu'au fetch.
+  const [isFree, setIsFree] = useState(params.isFree === '1')
+  const suspendedUntil = useAuthStore((s) => s.suspendedUntil)
+  const waived = suspensionWaived(isFree, suspendedUntil, new Date())
   const [bookedCount, setBookedCount] = useState(slotData.booked)
   const [loading, setLoading] = useState(false)
   const [bookingModalVisible, setBookingModalVisible] = useState(false)
@@ -260,6 +265,9 @@ export default function SessionDetail() {
   }, [slotId])
 
   const isFull = bookedCount >= capacity
+  // GYM-435 — « Réserver gratuitement » : cours gratuit, action de réservation simple (pas complet,
+  // pas de retour d'achat à confirmer).
+  const bookFree = isFree && !isFull && !intentionArmee
   // `favorites` in deps so the heart reflects motif membership after changes
   const isFav = useMemo(
     () => isFavorite({ activityId: slotData.activityId, startsAt: slotData.startsAt }),
@@ -997,6 +1005,7 @@ export default function SessionDetail() {
           onBack={() => router.back()}
           isFavorite={isFav}
           onToggleFavorite={toggleFav}
+          isFree={isFree}
         />
 
         {/* Info chips + progress */}
@@ -1007,9 +1016,12 @@ export default function SessionDetail() {
           coachPhoto={coachPhoto}
           booked={bookedCount}
           capacity={capacity}
+          isFree={isFree}
         />
 
         <View className="h-2" />
+
+        {isFree ? <FreeCourseNotice showSuspensionWaived={waived} /> : null}
 
         {/* Description — GYM-216 : activities.description. Le composant ne rend rien
             si elle est vide ; l'espaceur suit la même condition pour ne pas laisser
@@ -1197,13 +1209,13 @@ export default function SessionDetail() {
               // ⚠️ `bg-orange-500` VAUT EXACTEMENT #F97316, c'est-à-dire `SEMANTIC.warning` — ce
               // n'est pas une approximation mais la MÊME valeur, donc une migration licite
               // (règle absolue de 286b : on ne migre que sur une égalité exacte).
-              style={{ backgroundColor: isFull ? SEMANTIC.warning : tokens.actionBg }}
+              style={{ backgroundColor: isFull ? SEMANTIC.warning : bookFree ? tokens.accent : tokens.actionBg }}
               className="rounded-xl px-6 py-3.5"
             >
               {loading ? (
                 <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: tokens.onAction }}>...</Text>
               ) : (
-                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: isFull ? '#FFFFFF' : tokens.onAction }}>
+                <Text style={{ fontFamily: 'BarlowCondensed_900Black', fontSize: 16, color: isFull ? '#FFFFFF' : bookFree ? tokens.onAccent : tokens.onAction }}>
                   {/* GYM-352 — « CONFIRMER MA RÉSERVATION » quand le membre revient d'un
                       achat fait POUR CE COURS. Le geste reste le même (handleBook, donc
                       create_booking_atomic inchangé) ; c'est le libellé qui cesse de
@@ -1211,6 +1223,8 @@ export default function SessionDetail() {
                       libellé de liste d'attente : il prime, c'est l'état du cours. */}
                   {isFull
                     ? t('session.waitlist').toUpperCase()
+                    : bookFree
+                      ? t('free_course.book_free').toUpperCase()
                     : intentionArmee
                       ? t('session.confirm_booking').toUpperCase()
                       : t('session.enroll').toUpperCase()}

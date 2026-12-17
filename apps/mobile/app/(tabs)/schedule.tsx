@@ -74,6 +74,8 @@ export default function Schedule() {
           duration: String(slot.duration),
           capacity: String(slot.capacity),
           booked: String(slot.booked),
+          // GYM-435 — évite le clignotement : la fiche connaît déjà la gratuité, le fetch la corrige.
+          isFree: slot.isFree ? '1' : '0',
         },
       })
     },
