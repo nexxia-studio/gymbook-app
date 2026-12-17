@@ -29,9 +29,11 @@ export function MonthCompactEvent({ slot }: { slot: TimeSlot }) {
       <span className="overflow-hidden text-ellipsis whitespace-nowrap font-body text-[11px] font-semibold text-dark">
         {slot.activity.name}
       </span>
-      <span className="shrink-0">
-        <FreeBadge isFree={slot.activity.isFree} compact />
-      </span>
+      {slot.activity.isFree && (
+        <span className="shrink-0">
+          <FreeBadge isFree compact />
+        </span>
+      )}
     </div>
   )
 }
@@ -72,7 +74,11 @@ ne coïncident pas (un créneau posé avant la bascule garde le sien). */}
           {slot.coach.name && (
             <p className="mt-0.5 truncate font-body text-[10px] text-muted">{slot.coach.name}</p>
           )}
-          <FreeBadge isFree={slot.activity.isFree} />
+          {slot.activity.isFree && (
+            <div className="mt-0.5">
+              <FreeBadge isFree />
+            </div>
+          )}
           {needsCoachReassignment(slot) && (
             <span
               title={t('planning.status.coach_inactive_hint')}

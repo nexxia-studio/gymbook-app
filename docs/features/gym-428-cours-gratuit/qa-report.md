@@ -14,7 +14,7 @@ Méthode : h et j dans le navigateur d'Antoine (Chrome, onglet dédié, session 
 | e | m4 suspendu : gratuit puis payant | PASS | gratuit 200 `confirmed` ; payant 403 `SUSPENDED` |
 | f | no_show puis attended sur un cours gratuit | PASS | réponses `free: true`, `penalty: null` ; `noshow_count` 0, 0 ligne `penalties` |
 | g | cours payant : m1 sans droits, m2 à crédits | PASS | m1 402 `PAYMENT_REQUIRED` ; m2 200, crédits 0/5 → 1/5 |
-| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **FAIL**, corrigé puis rejoué (voir plus bas) | case et texte d'aide OK, `is_free = true` en base, tiroir « Tarif : Gratuit » OK ; **aucun repère sur la grille du planning** |
+| h | case « Cours gratuit (0 crédit) » et repère « Gratuit » dans le planning | **FAIL**, correctif en PR, à rejouer après déploiement | case et texte d'aide OK, `is_free = true` en base, tiroir « Tarif : Gratuit » OK ; **aucun repère sur la grille du planning** |
 | i | cours payant, deux `confirm-waitlist` simultanés sur la même réservation | PASS | un appel 200, l'autre 400 `NOT_WAITLISTED` ; un seul débit (1/5 → 2/5), `debited_credit_id` cohérent |
 | j | bascule gratuit ↔ payant dans la fiche activité | PASS | avertissement affiché avant enregistrement, dans les deux sens ; en payant, m1 reçoit 402 `PAYMENT_REQUIRED` ; remis en gratuit (`is_free = true` relu) |
 | k | walk-in sur cours gratuit, m1 sans droits ; refus gérant et compte supprimé | PASS | 200 `walkin`, pointé `attended`, `free: true`, aucun débit ; gérant 403 `NOT_A_MEMBER` ; compte supprimé (`gym348`) 409 `MEMBER_DELETED` |
@@ -38,8 +38,8 @@ Bilan : 11 PASS, 1 FAIL (h).
 - Garde-fou posé : le nouveau test vérifie le câblage (la grille rend les cartes du module partagé, la liste mobile passe par `SlotCard`) et pas seulement le composant. Piège ajouté à `docs/gotchas.md`.
 
 ### Hors spec mais observé
-- **Une activité gratuite sans coach exige un téléphone.** La règle GYM-387 (« Open Gym : téléphone exigé, gratuit ou non ») s'applique à toute activité dont la case « nécessite un coach » est décochée. Les 3 membres de recette ont reçu un numéro de test par `admin-update-member` pour continuer. À trancher : est-ce voulu pour le running du 26/12 ?
-- **Scénarios c et l joués par la reprise d'un arrêt déjà fait.** L'abonnement de +r1 était déjà arrêté par la salle (`canceling`, motif `stopped_by_gym`, fin 21/12). Le nouvel appel du gérant a seulement repris l'annulation des réservations au-delà de la fin, sans écrire sur l'abonnement ni appeler Mollie. Le premier arrêt (abonnement actif → arrêté) n'a pas été rejoué : +r2 a un abonnement Mollie actif, l'arrêter l'aurait supprimé chez Mollie sans retour.
+- **Une activité gratuite sans coach exige un téléphone** (règle Open Gym GYM-387). Décision du cockpit (17/12) : rien à changer, l'app rend le numéro obligatoire à l'inscription, la garde reste (Q3). Les 3 membres de recette ont reçu un numéro de test par `admin-update-member`.
+- **Scénarios c et l joués par la reprise d'un arrêt déjà fait.** L'abonnement de +r1 était déjà arrêté par la salle (`canceling`, motif `stopped_by_gym`, fin 21/12). Le nouvel appel du gérant a seulement repris l'annulation des réservations au-delà de la fin, sans écrire sur l'abonnement ni appeler Mollie. Le premier arrêt (abonnement actif → arrêté) n'a pas été rejoué : +r2 a un abonnement Mollie actif, l'arrêter l'aurait supprimé chez Mollie sans retour. Limite acceptée par le cockpit (17/12).
 - `confirm-waitlist` ne renvoie pas `credit_debited` dans sa réponse (`{confirmed, activity}`) ; l'absence de débit de d a été vérifiée en base.
 - L'activité « Running test » (gratuite, créée le 17/12 à 08h39) n'est pas de cette recette : non touchée.
 
@@ -50,7 +50,7 @@ Bilan : 11 PASS, 1 FAIL (h).
 - Bascule vers payant, avertissement : `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797498128449-3.jpg`
 - Retour en gratuit, avertissement : `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797498168356-4.jpg`
 - Déconnexion : `/var/folders/9s/dq8q6t852cl138m2t66tm_vh0000gp/T/claude-chrome-screenshots-3T653a/screenshot-1797498182118-5.jpg`
-(dossier temporaire de la machine, hors dépôt)
+(dossier temporaire de la machine, hors dépôt : à joindre au ticket Linear GYM-428, les chemins ne restent pas lisibles)
 
 ### Données laissées sur le staging (salle 5ba)
 - Activité « Recette GYM-428 gratuit » (`4f5e2f6c-…`, gratuite, sans coach) et 5 créneaux notés « Recette GYM-428 » : F1, F2, F3 (gratuits), P1, P2 (HIIT / Hyrox, payants).
