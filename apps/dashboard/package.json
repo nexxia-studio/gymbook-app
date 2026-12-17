@@ -13,7 +13,8 @@
     "test:chunk-reload": "npx tsx src/tests/chunk-reload.test.ts",
     "test:stop-subscription": "npx tsx src/tests/stop-subscription.test.ts",
     "test:admin-push": "npx tsx src/tests/admin-push.test.ts",
-    "test:gym428-activity-free": "npx tsx src/tests/gym428-activity-free.test.ts"
+    "test:gym428-activity-free": "npx tsx src/tests/gym428-activity-free.test.ts",
+    "test:gym428-planning-badge": "npx tsx src/tests/gym428-planning-badge.test.ts"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.20",
