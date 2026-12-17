@@ -19,7 +19,7 @@ import { displayEmail, hasPhone } from '@/lib/memberContact'
 import { useGymAdminActions } from '@/hooks/useGymAdminActions'
 import { useGymStore } from '@/stores/useGymStore'
 import { useToastStore } from '@/hooks/useToast'
-import { ADMIN_PUSH_BODY_MAX, pushMessageBody, pushOutcomeKey } from '@/lib/adminPush'
+import { ADMIN_PUSH_BODY_MAX, pushMessageBody, pushOutcomeKey, pushOutcomeToastVariant } from '@/lib/adminPush'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 
 function nameToColor(name: string): string {
@@ -467,7 +467,7 @@ export default function Members() {
       }
       // GYM-408 — toute issue `ok` est un succès : le message est dans l'app du membre. Le
       // toast dit seulement le sort du push.
-      addToast(t(pushOutcomeKey(res.outcome)))
+      addToast(t(pushOutcomeKey(res.outcome)), pushOutcomeToastVariant(res.outcome))
       setPushTarget(null)
     } finally {
       pushLockRef.current = false

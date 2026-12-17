@@ -1,8 +1,11 @@
+import type { ToastVariant } from '../hooks/useToast'
+
 // GYM-408 — ce que le dashboard dit après un message du gérant à un membre.
 //
 // La boîte de réception est la vérité : dès que `admin-send-push` rend `ok: true`, le
 // message est dans l'app du membre. Le push n'est qu'un bonus, dont on dit honnêtement le
-// sort. Toutes ces issues sont des SUCCÈS (pas de toast d'erreur, action journalisée).
+// sort. Toutes ces issues sont des SUCCÈS (pas de toast d'erreur). Exception GYM-410 :
+// `already_sent` (doublon refusé) n'est pas journalisé et s'affiche en avertissement.
 
 export const PUSH_OUTCOMES = ['sent', 'no_token', 'plan_off', 'push_failed', 'already_sent'] as const
 export type PushOutcome = (typeof PUSH_OUTCOMES)[number]
@@ -52,4 +55,11 @@ export function pushMessageBody(saisie: string): string | null {
  *  (le journal ne doit pas affirmer un envoi qui n'a pas eu lieu). */
 export function shouldLogPush(outcome: PushOutcome): boolean {
   return outcome !== 'already_sent'
+}
+
+/** GYM-410 (recette) — « déjà envoyé » en avertissement : même couleur que « envoyé », le
+ *  gérant croyait avoir envoyé un second message. Variante existante du thème, pas de
+ *  nouvelle couleur. */
+export function pushOutcomeToastVariant(outcome: PushOutcome): ToastVariant {
+  return outcome === 'already_sent' ? 'warning' : 'success'
 }
