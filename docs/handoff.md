@@ -43,5 +43,6 @@
 1. `explorer` sur l'inventaire GYM-411, puis `brainstorming` pour les 5 décisions, puis `/feature gym-411`. 2. `security-auditor` sur F3. 3. `scribe` en fin de session.
 
 ## Où trouver quoi
+- **Règle d'Antoine (18/12)** : main est la branche de référence. Les builds de production iOS et Android partent toujours de main à jour, jamais de develop.
 - Builds prod : profil `production` = Dopamine (`production-viniz` = Viniz, non concernée). Android : AAB à déposer à la main en piste production (envoi auto en 403).
 - Fonctions : `supabase functions deploy <fn> --project-ref <ref>` après fusion, prod sur GO d'Antoine ; les 10 fonctions important `_shared/notify.ts` embarquent l'ancienne version. Dérive : `scripts/drift-check` à relancer après la prod GYM-426/427 (`docs/ops/drift-check.md`). Mollie : clé de test, jamais la live.

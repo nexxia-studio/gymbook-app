@@ -14,12 +14,13 @@ Les mots de passe sont dans le gestionnaire d'Antoine, jamais dans le dépôt. L
 | `nexxia.studio+cockpit@gmail.com` | super admin | aucune | aucune | Vue Nexxia transverse (cockpit, toutes salles) |
 | `monie.ant+admin-yoga@gmail.com` | gérant | Studio Yoga Test 1 | Studio Yoga Test 1 | Gérant de la salle sacrifiable de `test:rls` (invité le 17/12 par le parcours normal, décision d'Antoine) |
 | `monie.ant+gym428m1@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **sans droits** (ni abonnement ni crédit), recette GYM-428 |
-| `monie.ant+gym428m2@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **à crédits** (5 crédits ajoutés par `adjust-credits`, motif « Recette GYM-428 »), recette GYM-428 |
 | `monie.ant+gym428m4@gmail.com` | membre | Dopamine (Staging Clone) | Dopamine (Staging Clone) | Membre **suspendu** (`suspended_until` posé jusqu'au 16/01/2027), recette GYM-428 |
 
 Autre compte conservé : `chui.sam.01@gmail.com` (membre, Dopamine Staging Clone), gardé sur décision d'Antoine (08/12).
 
 Compte neutralisé gardé volontairement : `monie.ant+gym114@gmail.com` (id `65bbe02c-e8bb-4646-8ad3-59ccc2c44ab7`, Studio Test Staging), supprimé par `delete-account` le 10/12/2026 pour la recette GYM-114. Son email est devenu `deleted-65bbe02c-…@deleted.invalid`. Il garde 1 réservation passée et 1 paiement de 10 € : c'est la preuve que la suppression conserve l'historique. Ne pas le nettoyer.
+
+Compte de recette GYM-428 `monie.ant+gym428m2@gmail.com` (id `443da7c1-1208-4ef4-9c69-b578bfe51699`, membre à crédits, Dopamine Staging Clone) : supprimé par `delete-account` le 18/12/2026 sur demande d'Antoine, sans formule (pas de 409). Ses 2 réservations confirmées ont été annulées par le parcours normal, ses crédits remis à 0 ; l'historique reste.
 
 Comptes de recette GYM-414 (10/12/2026) : `monie.ant+gym414a@gmail.com` (id `3474030e-6686-4367-bac4-54236679502d`) et `monie.ant+gym414b@gmail.com` (id `dd8ac410-8890-49e6-bf9e-ec37f7f20968`), Dopamine (Staging Clone), créés pour la recette du bucket avatars puis supprimés par `delete-account` le jour même. Aucun historique. Le dossier avatars de `gym414a` a été purgé.
 
