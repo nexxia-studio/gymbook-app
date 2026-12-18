@@ -20,4 +20,8 @@
 - `. ./.env.test` (zsh) casse sur une apostrophe dans une valeur ou un commentaire (`unmatched '`) → charger le fichier au format dotenv : `node --env-file=.env.test --import tsx src/tests/rls-isolation.test.ts`.
 - Repère ajouté à `SlotCard` invisible sur la grille du planning → la grille (FullCalendar, `PlanningCalendar.tsx`) a ses propres cartes dans `PlanningEventContent.tsx` ; `SlotCard` ne sert qu'à la liste mobile, et `WeekGrid.tsx` n'est plus importé nulle part → tout ajout sur une carte de créneau se fait dans les deux, et la relecture part de `pages/Planning.tsx` (GYM-428).
 
+- Déploiement de fonctions vers la prod refusé pour Claude Code (MCP ou CLI) → `.claude/settings.json` interdit `supabase functions deploy` sur la prod → Antoine lance la commande lui-même depuis le worktree de release ; ne pas contourner par le connecteur MCP.
+- Requête sur `bookings.created_at` en erreur (colonne absente) → la table n'a que `booked_at` ; `notifications` se filtre par `member_id` → lire les colonnes dans `information_schema` avant d'écrire la requête.
+- CI Deno rouge : `Integrity check failed for remote specifier` → esm.sh a changé le contenu servi pour une URL non figée, le lock ne correspond plus → ne pas réparer le lock à chaud ; ouvrir un ticket.
+
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
