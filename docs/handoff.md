@@ -9,7 +9,7 @@
 ## GYM-441 planning qui sautait (app 1.2.6, 18/12)
 - PR #414 fusionnée dans develop (3a46c97) : liste rendue par lots (`lib/scheduleList.ts`), squelette au premier chargement seulement (`lib/scheduleLoading.ts`), favoris par carte. Plan et mesures : `docs/features/gym-441-planning-saut/plan.md`.
 - Validé par Antoine sur iPhone (preview-staging). Reste pour /qa : mesure sur un Android d'entrée de gamme. Builds 1.2.6 partis aux stores depuis develop 3a46c97, avant la règle main.
-- Staging : données de test GYM-441 supprimées (686 → 325 créneaux, 6 → 4 activités, salle 5ba). PR #416 (release 1.2.6, develop → main) ouverte, NON fusionnée : clic d'Antoine. Aucune migration ni fonction.
+- Staging : données de test GYM-441 supprimées (686 → 325 créneaux, 6 → 4 activités, salle 5ba). PR #416 (release 1.2.6, develop → main) ouverte, NON fusionnée : clic d'Antoine. Aucune migration ni fonction. Sa CI est ROUGE le 18/12 (21:24) : « Edge Functions », intégrité esm.sh (`booking-guards_test.ts`, `commission_test.ts`), le même échec que #411 et #413 la veille, passé au vert à la relance. Non relancée, non contournée : à trancher par Antoine (relance unique, ou GYM-440 d'abord).
 ## GYM-428 cours gratuit (en prod le 17/12)
 - Branche `feature/gym-428-cours-gratuit`, worktree `/Users/Nexxia./gymbook-app-gym428`. Banc SQL `supabase/tests/gym428_cours_gratuit.sql` : écart à `tests.md` accordé (staging, BEGIN/ROLLBACK, jamais la prod). Aucune activité gratuite en prod tant que Nico ne coche pas la case.
 - Hors lot : GYM-432 (crédits, haute), GYM-433, GYM-430. `test:rls` bloqué depuis le 16/12 (comptes de test périmés).
@@ -17,7 +17,7 @@
 - Branche `feature/gym-435-cours-gratuit-mobile`, worktree `/Users/Nexxia./gymbook-app-gym435`. Retours staging : `docs/features/gym-435-cours-gratuit-mobile/retours-staging.md`. Ni fusion ni build EAS sans GO d'Antoine.
 - Hors lot : traductions DE et NL de `free_course.*` ; `formatSuspensionDate` (fr-BE, « à » en dur).
 ## Prochaine étape (copier dans la prochaine session)
-`Lis docs/handoff.md. 1) PR #416 (release 1.2.6) : attendre le clic d'Antoine ; après fusion, builds production depuis main à jour. 2) Reprendre GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
+`Lis docs/handoff.md. 1) PR #416 (release 1.2.6), CI rouge sur l'intégrité esm.sh : décision d'Antoine (relance unique ou GYM-440 d'abord), puis son clic ; après fusion, builds production depuis main à jour. 2) Reprendre GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
 ## File d'attente (extrait, le reste dans Linear)
 | Priorité | Sujet | Où |
 |---|---|---|
