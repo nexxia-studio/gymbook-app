@@ -1,7 +1,7 @@
 // Redeploy 2026-07-09 — force la prise en compte de la rotation INTERNAL_FUNCTIONS_SECRET (train n°2
 // prod) : le CLI saute un bundle identique ("No change found"), ce marqueur force un nouveau déploiement.
 // Aucun changement de logique.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-428 — « gratuit » lu côté serveur sur l'activité du créneau ; décisions dans logic.ts.

@@ -20,7 +20,7 @@
 // fonction n'a donc aucun garde à réinventer : rejouer le balayage dix fois dans la
 // journée rend un tableau vide et n'envoie rien. C'est le même principe que le
 // `RETURNING` d'expire_subscriptions.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { loadGymBranding, emailSender, type GymBranding } from '../_shared/gym-branding.ts'
 import {
   buildMemberSuspensionEmail,

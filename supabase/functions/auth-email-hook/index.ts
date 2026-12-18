@@ -54,9 +54,9 @@
 // Les deux parcours qui l'utilisent — admin-create-member (GYM-144) et invite-team-member
 // (GYM-200) — composent et envoient déjà leur propre email et restent INCHANGÉS. Aucun
 // doublon à craindre, et rien à dé-brancher chez eux.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // Vérification de signature Standard Webhooks — la bibliothèque citée par la doc Supabase.
-import { Webhook } from 'https://esm.sh/standardwebhooks@1.0.0'
+import { Webhook } from 'npm:standardwebhooks@1.0.0'
 import {
   loadGymBranding,
   emailSender,

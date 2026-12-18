@@ -30,7 +30,7 @@
 // quand c'est le gérant qui inscrit — « sinon la règle ne veut plus rien dire ». C'est la
 // différence assumée avec le walk-in, qui l'omet volontairement (le membre y est
 // physiquement présent). Le refus est explicite ; il n'existe aucun contournement silencieux.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.

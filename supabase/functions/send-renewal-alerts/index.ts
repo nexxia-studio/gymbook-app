@@ -14,7 +14,7 @@
 // (`renewal_alerts_pending`). Cette fonction ne décide de RIEN — elle met en forme et elle
 // poste. Les seuils, les règles et la mémoire des épisodes vivent dans la migration, où ils
 // se relisent et se simulent sur les données réelles.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { DASHBOARD_URL } from '../_shared/gym-branding.ts'
 
 const INTERNAL_SECRET = Deno.env.get('INTERNAL_FUNCTIONS_SECRET') ?? ''

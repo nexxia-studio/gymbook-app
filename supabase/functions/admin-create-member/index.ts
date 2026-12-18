@@ -21,7 +21,7 @@
 // création du compte : identité, auth.admin.createUser, email d'invitation.
 // Le comportement de cette fonction est inchangé, y compris l'ordre : le plan est résolu
 // AVANT createUser (échec de plan = aucun compte créé), l'encaissement n'a lieu qu'après.
-import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, escapeHtml, type GymBranding } from '../_shared/gym-branding.ts'
 import {

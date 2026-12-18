@@ -24,7 +24,7 @@
 //   · et le navigateur manipulait une donnée qu'il n'a aucune raison de connaître.
 // Le jeton ne quitte plus le serveur. Le dashboard envoie un IDENTIFIANT DE MEMBRE, ce qui
 // est vérifiable ; un jeton, lui, ne l'est pas.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { notifier } from '../_shared/notify.ts'
 import { sendPushWith } from './handler.ts'
 

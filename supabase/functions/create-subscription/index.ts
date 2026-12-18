@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { getMollieToken } from '../_shared/mollie-token.ts'
 // GYM-346 — classement et journalisation des échecs Mollie. Le détail va dans les
 // journaux serveur, jamais dans le corps rendu au membre.

@@ -7,7 +7,7 @@
 //    exact, purge waitlist) — service_role ;
 //  - notifie chaque inscrit (push Expo + email Resend brandé), best-effort et jamais
 //    bloquant (pattern GYM-134 : une notification qui échoue n'annule pas l'annulation).
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — en-tête, pied, bouton et expéditeur composés depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.

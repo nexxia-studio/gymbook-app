@@ -15,7 +15,7 @@
 // Un créneau déjà modifié seul porte `is_series_exception = true` : une modification de
 // série ne l'écrase pas. Le gérant avait pris une décision sur cette date précise ; la
 // série n'a pas à la défaire dans son dos.
-import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — en-tête, pied, bouton et expéditeur composés depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-391 — la ligne de la boîte de réception et le push, en un seul geste.

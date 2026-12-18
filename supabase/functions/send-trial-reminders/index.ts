@@ -28,7 +28,7 @@
 // conditionne : `notifications_enabled` gouverne les notifications aux membres d'une
 // salle, pas les messages de la plateforme à son client. Une salle en Free qui arrive au
 // bout de son essai doit précisément recevoir ce courrier-là.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import {
   emailSender,
   emailShell,

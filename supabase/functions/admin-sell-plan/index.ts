@@ -28,7 +28,7 @@
 //  - verify_jwt = true (config.toml). L'appelant doit être gym_admin/super_admin.
 //  - Le gym_id vient du profil de l'APPELANT, jamais du body.
 //  - Le prix vient de gym_plans (resolve_plan_for_payment) : aucun montant client.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import {
   collectCounterPayment,
   findBlockingSubscription,

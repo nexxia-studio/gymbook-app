@@ -13,7 +13,7 @@
 //     dégradé de rôle ne peut donc plus, par construction, venir du client.
 //
 // L'invitation elle-même vit dans invite-team-member (renvoi d'invitation compris).
-import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

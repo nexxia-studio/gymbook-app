@@ -23,7 +23,7 @@
 // Les trois autres lectures, elles, restent à l'identique — abonnement ouvrant, crédit
 // disponible, réservations à venir. Le chemin membre, seul chemin de réservation en
 // production sur iOS, ne change sur AUCUNE de ces trois.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { ACCESS_SUBSCRIPTION_STATUSES, notExpiredFilter } from './active-subscription.ts'
 
 /**
