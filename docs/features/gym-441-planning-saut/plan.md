@@ -11,7 +11,7 @@ Tests : scripts à corps de module, `cd apps/mobile && npx tsx tests/<nom>.test.
 - **Défaut 2** : la `SectionList` (`windowSize={5}`, sans `getItemLayout`) démonte et remonte les cartes en défilant et ESTIME la hauteur de ce qu'elle ne rend pas. La hauteur totale varie de 1 891 à 32 963 pt sans que la position change, et les en-têtes collants se recalent sur des positions périmées : « Vendredi 25 » au-dessus des cours du 26, en-tête posé sur une carte. La carte gratuite, plus haute (86,3 pt contre 66,3 pt), aggrave l'écart d'estimation, mais n'est pas la cause : à hauteur égale, le décalage persiste ; en-têtes non collants ou liste entièrement rendue, il disparaît.
 - **Décision d'Antoine (18/12)** : option 2, toute la liste rendue, sans fenêtre glissante. Design des cartes inchangé.
 
-## Tâches
+## Terminé (18/12/2026)
 
 - [x] **1. Défaut 1 : squelette au premier chargement seulement**
   - Fichiers : `apps/mobile/lib/scheduleLoading.ts`, `apps/mobile/tests/rechargementPlanning.test.ts`, `apps/mobile/hooks/useSchedule.ts`
@@ -34,7 +34,9 @@ Tests : scripts à corps de module, `cd apps/mobile && npx tsx tests/<nom>.test.
 - [x] **4. Version 1.2.6**
   - Fichier : `apps/mobile/app.config.ts` (version marketing). Les numéros de build restent gérés par EAS.
 
-- [x] **5. Preuve sur simulateur**
+## Tâches
+
+- [ ] **5. Preuve sur simulateur** (ouvert : mesure sur Android d'entrée de gamme pour /qa ; validé sur iPhone le 18/12)
   - Données de test du staging (`notes = 'GYM-441 test'`, ~355 cours sur 31 jours, comme la prod) : défilement du premier au dernier jour, captures lues automatiquement, une puis deux cartes gratuites voisines le 26/12. Tableau avant/après dans la PR.
   - Données de test supprimées seulement après validation d'Antoine sur iPhone.
 

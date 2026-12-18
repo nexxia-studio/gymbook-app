@@ -22,6 +22,7 @@
 
 - Déploiement de fonctions vers la prod refusé pour Claude Code (MCP ou CLI) → `.claude/settings.json` interdit `supabase functions deploy` sur la prod → Antoine lance la commande lui-même depuis le worktree de release ; ne pas contourner par le connecteur MCP.
 - Requête sur `bookings.created_at` en erreur (colonne absente) → la table n'a que `booked_at` ; `notifications` se filtre par `member_id` → lire les colonnes dans `information_schema` avant d'écrire la requête.
-- CI Deno rouge : `Integrity check failed for remote specifier` → esm.sh a changé le contenu servi pour une URL non figée, le lock ne correspond plus → ne pas réparer le lock à chaud ; ouvrir un ticket.
+- CI Deno rouge : `Integrity check failed for remote specifier` → esm.sh a changé le contenu servi pour une URL non figée, le lock ne correspond plus (échec ponctuel, relancé au vert le 18/12 sans modification : PR #411, #413) → relancer la CI une fois ; si le même contrôle reste rouge, ne pas réparer le lock à chaud (GYM-440).
+- Planning qui saute et revient en haut au rechargement, en-têtes collants décalés → `isLoading` repasse à `true` à chaque rechargement (squelette qui remplace la liste) et `SectionList` avec `windowSize` 5 sans `getItemLayout` (hauteurs estimées) → squelette au premier chargement seulement et liste entièrement rendue par lots (`lib/scheduleLoading.ts`, `lib/scheduleList.ts`, GYM-441).
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
