@@ -38,6 +38,7 @@
 7. Déploiement : fonctions et migrations APRÈS fusion de la PR et `git pull` de la branche cible. Prod : GO d'Antoine. Les commandes dangereuses sont bloquées dans `.claude/settings.json`.
 8. Fusion : Claude Code peut fusionner une PR dont la base est develop (`gh pr merge`), après reviewer (+ security-auditor si [security]) et feu vert du cockpit, et seulement si la CI de la PR est verte (onglet Checks). Une CI rouge ou en cours = pas de fusion, jamais de contournement. Il vérifie la base de la PR avant de fusionner. Il ne fusionne JAMAIS une PR dont la base est main : c'est le GO d'Antoine.
 9. Toute modification de `.claude/settings.json` passe par une PR dédiée, signalée au cockpit avant fusion.
+10. main est la branche de référence. Les builds de production iOS et Android partent toujours de main à jour, jamais de develop.
 
 ## Docs (lire avant d'agir, mettre à jour après)
 - État courant et file d'attente : @docs/handoff.md
