@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { Heart, ChevronRight, Info } from 'lucide-react-native'
@@ -14,13 +15,24 @@ import type { ScheduleSlot } from '../../hooks/useSchedule'
 interface SlotListCardProps {
   slot: ScheduleSlot
   isFavorite: boolean
-  onToggleFavorite: () => void
-  onPress: () => void
+  /**
+   * GYM-441 — rappels qui reçoivent le créneau, STABLES chez l'appelant (`useCallback`) :
+   * une fermeture par carte casserait `memo` et redessinerait toute la liste du planning.
+   */
+  onToggleFavorite: (slot: ScheduleSlot) => void
+  onPress: (slot: ScheduleSlot) => void
   /** GYM-435 — ouvre le panneau d'explication d'un cours gratuit. */
   onInfoPress: () => void
 }
 
-export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
+/**
+ * GYM-441 — MÉMORISÉE. Le planning rend toute sa liste (lib/scheduleList) : un nouveau rendu
+ * de l'écran (lot de cartes, rechargement, favori) ne doit pas redessiner les 350 cartes
+ * déjà montées. Cela tient à deux conditions : un rechargement rend le MÊME objet pour un
+ * cours inchangé (lib/scheduleReuse), et le favori arrive par `ScheduleSlotRow`, abonné à
+ * la seule carte concernée.
+ */
+export const SlotListCard = memo(function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
 
@@ -45,7 +57,7 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
 
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={() => onPress(slot)}
       activeOpacity={0.7}
       className="mb-2 flex-row items-center overflow-hidden rounded-2xl"
       style={{ backgroundColor: tokens.surface }}
@@ -56,7 +68,7 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
         ? [{ name: 'activate' }, { name: 'info', label: t('free_course.info_a11y') }]
         : undefined}
       onAccessibilityAction={showFree
-        ? (e) => { if (e.nativeEvent.actionName === 'info') onInfoPress(); else onPress() }
+        ? (e) => { if (e.nativeEvent.actionName === 'info') onInfoPress(); else onPress(slot) }
         : undefined}
     >
       {/* Color band */}
@@ -150,7 +162,7 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
           </TouchableOpacity>
         ) : null}
 
-        <TouchableOpacity onPress={onToggleFavorite} hitSlop={8}>
+        <TouchableOpacity onPress={() => onToggleFavorite(slot)} hitSlop={8}>
           <Heart
             size={SLOT_CARD.heart}
             color={isFavorite ? SEMANTIC.danger : tokens.onBackgroundMuted}
@@ -162,4 +174,4 @@ export function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onIn
       </View>
     </TouchableOpacity>
   )
-}
+})

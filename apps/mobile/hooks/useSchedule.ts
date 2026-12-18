@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useActiveGymId } from '../lib/activeGym'
 import { groupDayEntries, type DayEntry } from '../lib/openGymGroup'
+import { reuseUnchangedSlots } from '../lib/scheduleReuse'
 import { mapScheduleRow } from '../lib/scheduleRow'
 import { getBookingHorizonDays, DEFAULT_HORIZON_DAYS } from '../lib/gymProfile'
+import { showScheduleSkeleton } from '../lib/scheduleLoading'
 
 /**
  * GYM-242 — les trois périodes proposées au membre.
@@ -69,7 +71,14 @@ export function useSchedule() {
   // `gym_id` rendrait les créneaux de TOUTES les salles.
   const gymId = useActiveGymId()
   const [allSlots, setAllSlots] = useState<ScheduleSlot[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  // GYM-441 — salle dont une lecture a abouti en dernier. Le squelette ne s'affiche que
+  // tant qu'elle diffère de la salle active : un rechargement (30 s, temps réel, tirer pour
+  // rafraîchir) garde la liste montée, et donc la position du membre.
+  const [loadedGymId, setLoadedGymId] = useState<string | null>(null)
+  const isLoading = showScheduleSkeleton(gymId, loadedGymId)
+  // GYM-441 — salle active, lue par une lecture qui se termine (voir `fetchSlots`).
+  const activeGymId = useRef(gymId)
+  activeGymId.current = gymId
   // GYM-242 — MULTI-SÉLECTION. Un filtre unique obligeait à basculer d'un coach à l'autre ;
   // Nico veut voir « Marie ET Julie ». C'est l'acquis de GYM-128 côté dashboard, porté ici.
   // Liste VIDE = aucun filtre, jamais `null` : une seule forme à tester chez l'appelant.
@@ -84,8 +93,7 @@ export function useSchedule() {
     // ⚠️ SANS SALLE, ON NE REQUÊTE PAS — on n'affiche pas non plus un chargement infini.
     // Le cas n'existe qu'en mode `multi`, entre l'ouverture de session et l'arrivée du
     // profil ; en `single` la salle est posée avant le premier rendu.
-    if (!gymId) { setIsLoading(false); return }
-    setIsLoading(true)
+    if (!gymId) return
     try {
       // 🔴 GYM-242 — C'ÉTAIT LA CAUSE. `end.setDate(end.getDate() + 14)` : quatorze jours
       // écrits en dur. Le 19 août + 14 = le 2 septembre, très exactement la limite que Nico
@@ -119,12 +127,19 @@ export function useSchedule() {
         .order('starts_at')
 
       if (error) throw error
+      // GYM-441 — réponse d'une salle quittée entre-temps : l'ignorer, sinon ses cours
+      // s'afficheraient sous la nouvelle salle (ou son squelette resterait affiché).
+      if (activeGymId.current !== gymId) return
 
-      setAllSlots((data ?? []).map((row: Record<string, unknown>) => mapScheduleRow(row)))
+      // GYM-441 — les cours inchangés gardent leur objet : leurs cartes mémorisées ne se
+      // redessinent pas à chaque rechargement.
+      const fresh = (data ?? []).map((row: Record<string, unknown>) => mapScheduleRow(row))
+      setAllSlots((prev) => reuseUnchangedSlots(prev, fresh))
     } catch (e) {
       console.error('Failed to fetch schedule', e)
     } finally {
-      setIsLoading(false)
+      // Même en échec : le squelette ne doit pas tourner indéfiniment.
+      if (activeGymId.current === gymId) setLoadedGymId(gymId)
     }
   }, [gymId])
 

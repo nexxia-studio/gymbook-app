@@ -10,12 +10,13 @@ import { useBookingStore } from '../../stores/useBookingStore'
 import { FilterBar } from '../../components/schedule/FilterBar'
 import { FilterSheet } from '../../components/schedule/FilterSheet'
 import { FreeCourseSheet } from '../../components/schedule/FreeCourseSheet'
-import { SlotListCard } from '../../components/schedule/SlotListCard'
+import { ScheduleSlotRow } from '../../components/schedule/ScheduleSlotRow'
 import { OpenGymListCard } from '../../components/schedule/OpenGymListCard'
 import { SectionHeader } from '../../components/schedule/SectionHeader'
 import { EmptySchedule } from '../../components/schedule/EmptySchedule'
 import { Skeleton } from '../../components/schedule/Skeleton'
 import { useTheme } from '../../lib/theme/ThemeProvider'
+import { SCHEDULE_LIST_RENDERING } from '../../lib/scheduleList'
 import { useGymHeaderName } from '../../hooks/useGymName'
 
 export default function Schedule() {
@@ -39,7 +40,10 @@ export default function Schedule() {
   // Ce que le bouton de la feuille annonce : des COURS, pas des entrées de liste — une
   // carte Open Gym agrégée en représente plusieurs, l'annoncer comme un seul mentirait.
   const resultCount = useMemo(() => filteredSlots.length, [filteredSlots])
-  const { favorites, addFavorite, removeFavorite, isFavorite } = useBookingStore()
+  // GYM-441 — l'écran ne s'abonne PAS aux favoris : chaque carte lit le sien
+  // (ScheduleSlotRow). Sinon un appui sur un cœur redessinerait toute la liste.
+  const addFavorite = useBookingStore((s) => s.addFavorite)
+  const removeFavorite = useBookingStore((s) => s.removeFavorite)
   const [refreshing, setRefreshing] = useState(false)
 
   const onRefresh = useCallback(async () => {
@@ -51,10 +55,10 @@ export default function Schedule() {
   const toggleFav = useCallback(
     (slot: ScheduleSlot) => {
       const input = { activityId: slot.activityId, startsAt: slot.startsAt }
-      if (isFavorite(input)) removeFavorite(input)
+      if (useBookingStore.getState().isFavorite(input)) removeFavorite(input)
       else addFavorite(input)
     },
-    [isFavorite, addFavorite, removeFavorite],
+    [addFavorite, removeFavorite],
   )
 
   // Un seul chemin vers la fiche de créneau, qu'on y arrive par une ligne de cours ou par
@@ -82,6 +86,10 @@ export default function Schedule() {
     [router],
   )
 
+  // GYM-441 — rappels stables : les cartes sont mémorisées (`memo`), un rappel neuf à
+  // chaque rendu les redessinerait toutes.
+  const openFreeSheet = useCallback(() => setFreeSheetOpen(true), [])
+
   // GYM-228 — une entrée de liste est soit un cours, soit UNE carte pour tous les créneaux
   // d'accès libre du jour. Sans ce regroupement, les 14 créneaux Open Gym générés
   // quotidiennement repousseraient le premier vrai cours hors de l'écran.
@@ -90,15 +98,9 @@ export default function Schedule() {
       item.kind === 'openGym' ? (
         <OpenGymListCard group={item.group} onSelectSlot={openSlot} />
       ) : (
-        <SlotListCard
-          slot={item.slot}
-          isFavorite={isFavorite({ activityId: item.slot.activityId, startsAt: item.slot.startsAt })}
-          onToggleFavorite={() => toggleFav(item.slot)}
-          onPress={() => openSlot(item.slot)}
-          onInfoPress={() => setFreeSheetOpen(true)}
-        />
+        <ScheduleSlotRow slot={item.slot} onToggleFavorite={toggleFav} onPress={openSlot} onInfoPress={openFreeSheet} />
       ),
-    [favorites, toggleFav, openSlot, isFavorite],
+    [toggleFav, openSlot, openFreeSheet],
   )
 
   const renderSectionHeader = useCallback(
@@ -167,8 +169,11 @@ export default function Schedule() {
             keyExtractor={keyExtractor}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
             stickySectionHeadersEnabled
-            windowSize={5}
-            maxToRenderPerBatch={10}
+            // GYM-441 — toute la liste rendue, par lots ; rien n'est démonté (lib/scheduleList).
+            initialNumToRender={SCHEDULE_LIST_RENDERING.initialNumToRender}
+            maxToRenderPerBatch={SCHEDULE_LIST_RENDERING.maxToRenderPerBatch}
+            updateCellsBatchingPeriod={SCHEDULE_LIST_RENDERING.updateCellsBatchingPeriod}
+            windowSize={SCHEDULE_LIST_RENDERING.windowSize}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={tokens.accent} />
