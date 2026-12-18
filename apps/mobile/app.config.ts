@@ -367,7 +367,17 @@ const config = {
     // Le prochain build de production doit donc porter buildNumber ≥ 35 (iOS) et
     // versionCode ≥ 18 (Android). `autoIncrement: true` s'en charge : ces nombres ne sont PAS
     // déclarés ici, seul le PLANCHER l'est. Les builds `preview-staging` n'incrémentent pas.
-    version: '1.2.5',
+    //
+    // 1.2.6 — PATCH, demandé par Antoine (GYM-441). Contenu ENTIÈREMENT CORRECTIF, planning :
+    //
+    //  · GYM-441 — le planning ne saute plus quand la carte d'un cours gratuit (plus haute)
+    //    arrive à l'écran : toute la liste est rendue, par lots en arrière-plan, et les jours
+    //    restent au-dessus de leurs cours. Un rechargement (30 s, temps réel, tirer pour
+    //    actualiser) garde la liste et sa position, sans repasser par le squelette.
+    //
+    // ⚠️ Compteurs distants NON relus pour ce train : les lire dans un vrai terminal avant le
+    // build de production (`eas build:version:get`), comme pour la 1.2.5.
+    version: '1.2.6',
     orientation: 'portrait' as const,
     icon: './assets/icon-dopamine.png',
     userInterfaceStyle: 'automatic' as const,
