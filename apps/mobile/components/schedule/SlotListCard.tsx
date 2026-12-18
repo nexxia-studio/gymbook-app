@@ -28,7 +28,9 @@ interface SlotListCardProps {
 /**
  * GYM-441 — MÉMORISÉE. Le planning rend toute sa liste (lib/scheduleList) : un nouveau rendu
  * de l'écran (lot de cartes, rechargement, favori) ne doit pas redessiner les 350 cartes
- * déjà montées. Le favori arrive par `ScheduleSlotRow`, abonné à la seule carte concernée.
+ * déjà montées. Cela tient à deux conditions : un rechargement rend le MÊME objet pour un
+ * cours inchangé (lib/scheduleReuse), et le favori arrive par `ScheduleSlotRow`, abonné à
+ * la seule carte concernée.
  */
 export const SlotListCard = memo(function SlotListCard({ slot, isFavorite, onToggleFavorite, onPress, onInfoPress }: SlotListCardProps) {
   const { t } = useTranslation()

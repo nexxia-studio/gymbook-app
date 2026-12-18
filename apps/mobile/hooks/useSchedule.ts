@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useActiveGymId } from '../lib/activeGym'
 import { groupDayEntries, type DayEntry } from '../lib/openGymGroup'
+import { reuseUnchangedSlots } from '../lib/scheduleReuse'
 import { mapScheduleRow } from '../lib/scheduleRow'
 import { getBookingHorizonDays, DEFAULT_HORIZON_DAYS } from '../lib/gymProfile'
 import { showScheduleSkeleton } from '../lib/scheduleLoading'
@@ -75,6 +76,9 @@ export function useSchedule() {
   // rafraîchir) garde la liste montée, et donc la position du membre.
   const [loadedGymId, setLoadedGymId] = useState<string | null>(null)
   const isLoading = showScheduleSkeleton(gymId, loadedGymId)
+  // GYM-441 — salle active, lue par une lecture qui se termine (voir `fetchSlots`).
+  const activeGymId = useRef(gymId)
+  activeGymId.current = gymId
   // GYM-242 — MULTI-SÉLECTION. Un filtre unique obligeait à basculer d'un coach à l'autre ;
   // Nico veut voir « Marie ET Julie ». C'est l'acquis de GYM-128 côté dashboard, porté ici.
   // Liste VIDE = aucun filtre, jamais `null` : une seule forme à tester chez l'appelant.
@@ -123,13 +127,19 @@ export function useSchedule() {
         .order('starts_at')
 
       if (error) throw error
+      // GYM-441 — réponse d'une salle quittée entre-temps : l'ignorer, sinon ses cours
+      // s'afficheraient sous la nouvelle salle (ou son squelette resterait affiché).
+      if (activeGymId.current !== gymId) return
 
-      setAllSlots((data ?? []).map((row: Record<string, unknown>) => mapScheduleRow(row)))
+      // GYM-441 — les cours inchangés gardent leur objet : leurs cartes mémorisées ne se
+      // redessinent pas à chaque rechargement.
+      const fresh = (data ?? []).map((row: Record<string, unknown>) => mapScheduleRow(row))
+      setAllSlots((prev) => reuseUnchangedSlots(prev, fresh))
     } catch (e) {
       console.error('Failed to fetch schedule', e)
     } finally {
       // Même en échec : le squelette ne doit pas tourner indéfiniment.
-      setLoadedGymId(gymId)
+      if (activeGymId.current === gymId) setLoadedGymId(gymId)
     }
   }, [gymId])
 
