@@ -80,7 +80,12 @@ Ajout d'un `deno.json` minimal à la racine, sans dépendance ni table d'imports
 - Le lock reste à la racine, les commandes de la CI et des bancs sont inchangées.
 
 À vérifier au déploiement staging : que l'empaquetage Supabase (CLI) accepte les `npm:` et
-n'est pas gêné par le `package.json` ou le `deno.json` de la racine.
+n'est pas gêné par le `package.json` ou le `deno.json` de la racine. Limite à connaître : le CLI
+cherche a priori un `deno.json` dans le dossier de la fonction, pas à la racine du dépôt ;
+`deno.lock` protège donc la CI et le poste local, pas forcément l'empaquetage. Les versions
+directes restent exactes (écrites dans l'import), mais les dépendances indirectes (tslib,
+iceberg-js, phoenix) sont résolues par l'empaquetage selon les plages déclarées par supabase-js.
+Lire les journaux du déploiement staging sur ce point.
 
 ## Hors périmètre
 

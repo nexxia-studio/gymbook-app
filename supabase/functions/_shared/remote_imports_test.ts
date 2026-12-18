@@ -4,15 +4,18 @@
 //
 // POURQUOI. Le 17/12/2026, esm.sh a reconstruit `tslib@2.8.1/denonext/tslib.mjs` : même URL,
 // même version, autre contenu. `deno.lock` a refusé l'empreinte et la CI est restée rouge.
-// Un CDN qui transpile à la demande ne garantit pas des octets stables ; le registre npm, si
-// (une version publiée ne peut pas être republiée, son `integrity` sha512 est fixe).
+// Un CDN qui transpile à la demande ne garantit pas des octets stables. Le registre npm les
+// garantit : une version publiée ne peut pas être republiée, son `integrity` sha512 est fixe.
 //
 // CE TEST échoue si, dans un fichier source de supabase/functions (tests compris) :
 //   · un import ou export vise une URL http(s):// (esm.sh, deno.land, cdn…) ;
-//   · un spécifiant `npm:` n'a pas de version exacte (`@2`, `@^2.1.0`, `@latest`, rien).
+//   · un spécifiant `npm:` ou `jsr:` n'a pas de version exacte (`@2`, `@^2.1.0`, `@latest`, rien).
 //
 // LIMITES CONNUES : analyse textuelle des `from '…'`, `import '…'` et `import('…')` littéraux.
-// Un spécifiant construit dynamiquement n'est pas vu.
+// Ne sont pas vus : un spécifiant construit dynamiquement ou en gabarit (`import(`…`)`), les
+// directives `@deno-types` et `/// <reference types>`, un alias déclaré dans un `deno.json`
+// de fonction, et ce fichier lui-même (exclu pour ses exemples). Filet : le lock est figé par
+// `deno.json` (racine), tout import absent de `deno.lock` fait échouer la CI.
 function eq(actual: unknown, expected: unknown): void {
   const a = JSON.stringify(actual)
   const e = JSON.stringify(expected)
@@ -41,12 +44,13 @@ export function specifiers(src: string): string[] {
   return [...src.matchAll(SPECIFIER)].map((m) => m[2])
 }
 
-// npm:<nom>@<x.y.z>[-pré][/sous-chemin], nom éventuellement à portée (@scope/nom).
-const NPM_EXACT = /^npm:(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\/.*)?$/
+// npm:|jsr:<nom>@<x.y.z>[-pré][/sous-chemin], nom éventuellement à portée (@scope/nom).
+const NPM_EXACT = /^(npm|jsr):(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\/.*)?$/
 
 export function violation(spec: string): string | null {
   if (/^https?:\/\//i.test(spec)) return 'import distant (URL)'
   if (spec.startsWith('npm:') && !NPM_EXACT.test(spec)) return 'npm sans version exacte'
+  if (spec.startsWith('jsr:') && !NPM_EXACT.test(spec)) return 'jsr sans version exacte'
   return null
 }
 
@@ -61,6 +65,8 @@ Deno.test('règles : URL refusée, npm exige une version exacte', () => {
   eq(violation('npm:@supabase/supabase-js@2.110.7'), null)
   eq(violation('npm:standardwebhooks@1.0.0'), null)
   eq(violation('npm:foo@1.2.3-beta.1/sub/path'), null)
+  eq(violation('jsr:@std/assert@1'), 'jsr sans version exacte')
+  eq(violation('jsr:@std/assert@1.0.13'), null)
   eq(violation('./logic.ts'), null)
   eq(violation('../_shared/cors.ts'), null)
 })
