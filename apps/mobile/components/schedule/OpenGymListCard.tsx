@@ -10,7 +10,7 @@
 // ⚠️ PAS DE CŒUR. Un favori porte sur (activité, horaire de début) : il n'a pas de sens sur
 // une amplitude. Il reste posable créneau par créneau depuis la fiche — favoris,
 // réservations et historique sont inchangés. On agrège l'OFFRE, jamais le reste.
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../../lib/theme/ThemeProvider'
@@ -31,7 +31,8 @@ interface OpenGymListCardProps {
   onSelectSlot: (slot: ScheduleSlot) => void
 }
 
-export function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
+/** GYM-441 — mémorisée, comme `SlotListCard` : le planning rend toute sa liste. */
+export const OpenGymListCard = memo(function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
   const { t } = useTranslation()
   const { tokens } = useTheme()
   const [expanded, setExpanded] = useState(false)
@@ -135,4 +136,4 @@ export function OpenGymListCard({ group, onSelectSlot }: OpenGymListCardProps) {
       )}
     </View>
   )
-}
+})
