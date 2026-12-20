@@ -30,7 +30,7 @@ Méthode du banc SQL (précédent GYM-409, GYM-428, GYM-430) : joué sur le stag
   - Tests Deno d'abord : les deps reçoivent bien `slot.starts_at` ; `accessFilterAt` (bornes, date invalide).
   - Fini quand : `cd supabase/functions && deno test --no-check --allow-read` vert.
 
-- [ ] **4. Staging** : fonctions `create-booking`, `admin-book-member`, `mark-attendance` déployées sur `buovgpokubrkejunmauq` après relecture ; `test:rls` vert ; `/qa` scénarios 1 à 4.
+- [ ] **4. Staging** : fonctions `create-booking`, `admin-book-member`, `mark-attendance`, `cancel-booking` déployées sur `buovgpokubrkejunmauq` après relecture (`confirm-waitlist` non modifiée, pas de redéploiement) ; `test:rls` vert ; `/qa` scénarios 1 à 5.
 
 ## Points connus, non traités ici
 - `confirm-waitlist` lit `starts_at` sans le passer : la RPC le relit sous verrou, aucune modification d'Edge.

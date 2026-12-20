@@ -272,7 +272,7 @@ Deno.serve(async (req) => {
               .limit(1)
             return existingRows?.[0] ?? null
           },
-          // GYM-443 : droit d'abonnement jugé à la date du cours (slot.starts_at), 'canceling' et 'past_due' comptent.
+          // GYM-443 : droit d'abonnement jugé sur le créneau ({ starts_at, ends_at }), 'canceling' et 'past_due' comptent.
           hasAccessRights: (slot) => hasAccessRights(admin, memberId, gymId, slot),
           createBooking: (params) => admin.rpc('create_booking_atomic', params),
           markAttended: (bookingId) => admin.rpc('mark_attendance_atomic', {

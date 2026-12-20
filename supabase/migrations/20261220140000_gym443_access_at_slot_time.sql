@@ -383,7 +383,7 @@ REVOKE ALL ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) FROM authen
 GRANT EXECUTE ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) TO service_role;
 
 COMMENT ON FUNCTION public.promote_waitlist_atomic(uuid, boolean) IS
-  'Promotion atomique d''une réservation en liste d''attente, sous verrou du créneau. GYM-428 : gratuité lue sur l''activité du créneau sous verrou, plafond sauté et aucun débit sur un cours gratuit ; p_expect_free renvoie not_free ; garde WRONG_GYM. GYM-443 : le droit d''abonnement est évalué à la date du cours (starts_at et ends_at lus sous verrou : abonnement commencé avant la fin du cours, non terminé au début du cours), plus à now(). GYM-443 F1 : sous abonnement, debited_credit_id est remis à NULL ; sinon le crédit tracé par debit_credit_fifo est conservé.';
+  'Promotion atomique d''une réservation en liste d''attente, sous verrou du créneau. GYM-428 : la gratuité est lue sur l''activité du créneau sous verrou, le plafond de réservations est sauté et aucun crédit n''est débité sur un cours gratuit ; p_expect_free renvoie not_free si l''activité n''est plus gratuite ; garde WRONG_GYM si la réservation n''est pas de la salle du créneau. GYM-443 : le droit d''abonnement est évalué à la date du cours (starts_at et ends_at lus sous verrou : abonnement commencé avant la fin du cours, non terminé au début du cours), plus à now(). GYM-443 F1 : sous abonnement, debited_credit_id est remis à NULL ; sinon le crédit tracé par debit_credit_fifo est conservé.';
 
 CREATE OR REPLACE FUNCTION public.waitlist_join_atomic(p_member_id uuid, p_slot_id uuid, p_gym_id uuid, p_existing_booking_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb

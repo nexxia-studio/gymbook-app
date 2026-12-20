@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
     // 2. Get booking
     const { data: booking, error: bookingError } = await admin
       .from('bookings')
-      .select('id, member_id, slot_id, gym_id, status, debited_credit_id, booked_at')
+      .select('id, member_id, slot_id, gym_id, status, debited_credit_id')
       .eq('id', bookingId)
       .single()
 

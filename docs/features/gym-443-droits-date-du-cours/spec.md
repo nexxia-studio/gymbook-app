@@ -47,9 +47,12 @@ Décision métier : les crédits sont gelés pendant l'abonnement. Après le ter
 2. `r1` réserve le cours après la fin, sans crédit → message « Abonnement ou crédit requis ».
 3. Même cours avec 1 crédit → confirmé, 1 crédit débité ; annulation dans les délais → crédit rendu.
 4. Le gérant `admin-clone` inscrit `r1` sur le cours après la fin depuis le dashboard, sans crédit → refus « crédit requis ».
+5. M1 : `r1` avec un abonnement `active` qui finit avant le cours, 1 crédit : réserve (crédit débité), annule dans les délais → crédit rendu.
+
+Fonctions Edge modifiées : `create-booking`, `admin-book-member`, `mark-attendance`, `cancel-booking`.
 
 ## Données et sécurité
-Fonctions SQL modifiées : `create_booking_atomic`, `promote_waitlist_atomic` (SECURITY DEFINER, `search_path = public`, EXECUTE `service_role` seul). Argent → `[security]`, `security-auditor` obligatoire.
+Fonctions SQL modifiées : `create_booking_atomic`, `promote_waitlist_atomic`, `waitlist_join_atomic` (SECURITY DEFINER, `search_path = public`, EXECUTE `service_role` seul). Argent → `[security]`, `security-auditor` obligatoire.
 
 ## UI
 Aucune.
