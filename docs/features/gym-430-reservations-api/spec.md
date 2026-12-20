@@ -11,12 +11,12 @@ Un membre ne peut plus créer ni modifier une réservation en appelant l'API en 
 - Aucune modification d'app, de dashboard ni de fonction serveur.
 
 ## Critères d'acceptation
-- [ ] Sur `bookings`, il ne reste que deux règles : « Voir ses propres réservations » (SELECT) et la règle gérant (ALL).
-- [ ] Un membre authentifié qui insère une réservation pour lui-même dans sa salle est refusé (42501).
-- [ ] Même refus sur un créneau d'une autre salle.
-- [ ] Un membre qui passe sa réservation confirmée en `cancelled` par l'API ne touche aucune ligne.
-- [ ] Le membre lit toujours ses réservations ; le gérant les voit toujours.
-- [ ] Réserver, annuler, s'inscrire en liste d'attente et pointer par les fonctions serveur marchent toujours.
+- [x] Sur `bookings`, il ne reste que deux règles : « Voir ses propres réservations » (SELECT) et la règle gérant (ALL).
+- [x] Un membre authentifié qui insère une réservation pour lui-même dans sa salle est refusé (42501).
+- [x] Même refus sur un créneau d'une autre salle.
+- [x] Un membre qui passe sa réservation confirmée en `cancelled` par l'API ne touche aucune ligne.
+- [x] Le membre lit toujours ses réservations ; le gérant les voit toujours.
+- [x] Réserver, annuler, s'inscrire en liste d'attente et pointer par les fonctions serveur marchent toujours.
 
 ## Scénarios utilisateur (joués par /qa, staging)
 Joués avec les appels de l'app 1.2.5 et du dashboard (mêmes fonctions, mêmes corps), comptes `r1`, `r2` et `admin-clone` de Dopamine (Staging Clone).

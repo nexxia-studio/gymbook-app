@@ -18,17 +18,26 @@ Décisions d'Antoine (19/12) :
   - Fichiers : `supabase/migrations/20261220100000_gym430_drop_member_booking_write_policies.sql`
   - Test : banc de la tâche 1.
   - Fini quand : appliquée sur le STAGING (fichier joué + ligne `(20261220100000, gym430_drop_member_booking_write_policies)` au registre dans la même transaction, jamais `apply_migration` du MCP), registre relu, banc vert. Aucun type à régénérer (aucune colonne).
-- [ ] **3. Acteur membre dans le banc d'isolation** [security] (écrit, `tsc` et `eslint` propres ; à jouer après la migration)
+- [x] **3. Acteur membre dans le banc d'isolation** [security] (`test:rls` vert sur le staging le 20/12 : 36/36, dont les 4 cas membre)
   - Fichiers : `apps/dashboard/src/tests/rls-isolation.test.ts`
   - Test : membre (r1, variables `STAGING_MEMBER_CLONE_EMAIL` / `STAGING_MEMBER_CLONE_PASSWORD` dans `.env.test`, gitignoré) : INSERT sur sa salle et sur un créneau Yoga → 42501 ; UPDATE de sa dernière réservation confirmée → 0 ligne ; lecture sans erreur. Assertions à vide marquées.
   - Fini quand : `tsc` et `eslint` propres ; `npm run test:rls` vert sur le staging après la migration. GYM-366 n'avait pas ajouté d'acteur membre.
-- [ ] **4. Application sur le staging et banc vert** [security] (fait : registre, `pg_policies`, banc vert ; reste `test:rls`, en attente de `.env.test`)
+- [x] **4. Application sur le staging et banc vert** [security] (20/12 : registre, `pg_policies`, banc SQL 11/11, `test:rls` 36/36)
   - Fini quand : registre relu, `pg_policies` relu, banc SQL vert, `test:rls` vert.
-- [ ] **5. /qa sur le staging** (scénarios 1 à 6 de la spec, appels de l'app 1.2.5 et du dashboard)
+- [x] **5. /qa sur le staging** (20/12, scénarios 1 à 6 réussis, appels de l'app 1.2.5 et du dashboard ; détail ci-dessous)
   - Fini quand : réserver, annuler, liste d'attente, favoris et pointage OK ; écriture directe refusée.
 
 Prod : rien dans ce lot. La migration partira avec la prochaine mise en prod, sur GO d'Antoine.
 
 ## Corrections QA
+Recette du 20/12 sur le staging, aucune correction nécessaire :
+1. r1 réserve « HIIT / Hyrox » du 23/12 17:00 par `create-booking` : 200, `confirmed` (réservation annulée existante réactivée).
+2. r1 l'annule par `cancel-booking` : 200, `cancelled`, place rendue (compteur 0/10).
+3. r2 remplit le cours du 23/12 19:00 (1 place) ; r1 s'inscrit : `waitlisted`, position 1 ; r2 annule : r1 prévenu (délai 30 min) ; r1 confirme par `confirm-waitlist` : 200, `confirmed`.
+4. r1 ajoute puis retire un favori dans `favorites` : visible 1 puis 0, sans erreur.
+5. r1 en direct : INSERT sur un créneau de sa salle et sur un créneau de Yoga refusés en 42501 ; UPDATE de sa réservation : 0 ligne.
+6. admin-clone pointe r1 présent par `mark-attendance` : 200, `attended`, pointage `manual`.
+
+État laissé sur le staging : r1 `attended` sur le cours du 23/12 19:00 (scénario 6), r2 `cancelled` sur ce cours, r1 `cancelled` sur celui de 17:00.
 
 ## Terminé
