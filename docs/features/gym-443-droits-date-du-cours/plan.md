@@ -35,3 +35,8 @@ Méthode du banc SQL (précédent GYM-409, GYM-428, GYM-430) : joué sur le stag
 ## Points connus, non traités ici
 - Réactivation d'une réservation annulée dont `debited_credit_id` pointe un ancien débit (annulation tardive) : comportement inchangé, relève de GYM-432.
 - `confirm-waitlist` lit `starts_at` sans le passer : la RPC le relit sous verrou, aucune modification d'Edge.
+
+## Avenant du 20/12 (décisions cockpit après audit)
+- [ ] **5. SQL** [security] : même fichier de migration (jamais appliqué à distance) : borne de début `ms.starts_at < slot.ends_at` (ends_at lu sous le verrou) dans les deux RPC ; F1 : `debited_credit_id = NULL` dans la réactivation payante de `create_booking_atomic` (avant `debit_credit_fifo`, qui pose le nouveau), dans la promotion couverte de `promote_waitlist_atomic`, et dans la réactivation de `waitlist_join_atomic` (redéfinie depuis le corps déployé, md5 avant `db9fc241b6982ea57bb0002ada3dfd7a`). Banc : cas f', F1 (deux variantes), bornes de fin.
+- [ ] **6. Edge** [security] : `hasAccessRights(…, slot: { starts_at, ends_at })` (F3) ; `cancel-booking` rembourse sur `debited_credit_id` seul, sans lecture d'abonnement, repli LIFO supprimé ; tests Deno (M1).
+- F2 (verrou des lignes d'abonnement) : non traité, noté dans docs/handoff.md.
