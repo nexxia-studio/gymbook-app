@@ -15,20 +15,22 @@
 - Supabase Free : aucune sauvegarde. Protection de `main` inactive (plan Free).
 
 ## Prochaine étape (copier dans la prochaine session)
-`Lis docs/handoff.md. 1) Antoine : PR develop → main pour amener GYM-440 et GYM-430 lot 1 dans main (migration GYM-430 déjà en prod) ; builds production 1.2.6 depuis main à jour si pas encore faits. 2) Ouvrir les tickets « règle gérant bookings » et « GYM-430 lot 2 » (tableau ci-dessous). 3) Reprendre GYM-411 : trancher les 5 décisions de docs/features/gym-411/inventaire.md avant toute spec. Supprimer le worktree gymbook-app-gym430 une fois la branche docs fusionnée.`
+`Lis docs/handoff.md. 1) Antoine : PR develop → main pour amener GYM-440 et GYM-430 lot 1 dans main (migration GYM-430 déjà en prod) ; builds production 1.2.6 depuis main à jour si pas encore faits. 2) GYM-443 (réservation acceptée après la fin d'un abonnement résilié, priorité haute), puis GYM-432. Supprimer le worktree gymbook-app-gym430 une fois la branche docs fusionnée.`
 
 ## File d'attente (extrait, le reste dans Linear)
 | Priorité | Sujet | Où |
 |---|---|---|
-| Haute | Règle gérant « Gym admins voient toutes les réservations » (FOR ALL sans WITH CHECK) : un gérant peut poser une réservation sur le créneau d'une autre salle, pointer sans débit, supprimer des lignes. Piste : déclencheur `bookings.gym_id = time_slots.gym_id` | ticket à ouvrir (GYM-430) |
-| Haute | GYM-430 lot 2 : REVOKE TRUNCATE puis INSERT/UPDATE/DELETE sur `bookings` pour `authenticated` ; `anon` perd tout ; écriture gardée sur `favorites` et `user_devices` ; REVOKE EXECUTE sur `update_slot_bookings_count` | ticket à ouvrir (GYM-430) |
+| Haute | Réservation acceptée après la fin d'un abonnement résilié : create-booking a accepté (staging, 20/12) r1 sur un cours payant du 23/12 sans débit, abonnement résilié fini le 21/12 | GYM-443 |
+| Haute | Règle gérant « Gym admins voient toutes les réservations » (FOR ALL sans WITH CHECK) : un gérant peut poser une réservation sur le créneau d'une autre salle, pointer sans débit, supprimer des lignes. Piste : déclencheur `bookings.gym_id = time_slots.gym_id` | GYM-445 |
+| Haute | GYM-430 lot 2 : REVOKE TRUNCATE puis INSERT/UPDATE/DELETE sur `bookings` pour `authenticated` ; `anon` perd tout ; écriture gardée sur `favorites` et `user_devices` ; REVOKE EXECUTE sur `update_slot_bookings_count` | GYM-430 |
 | Haute | GYM-411 : trancher les 5 décisions restantes de l'inventaire, avant toute spec | GYM-411 |
 | Haute | F3 : policies `is_gym_admin()` sans filtre de salle (activity_translations, gym_plan_translations, coach_sites) | GYM-411 |
 | Haute | URL prod en dur dans les migrations ; interdire le push direct sur `main` dans `.claude/settings.json` | GYM-424 |
 | Haute | Gérant d'une salle, membre des autres (`admin-multi`) | GYM-409 |
 | Haute | Offre annuelle à 75 € : création de formule chez Nico | capture à joindre |
 | Haute | Suppression de compte différée pendant un engagement | GYM-402 |
-| Moyenne | create-booking a accepté (staging, 20/12) une réservation de r1 sur un cours payant du 23/12 sans débit ni `subscription_id`, alors que son abonnement résilié finit le 21/12 | ticket à ouvrir |
+| Voir Linear | `bookings.subscription_id` jamais rempli par create-booking pour les abonnés (300 cas en prod, tous couverts par un abonnement actif) | GYM-444 |
+| Voir Linear | `deno.lock` ignoré au déploiement des fonctions (le CLI ne lit pas `deno.json` racine ; dépendances transitives résolues par plage) | GYM-446 |
 | Moyenne | `.env.test.example` à compléter (STAGING_MEMBER_CLONE_*, STAGING_MEMBER2_CLONE_*) | GYM-430 |
 | Moyenne | Reports GYM-318 (401 X-Internal-Secret du cron), GYM-411 (erreurs détaillées, `deleted_at`, `requireGymAdmin`) | Linear |
 
