@@ -262,7 +262,7 @@ Deno.serve(async (req) => {
       const result = await runWalkin(
         { gymId, memberId, slotId, member },
         {
-          readSlot: () => readSlotForBooking(admin, slotId, 'status, ends_at'),
+          readSlot: () => readSlotForBooking(admin, slotId, 'status, starts_at, ends_at'),
           findExisting: async () => {
             const { data: existingRows } = await admin
               .from('bookings')
@@ -273,7 +273,7 @@ Deno.serve(async (req) => {
             return existingRows?.[0] ?? null
           },
           // GYM-191 / GYM-195 : abonnement encore ouvrant ('canceling' compte), même requête qu'avant.
-          hasAccessRights: () => hasAccessRights(admin, memberId, gymId),
+          hasAccessRights: (at) => hasAccessRights(admin, memberId, gymId, at),
           createBooking: (params) => admin.rpc('create_booking_atomic', params),
           markAttended: (bookingId) => admin.rpc('mark_attendance_atomic', {
             p_booking_id: bookingId,

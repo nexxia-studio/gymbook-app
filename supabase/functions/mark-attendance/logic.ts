@@ -28,7 +28,7 @@ export interface WalkinDeps {
   // deno-lint-ignore no-explicit-any
   readSlot(): Promise<{ slot: any | null; isFree: boolean }>
   findExisting(): Promise<{ id: string; status: string } | null>
-  hasAccessRights(): Promise<boolean>
+  hasAccessRights(at: string): Promise<boolean>
   createBooking(params: Record<string, unknown>): PromiseLike<RpcOut>
   markAttended(bookingId: string): PromiseLike<RpcOut>
 }
@@ -76,7 +76,7 @@ export async function runWalkin(
 
   // 4. Abonnement actif ? (détermine le débit crédit dans la RPC). Gratuit : jamais lu.
   const guards = bookingGuardsFor({ isFree })
-  const hasSubscription = guards.accessRights ? await deps.hasAccessRights() : false
+  const hasSubscription = guards.accessRights ? await deps.hasAccessRights(slot.starts_at) : false
 
   // GYM-196 — OMISSION VOLONTAIRE, NE PAS « CORRIGER » : le plafond max_active_bookings
   // n'est pas appliqué au walk-in (le membre est physiquement au comptoir).

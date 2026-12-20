@@ -27,7 +27,7 @@ export interface AdminBookingDeps {
   findExisting(): Promise<{ id: string; status: string } | null>
   getMaxActiveBookings(gymId: string): Promise<number | null>
   countFutureConfirmed(): Promise<number>
-  hasAccessRights(gymId: string): Promise<boolean>
+  hasAccessRights(gymId: string, at: string): Promise<boolean>
   hasAvailableCredits(gymId: string): Promise<boolean>
 }
 
@@ -108,7 +108,7 @@ export async function evaluateAdminBookingGuards(
 
   let hasSubscription = false
   if (guards.accessRights) {
-    hasSubscription = await deps.hasAccessRights(gymId)
+    hasSubscription = await deps.hasAccessRights(gymId, slot.starts_at)
     const creditsAvailable = await deps.hasAvailableCredits(gymId)
     if (guards.paymentRequired && !hasSubscription && !creditsAvailable) {
       return refuse(402, 'PAYMENT_REQUIRED', 'Abonnement ou crédit requis pour réserver ce cours')

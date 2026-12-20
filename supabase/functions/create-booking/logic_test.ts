@@ -35,6 +35,7 @@ interface Scenario {
 
 function lancer(s: Scenario) {
   const appels: string[] = []
+  const droitsArgs: unknown[][] = []
   const slot = s.slot === undefined
     ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, activities: { requires_coach: s.requiresCoach ?? true } }
     : s.slot
@@ -43,7 +44,7 @@ function lancer(s: Scenario) {
     findExisting: () => { appels.push('findExisting'); return Promise.resolve(s.existing ?? null) },
     getMaxActiveBookings: () => { appels.push('getMax'); return Promise.resolve(s.max ?? null) },
     countFutureConfirmed: () => { appels.push('countFuture'); return Promise.resolve(s.futur ?? 0) },
-    hasAccessRights: () => { appels.push('hasRights'); return Promise.resolve(s.abonnement ?? false) },
+    hasAccessRights: (g, at) => { appels.push('hasRights'); droitsArgs.push([g, at]); return Promise.resolve(s.abonnement ?? false) },
     hasAvailableCredits: () => { appels.push('hasCredits'); return Promise.resolve(s.credits ?? false) },
   }
   const profile = {
@@ -51,7 +52,7 @@ function lancer(s: Scenario) {
     suspended_until: s.suspendu ? FUTUR : null,
     phone: s.phone === undefined ? '0470000000' : s.phone,
   }
-  return evaluateBookingGuards({ profile, now: new Date('2026-12-16T10:00:00Z') }, deps).then((d) => ({ d, appels }))
+  return evaluateBookingGuards({ profile, now: new Date('2026-12-16T10:00:00Z') }, deps).then((d) => ({ d, appels, droitsArgs }))
 }
 
 function refus(d: Awaited<ReturnType<typeof lancer>>['d']) {
@@ -278,4 +279,15 @@ Deno.test('not_free via bookViaRpc : 409, waitlist non appelée', async () => {
   eq(appels, ['create_booking_atomic'])
   if (r.kind !== 'refuse') throw new Error('refus attendu')
   eq(r.status, 409)
+})
+
+// GYM-443 — les droits se lisent À LA DATE DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement slot.starts_at', async () => {
+  const { droitsArgs } = await lancer({ credits: true })
+  eq(droitsArgs, [['g1', FUTUR]])
+})
+
+Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {
+  const { droitsArgs } = await lancer({ isFree: true })
+  eq(droitsArgs, [])
 })

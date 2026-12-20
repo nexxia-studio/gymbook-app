@@ -24,7 +24,7 @@
 // disponible, réservations à venir. Le chemin membre, seul chemin de réservation en
 // production sur iOS, ne change sur AUCUNE de ces trois.
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
-import { ACCESS_SUBSCRIPTION_STATUSES, notExpiredFilter } from './active-subscription.ts'
+import { ACCESS_SUBSCRIPTION_STATUSES, accessFilterAt } from './active-subscription.ts'
 
 /**
  * GYM-196 — LE PLAFOND DE RÉSERVATIONS SIMULTANÉES de la salle. `null` = aucune limite.
@@ -92,15 +92,15 @@ export async function getMaxActiveBookings(
 }
 
 /**
- * GYM-63 / GYM-191 / GYM-195 — abonnement qui ouvre encore des droits sur cette salle.
+ * GYM-63 / GYM-191 / GYM-195 / GYM-443 — abonnement qui ouvre des droits sur cette salle
+ * À LA DATE DU COURS (`at` = time_slots.starts_at, OBLIGATOIRE).
  *
- * Le terme compte autant que le statut : un abonnement échu ne doit plus ouvrir de
- * réservation sans débit de crédit, même si le cron d'expiration a du retard. 'canceling'
- * compte comme actif — le membre a payé et reste engagé jusqu'au terme, lui débiter un
- * crédit ici serait le faire payer deux fois.
+ * Le droit se juge au cours, pas à l'instant de la réservation : un abonnement résilié
+ * ('canceling') qui finit le 21/12 ne couvre pas un cours du 23/12. 'canceling' reste ouvrant
+ * jusqu'à son terme (le membre a payé). Règle : `accessFilterAt` (_shared/active-subscription.ts).
  *
- * Le booléen retourné alimente `p_has_subscription` de create_booking_atomic : c'est LUI
- * qui décide si la RPC débite un crédit.
+ * Le booléen sert la garde 402 côté Edge. Il n'alimente plus le débit : depuis GYM-443
+ * create_booking_atomic recalcule le droit sous verrou et ignore `p_has_subscription`.
  */
 /**
  * GYM-252 — RENOMMÉE DEPUIS `hasActiveSubscription`.
@@ -115,14 +115,19 @@ export async function hasAccessRights(
   supabase: SupabaseClient,
   memberId: string,
   gymId: string,
+  at: string,
 ): Promise<boolean> {
-  const { data } = await supabase
-    .from('member_subscriptions')
-    .select('id')
-    .eq('member_id', memberId)
-    .eq('gym_id', gymId)
-    .in('status', ACCESS_SUBSCRIPTION_STATUSES)
-    .or(notExpiredFilter())
+  // .limit(1) : deux lignes couvrantes feraient échouer maybeSingle (data null = « pas d'abonnement »).
+  const { data } = await accessFilterAt(
+    supabase
+      .from('member_subscriptions')
+      .select('id')
+      .eq('member_id', memberId)
+      .eq('gym_id', gymId)
+      .in('status', ACCESS_SUBSCRIPTION_STATUSES),
+    at,
+  )
+    .limit(1)
     .maybeSingle()
 
   return !!data
@@ -316,8 +321,9 @@ export function buildCreateBookingRpcParams(input: {
     p_member_id: input.memberId,
     p_slot_id: input.slotId,
     p_gym_id: input.gymId,
-    // Audit : droits non lus (accessRights false) ⇒ jamais `true` ici, sinon la RPC croirait
-    // à un abonnement qu'on n'a pas vérifié.
+    // Audit : droits non lus (accessRights false) ⇒ jamais `true` ici.
+    // GYM-443 : conservé pour compatibilité de signature, IGNORÉ par la RPC, qui recalcule
+    // le droit à la date du créneau sous verrou. Ne jamais s'y fier pour décider d'un débit.
     p_has_subscription: input.guards.accessRights ? input.hasSubscription : false,
     p_existing_booking_id: input.existingBookingId,
     p_expect_free: input.guards.expectFree,

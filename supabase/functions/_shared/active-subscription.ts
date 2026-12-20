@@ -32,6 +32,21 @@
 // `past_due` bloque AUSSI l'achat, pour la même raison : le premier abonnement est
 // toujours vivant chez Mollie, qui est précisément en train de le représenter.
 //
+// 🔴 GYM-443 — ET (a) SE DÉCLINE À SON TOUR EN DEUX HORIZONS. Ne pas confondre :
+//
+//   • « maintenant » (achat GYM-94/252, communication) → `notExpiredFilter()`.
+//   • « droits À LA DATE D'UN COURS » (réserver, promouvoir, pointer) → `accessFilterAt(q, at)`
+//     avec `at` = time_slots.starts_at. Un abonnement résilié ('canceling') finit à son terme :
+//     un cours posé APRÈS ce terme n'est pas couvert, même si l'abonnement est encore
+//     ouvrant maintenant. Tester « ends_at > maintenant » accordait l'accès et sautait le débit.
+//
+// Règle unique, en instants exacts (pas de fuseau) :
+//   status IN ('active','canceling','past_due')
+//   ET starts_at <= slot.starts_at ET (ends_at IS NULL OU ends_at > slot.starts_at)
+// Les prédicats SQL de create_booking_atomic et promote_waitlist_atomic portent la MÊME règle
+// (migration gym443_access_at_slot_time). Restent volontairement sur « maintenant » :
+// get_communication_recipients et apps/dashboard/src/lib/subscription.ts.
+//
 // ⚠️ UN BOOLÉEN NOMMÉ « actif » NE PEUT PAS SERVIR LES DEUX. C'est pourquoi il n'existe
 // plus : `hasAccessRights` (booking-guards) répond à (a),
 // `findPurchaseBlockingSubscription` ci-dessous répond à (b), et leurs noms disent
@@ -91,6 +106,30 @@ export const PURCHASE_BLOCKING_STATUSES = ['active', 'canceling', 'past_due', 's
  */
 export function notExpiredFilter(now: Date = new Date()): string {
   return `ends_at.is.null,ends_at.gt.${now.toISOString()}`
+}
+
+/**
+ * GYM-443 — bornes d'accès à l'instant `at` (ISO). `at` invalide, vide ou absent LÈVE :
+ * jamais de repli sur « maintenant », qui rouvrirait exactement le défaut corrigé ici.
+ */
+export function accessBoundsAt(at: string): { iso: string; endsOr: string } {
+  const d = typeof at === 'string' && at !== '' ? new Date(at) : new Date(NaN)
+  if (Number.isNaN(d.getTime())) throw new Error(`accessFilterAt: instant invalide (${String(at)})`)
+  const iso = d.toISOString()
+  return { iso, endsOr: `ends_at.is.null,ends_at.gt.${iso}` }
+}
+
+/**
+ * GYM-443 — pose sur une requête member_subscriptions LES DEUX moitiés du droit à la date
+ * d'un cours : `starts_at <= at` ET (`ends_at` nul OU `ends_at > at`). Une seule fonction
+ * pour les deux, afin qu'un appelant ne puisse pas en oublier une. Le filtre de statut
+ * (`ACCESS_SUBSCRIPTION_STATUSES`) reste à la charge de l'appelant.
+ */
+export function accessFilterAt<
+  Q extends { lte(column: string, value: string): Q; or(filters: string): Q },
+>(query: Q, at: string): Q {
+  const { iso, endsOr } = accessBoundsAt(at)
+  return query.lte('starts_at', iso).or(endsOr)
 }
 
 /** Abonnement qui empêche l'ouverture d'un nouveau. Le STATUT décide du message. */
