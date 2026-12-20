@@ -25,7 +25,12 @@
 --   - promote_waitlist_atomic, branche payante : NULL si v_has_sub (debit_credit_fifo, appelé AVANT l'UPDATE,
 --     a déjà posé le nouveau crédit sinon : non écrasé).
 --   - waitlist_join_atomic : redéfinie à partir du corps DÉPLOYÉ (md5 db9fc241b6982ea57bb0002ada3dfd7a), seul
---     ajout debited_credit_id = NULL dans la réactivation (une ancienne trace périmée ne doit pas survivre).
+--     ajout debited_credit_id = NULL dans la réactivation (une ancienne trace périmée ne doit pas survivre),
+--     et garde de la réactivation alignée sur create_booking_atomic : AND slot_id = p_slot_id AND member_id = p_member_id
+--     AND status = 'cancelled' (0 ligne -> BOOKING_NOT_FOUND). Double appui sur la dernière place : A réactive et confirme,
+--     B obtient « full » puis rejoint la file avec le même id ; sans la garde la réservation confirmée de A repassait en
+--     « waitlisted » et perdait sa trace de débit. Les appelants (create-booking/logic.ts, admin-book-member) ne passent
+--     p_existing_booking_id que pour une ligne lue 'cancelled' par (member_id, slot_id).
 --   Crédits gelés pendant l'abonnement : après le terme, crédit ou refus.
 -- Registre des migrations : à insérer par l'opérateur dans la même transaction (convention GYM-361).
 
@@ -426,6 +431,9 @@ BEGIN
         -- GYM-443 F1 : aucune trace d'un ancien débit sur une réservation remise en file (rien n'est débité ici).
         debited_credit_id = NULL
     WHERE id = p_existing_booking_id
+      AND slot_id   = p_slot_id
+      AND member_id = p_member_id
+      AND status    = 'cancelled'
     RETURNING id INTO v_booking_id;
 
     IF v_booking_id IS NULL THEN
@@ -452,4 +460,4 @@ REVOKE ALL ON FUNCTION public.waitlist_join_atomic(uuid, uuid, uuid, uuid) FROM 
 GRANT EXECUTE ON FUNCTION public.waitlist_join_atomic(uuid, uuid, uuid, uuid) TO service_role;
 
 COMMENT ON FUNCTION public.waitlist_join_atomic(uuid, uuid, uuid, uuid) IS
-  'GYM-280 — Inscrit un membre en liste d''attente en attribuant sa position SOUS LE VERROU de la ligne time_slots (le même que create_booking_atomic). Corrige le calcul (count+1) fait hors verrou par create-booking et admin-book-member, qui produisait des positions dupliquées sous charge. Utilise MAX+1 : count+1 collisionne dès qu''il y a un trou dans la file. Ne débite aucun crédit. GYM-443 : la réactivation remet debited_credit_id à NULL (aucune trace d''un ancien débit sur une réservation en file).';
+  'GYM-280 — Inscrit un membre en liste d''attente en attribuant sa position SOUS LE VERROU de la ligne time_slots (le même que create_booking_atomic). Corrige le calcul (count+1) fait hors verrou par create-booking et admin-book-member, qui produisait des positions dupliquées sous charge. Utilise MAX+1 : count+1 collisionne dès qu''il y a un trou dans la file. Ne débite aucun crédit. GYM-443 : la réactivation remet debited_credit_id à NULL (aucune trace d''un ancien débit sur une réservation en file). GYM-443 : la réactivation exige que la ligne soit annulée, du même membre et du même créneau (sinon BOOKING_NOT_FOUND) : une réservation déjà confirmée n''est jamais rétrogradée en file.';
