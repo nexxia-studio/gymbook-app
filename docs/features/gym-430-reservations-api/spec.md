@@ -19,12 +19,13 @@ Un membre ne peut plus créer ni modifier une réservation en appelant l'API en 
 - [ ] Réserver, annuler, s'inscrire en liste d'attente et pointer par les fonctions serveur marchent toujours.
 
 ## Scénarios utilisateur (joués par /qa, staging)
-Joués avec les appels de l'app 1.2.5 (mêmes fonctions, mêmes corps), comptes `r1` et `r2` de Dopamine (Staging Clone).
+Joués avec les appels de l'app 1.2.5 et du dashboard (mêmes fonctions, mêmes corps), comptes `r1`, `r2` et `admin-clone` de Dopamine (Staging Clone).
 1. **Réserver** : `r1` réserve un cours à venir par `create-booking` → réservation `confirmed`, crédit ou abonnement appliqué comme avant.
 2. **Annuler** : `r1` annule cette réservation par `cancel-booking` → `cancelled`, place libérée.
 3. **Liste d'attente** : cours complet, `r2` s'inscrit en liste d'attente (`waitlisted`) ; une place se libère, la promotion passe par la fonction serveur.
 4. **Favoris** : `r1` ajoute puis retire un favori (écriture directe dans `favorites`, qui doit rester permise).
 5. **Écriture directe refusée** : `r1` tente un INSERT puis un UPDATE sur `bookings` par l'API → refus / 0 ligne.
+6. **Pointage** : le gérant `admin-clone` pointe la réservation de `r1` par `mark-attendance` (comme le dashboard) → la réservation passe en présent ou absent.
 
 ## Données et sécurité
 - Table touchée : `bookings` (aucune colonne). Migration : `DROP POLICY` des deux règles membre, rien d'autre.

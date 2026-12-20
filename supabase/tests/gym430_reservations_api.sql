@@ -11,8 +11,11 @@
 -- (role authenticated + request.jwt.claims), comme PostgREST. Le relevé final liste
 -- attendu / obtenu ; `ok` doit être vrai partout.
 --
--- Avant la migration 20261220100000 : les cas « membre » sont ROUGES (l'INSERT et l'UPDATE
--- passent). Après : tout est vert.
+-- Avant la migration 20261220100000, trois cas sont ROUGES, et ce sont eux qui prouvent la
+-- migration : l'INSERT sur un créneau de SA salle, l'INSERT sur un créneau de Yoga avec le
+-- gym_id de SA salle, et l'UPDATE → cancelled (plus le contrôle des règles restantes).
+-- Les autres cas membre (INSERT avec le gym_id de Yoga, DELETE) sont déjà verts avant :
+-- garde-fous de non-régression. Après la migration : tout est vert.
 --
 -- Acteurs (staging, docs/staging-comptes.md) :
 --   r1          membre de Dopamine (Staging Clone)
@@ -51,7 +54,10 @@ END $$;
 CREATE FUNCTION pg_temp.note(p_cas text, p_attendu text, p_obtenu text) RETURNS void
 LANGUAGE sql AS $$
   INSERT INTO releve (cas, attendu, obtenu, ok)
-  VALUES (p_cas, p_attendu, p_obtenu, coalesce(p_obtenu LIKE p_attendu || '%', false));
+  -- Préfixe seulement pour « ERR <sqlstate> » (le message suit) ; égalité exacte sinon.
+  VALUES (p_cas, p_attendu, p_obtenu, coalesce(
+    CASE WHEN p_attendu LIKE 'ERR %' THEN p_obtenu LIKE p_attendu || ' %'
+         ELSE p_obtenu = p_attendu END, false));
 $$;
 
 DO $$

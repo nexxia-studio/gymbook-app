@@ -10,22 +10,22 @@ Décisions d'Antoine (19/12) :
 Écart de méthode, même précédent que GYM-409 et GYM-428 : le banc SQL se joue sur le staging en BEGIN/ROLLBACK (ou bloc qui s'annule), données réelles de la salle Clone, jamais sur la prod. Une base locale `supabase start` n'a ni comptes ni créneaux, et le banc serait à vide.
 
 ## Tâches
-- [x] **1. Banc SQL du lot** [security]
+- [ ] **1. Banc SQL du lot** [security] (écrit ; rouge et vert à constater sur le staging)
   - Fichiers : `supabase/tests/gym430_reservations_api.sql`
   - Test : r1 (membre) INSERT sur sa salle, sur un créneau Yoga (gym_id Clone, puis Yoga) → 42501 ; UPDATE → cancelled et DELETE de sa réservation → 0 ligne ; lecture membre et gérant intactes ; écriture postgres (chemin des RPC) intacte ; aucune RPC écrivant `bookings` ouverte à `anon`/`authenticated` ni en INVOKER ; il ne reste que deux règles.
   - Fini quand : rouge sur le staging avant la migration (cas membre), vert après.
-- [x] **2. Migration : DROP des deux règles** [security]
+- [ ] **2. Migration : DROP des deux règles** [security] (écrite, sans `IF EXISTS` ; non appliquée)
   - Fichiers : `supabase/migrations/20261220100000_gym430_drop_member_booking_write_policies.sql`
   - Test : banc de la tâche 1.
   - Fini quand : appliquée sur le STAGING (fichier joué + ligne `(20261220100000, gym430_drop_member_booking_write_policies)` au registre dans la même transaction, jamais `apply_migration` du MCP), registre relu, banc vert. Aucun type à régénérer (aucune colonne).
-- [x] **3. Acteur membre dans le banc d'isolation** [security]
+- [ ] **3. Acteur membre dans le banc d'isolation** [security] (écrit, `tsc` et `eslint` propres ; à jouer après la migration)
   - Fichiers : `apps/dashboard/src/tests/rls-isolation.test.ts`
   - Test : membre (r1, variables `STAGING_MEMBER_CLONE_EMAIL` / `STAGING_MEMBER_CLONE_PASSWORD` dans `.env.test`, gitignoré) : INSERT sur sa salle et sur un créneau Yoga → 42501 ; UPDATE de sa dernière réservation confirmée → 0 ligne ; lecture sans erreur. Assertions à vide marquées.
   - Fini quand : `tsc` et `eslint` propres ; `npm run test:rls` vert sur le staging après la migration. GYM-366 n'avait pas ajouté d'acteur membre.
 - [ ] **4. Application sur le staging et banc vert** [security]
   - Fini quand : registre relu, `pg_policies` relu, banc SQL vert, `test:rls` vert.
-- [ ] **5. /qa sur le staging** (scénarios 1 à 5 de la spec, appels de l'app 1.2.5)
-  - Fini quand : réserver, annuler, liste d'attente, favoris OK ; écriture directe refusée.
+- [ ] **5. /qa sur le staging** (scénarios 1 à 6 de la spec, appels de l'app 1.2.5 et du dashboard)
+  - Fini quand : réserver, annuler, liste d'attente, favoris et pointage OK ; écriture directe refusée.
 
 Prod : rien dans ce lot. La migration partira avec la prochaine mise en prod, sur GO d'Antoine.
 

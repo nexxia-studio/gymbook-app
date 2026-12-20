@@ -21,5 +21,7 @@
 -- (définitions dans 00000000000000_baseline_prod.sql).
 -- Banc : supabase/tests/gym430_reservations_api.sql.
 
-DROP POLICY IF EXISTS "Créer ses propres réservations" ON public.bookings;
-DROP POLICY IF EXISTS "Annuler ses propres réservations" ON public.bookings;
+-- Sans IF EXISTS, volontairement : un nom qui aurait dérivé ferait échouer la migration
+-- au lieu de la laisser réussir sans rien retirer.
+DROP POLICY "Créer ses propres réservations" ON public.bookings;
+DROP POLICY "Annuler ses propres réservations" ON public.bookings;

@@ -326,8 +326,9 @@ async function testMemberBookingWrites(
     : { data: [], error: null }
   results.push(test(
     'membre N\'ANNULE PAS sa réservation confirmée en direct',
-    !!updErr || (updRows?.length ?? 0) === 0,
-    '0 ligne touchée',
+    // Refus RLS (42501, attendu après le lot 2) ou 0 ligne : pas « une erreur quelconque ».
+    updErr?.code === '42501' || (!updErr && (updRows?.length ?? 0) === 0),
+    '0 ligne touchée (ou refus 42501)',
     !targetId
       ? 'aucune réservation confirmée du membre : l\'assertion ne prouve rien'
       : updErr
@@ -338,11 +339,18 @@ async function testMemberBookingWrites(
   ))
 
   const { data: readBack, error: readErr } = await member.from('bookings').select('id').eq('member_id', uid)
+  const seesTarget = !!targetId && (readBack ?? []).some((r: { id: string }) => r.id === targetId)
   results.push(test(
     'membre lit toujours ses réservations',
-    !readErr,
-    'lecture sans erreur',
-    readErr ? `ERREUR ${readErr.code}` : `${readBack?.length ?? 0} réservation(s)`,
+    !readErr && (!targetId || seesTarget),
+    targetId ? `lecture sans erreur, réservation ${targetId} visible` : 'lecture sans erreur',
+    readErr
+      ? `ERREUR ${readErr.code}`
+      : targetId
+        ? `${readBack?.length ?? 0} réservation(s), ${seesTarget ? 'cible visible' : 'cible INVISIBLE'}`
+        : `${readBack?.length ?? 0} réservation(s) — aucune réservation confirmée, l'assertion ne prouve rien`,
+    true,
+    !targetId,
   ))
 
   return results
