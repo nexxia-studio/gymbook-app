@@ -27,7 +27,23 @@ Décisions d'Antoine (19/12) :
 - [x] **5. /qa sur le staging** (20/12, scénarios 1 à 6 réussis, appels de l'app 1.2.5 et du dashboard ; détail ci-dessous)
   - Fini quand : réserver, annuler, liste d'attente, favoris et pointage OK ; écriture directe refusée.
 
-Prod : rien dans ce lot. La migration partira avec la prochaine mise en prod, sur GO d'Antoine.
+Prod : GO d'Antoine le 20/12 pour la migration seule (aucun banc, aucune donnée de test en prod).
+
+### Retour arrière (prod, NE PAS jouer sans décision d'Antoine)
+Recopié de `pg_policies` en prod (fcjupgvmjkqztxtwymdb) le 20/12, avant la migration. Rouvre la faille : à ne jouer que si un parcours membre casse en prod.
+
+```sql
+BEGIN;
+CREATE POLICY "Créer ses propres réservations" ON public.bookings
+  AS PERMISSIVE FOR INSERT TO public
+  WITH CHECK ((member_id = auth.uid()) AND (gym_id = get_my_gym_id()));
+CREATE POLICY "Annuler ses propres réservations" ON public.bookings
+  AS PERMISSIVE FOR UPDATE TO public
+  USING ((member_id = auth.uid()) AND (status = ANY (ARRAY['confirmed'::text, 'waitlist'::text])))
+  WITH CHECK ((member_id = auth.uid()) AND (gym_id = get_my_gym_id()) AND (status = 'cancelled'::text));
+DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261220100000';
+COMMIT;
+```
 
 ## Corrections QA
 Recette du 20/12 sur le staging, aucune correction nécessaire :
