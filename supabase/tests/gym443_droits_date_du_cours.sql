@@ -143,11 +143,11 @@ BEGIN
   END LOOP;
 
   -- ACL : seul service_role exécute
-  v_rel := v_rel || jsonb_build_object('cas', 'ACL create_booking_atomic', 'attendu', 'anon=f auth=f service=t',
+  v_rel := v_rel || jsonb_build_object('cas', 'ACL create_booking_atomic', 'attendu', 'anon=false auth=false service=true',
     'obtenu', 'anon=' || has_function_privilege('anon', 'public.create_booking_atomic(uuid,uuid,uuid,boolean,uuid,boolean,boolean)', 'EXECUTE')
       || ' auth=' || has_function_privilege('authenticated', 'public.create_booking_atomic(uuid,uuid,uuid,boolean,uuid,boolean,boolean)', 'EXECUTE')
       || ' service=' || has_function_privilege('service_role', 'public.create_booking_atomic(uuid,uuid,uuid,boolean,uuid,boolean,boolean)', 'EXECUTE'));
-  v_rel := v_rel || jsonb_build_object('cas', 'ACL promote_waitlist_atomic', 'attendu', 'anon=f auth=f service=t',
+  v_rel := v_rel || jsonb_build_object('cas', 'ACL promote_waitlist_atomic', 'attendu', 'anon=false auth=false service=true',
     'obtenu', 'anon=' || has_function_privilege('anon', 'public.promote_waitlist_atomic(uuid,boolean)', 'EXECUTE')
       || ' auth=' || has_function_privilege('authenticated', 'public.promote_waitlist_atomic(uuid,boolean)', 'EXECUTE')
       || ' service=' || has_function_privilege('service_role', 'public.promote_waitlist_atomic(uuid,boolean)', 'EXECUTE'));
