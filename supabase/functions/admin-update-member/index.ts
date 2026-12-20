@@ -15,7 +15,7 @@
 // retient pour toute écriture du gérant sur le profil d'un tiers. Étendre plutôt que doubler :
 // les gardes (rôle, appartenance à la salle de l'appelant, cible non supprimée) sont
 // exactement celles dont le badge a besoin.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

@@ -36,7 +36,7 @@
 // plus : `hasAccessRights` (booking-guards) répond à (a),
 // `findPurchaseBlockingSubscription` ci-dessous répond à (b), et leurs noms disent
 // laquelle. Un appelant qui se trompe de fonction se voit désormais en revue.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 /**
  * (a) STATUTS QUI OUVRENT DES DROITS D'ACCÈS.

@@ -4,7 +4,7 @@
 // se contente de DEMANDER le remboursement à Mollie (POST /refunds) ; elle ne touche NI aux
 // crédits NI au statut : la vérité arrive par le webhook (amountRefunded cumulé) qui appelle
 // apply_refund_atomic. Aucune UI optimiste sur l'argent.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { getValidMollieToken } from '../_shared/mollie-token.ts'
 
 const corsHeaders = {

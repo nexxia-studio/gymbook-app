@@ -24,7 +24,7 @@
 //
 // `email_sent` n'est pas écrit (il garde son défaut, false) : les emails partent des
 // fonctions appelantes, avant ou après ce point selon le cas, et l'aide ne les voit pas.
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { INTERNAL_SECRET_ENV, INTERNAL_SECRET_HEADER } from './internal-auth.ts'
 
 /**

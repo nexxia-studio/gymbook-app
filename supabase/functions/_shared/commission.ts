@@ -27,7 +27,7 @@
 // le taux du plan, `NULL` = pas de dérogation, `0` = dérogation explicite à 0. Tant que
 // `v_trial_enabled` est `false`, plan effectif = colonne, donc ancien et nouveau chemin
 // rendent le MÊME centime. Prouvé au banc : supabase/tests/gym_trial_commission.sql.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { getEffectivePlan, type EffectivePlan } from './effective-plan.ts'
 
 export interface EffectiveCommission {

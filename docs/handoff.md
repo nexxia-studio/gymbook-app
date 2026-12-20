@@ -1,6 +1,6 @@
 # Handoff — état courant
 
-**Dernière mise à jour** : 18/12/2026. Prod = `main` 326ac74 (PR #412, 17/12). Develop = 1f0070c (PR #415). File complète : Linear.
+**Dernière mise à jour** : 20/12/2026. Prod = `main` 8e03795 (PR #416, release 1.2.6, 19/12). Develop = cd1468f (PR #418, GYM-440, 20/12). File complète : Linear.
 
 ## Où on en est
 - 1.2.4 publiée et clôturée. GYM-316 recetté. En prod : GYM-409, GYM-114, GYM-348, GYM-414, GYM-426, GYM-427 (14/12), GYM-410 et GYM-428 (17/12, `docs/recettes/prod-2026-12-18.md`).
@@ -9,7 +9,11 @@
 ## GYM-441 planning qui sautait (app 1.2.6, 18/12)
 - PR #414 fusionnée dans develop (3a46c97) : liste rendue par lots (`lib/scheduleList.ts`), squelette au premier chargement seulement (`lib/scheduleLoading.ts`), favoris par carte. Plan et mesures : `docs/features/gym-441-planning-saut/plan.md`.
 - Validé par Antoine sur iPhone (preview-staging). Reste pour /qa : mesure sur un Android d'entrée de gamme. Builds 1.2.6 partis aux stores depuis develop 3a46c97, avant la règle main.
-- Staging : données de test GYM-441 supprimées (686 → 325 créneaux, 6 → 4 activités, salle 5ba). PR #416 (release 1.2.6, develop → main) ouverte, NON fusionnée : clic d'Antoine. Aucune migration ni fonction. Sa CI est ROUGE le 18/12 (21:24) : « Edge Functions », intégrité esm.sh (`booking-guards_test.ts`, `commission_test.ts`), le même échec que #411 et #413 la veille, passé au vert à la relance. Non relancée, non contournée : à trancher par Antoine (relance unique, ou GYM-440 d'abord).
+- Staging : données de test GYM-441 supprimées (686 → 325 créneaux, 6 → 4 activités, salle 5ba). PR #416 (release 1.2.6, develop → main) fusionnée par Antoine le 19/12 (8e03795), sans GYM-440. Aucune migration ni fonction.
+## GYM-440 imports des fonctions serveur (fusionnée dans develop le 20/12)
+- PR #418 (cd1468f) : imports `npm:<paquet>@<x.y.z>` (supabase-js 2.110.7, standardwebhooks 1.0.0), plus aucun esm.sh, `deno.json` racine (lock figé), garde-fou `_shared/remote_imports_test.ts`. Corrige la CI rouge « Integrity check failed » de #411, #413 et #416.
+- Test staging du 18/12 : get-progression v23 et auth-email-hook v9 démarrent (401 attendus, aucune erreur d'import), versions résolues = `deno.lock`. Le CLI ignore `deno.json`/`deno.lock` à l'empaquetage : versions indirectes résolues par plage au déploiement.
+- En prod : fonctions inchangées jusqu'à leur prochain déploiement sur GO d'Antoine.
 ## GYM-428 cours gratuit (en prod le 17/12)
 - Branche `feature/gym-428-cours-gratuit`, worktree `/Users/Nexxia./gymbook-app-gym428`. Banc SQL `supabase/tests/gym428_cours_gratuit.sql` : écart à `tests.md` accordé (staging, BEGIN/ROLLBACK, jamais la prod). Aucune activité gratuite en prod tant que Nico ne coche pas la case.
 - Hors lot : GYM-432 (crédits, haute), GYM-433, GYM-430. `test:rls` bloqué depuis le 16/12 (comptes de test périmés).
@@ -17,7 +21,7 @@
 - Branche `feature/gym-435-cours-gratuit-mobile`, worktree `/Users/Nexxia./gymbook-app-gym435`. Retours staging : `docs/features/gym-435-cours-gratuit-mobile/retours-staging.md`. Ni fusion ni build EAS sans GO d'Antoine.
 - Hors lot : traductions DE et NL de `free_course.*` ; `formatSuspensionDate` (fr-BE, « à » en dur).
 ## Prochaine étape (copier dans la prochaine session)
-`Lis docs/handoff.md. 1) PR #416 (release 1.2.6), CI rouge sur l'intégrité esm.sh : décision d'Antoine (relance unique ou GYM-440 d'abord), puis son clic ; après fusion, builds production depuis main à jour. 2) Reprendre GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
+`Lis docs/handoff.md. 1) Builds production 1.2.6 depuis main à jour (8e03795). 2) Reprendre GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
 ## File d'attente (extrait, le reste dans Linear)
 | Priorité | Sujet | Où |
 |---|---|---|

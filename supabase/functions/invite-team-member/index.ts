@@ -27,7 +27,7 @@
 //
 // Modèle suivi : admin-create-member (GYM-144) — mêmes contrôles d'appelant, même envoi
 // Resend best-effort, mêmes formes de réponse.
-import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-246 — porte d'entrée unique du gating (GYM-245).
 import { getEffectivePlan } from '../_shared/effective-plan.ts'
 

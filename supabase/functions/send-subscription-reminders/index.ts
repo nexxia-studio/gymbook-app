@@ -18,8 +18,8 @@
 // `get_pending_subscription_reminders()` ne rend des lignes qu'à 10 h LOCALE de la salle
 // (voir la migration). Cette fonction n'a donc aucune notion d'horaire, et une salle dans
 // un autre fuseau est servie correctement sans qu'une ligne change ici.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 // GYM-246 — porte d'entrée unique du gating (GYM-245).

@@ -14,7 +14,7 @@
 // Rendre l'accès et effacer l'ardoise sont deux gestes distincts. Pour annuler une absence
 // elle-même, le chemin existe déjà (écran de pointage → mark_attendance_atomic, qui gère la
 // symétrie complète : pénalité, compteur, recalcul de suspended_until).
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
