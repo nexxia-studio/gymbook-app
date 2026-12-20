@@ -26,8 +26,8 @@
 // 2. LE RATTRAPAGE EST JOURNALISÉ COMME TEL. Une notification envoyée à moins de 14 jours
 //    ne respecte pas le délai. On l'envoie quand même — ne rien envoyer est pire — mais
 //    elle doit être VISIBLE dans les journaux, jamais silencieuse.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
 
 const RESEND_KEY = Deno.env.get('RESEND_API_KEY') ?? ''

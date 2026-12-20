@@ -22,7 +22,7 @@
 // seul pouvoir ajouté est celui de SONNER À LA PORTE. C'est délibéré : une fonction de
 // réparation qui écrirait elle-même serait un second chemin vers l'argent, et deux
 // chemins finissent par diverger.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const FN = 'admin-replay-mollie-webhook'
 

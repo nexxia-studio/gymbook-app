@@ -1,6 +1,6 @@
 # Handoff — état courant
 
-**Dernière mise à jour** : 17/12/2026. Prod = `main` 326ac74 (PR #412, 17/12, arbre identique à develop ef5a531). File complète : Linear.
+**Dernière mise à jour** : 18/12/2026. Prod = `main` 326ac74 (PR #412, 17/12, arbre identique à develop ef5a531). File complète : Linear.
 
 ## Où on en est
 - 1.2.4 publiée et clôturée (min_version 1.2.3 en prod).
@@ -10,6 +10,16 @@
 - F1 repose sur le verrou de salle active GYM-409 (garde = rôle + `profiles.gym_id`).
 - Supabase reste en Free jusqu'à la 2e salle (pas de GYM-101) : AUCUNE sauvegarde.
 - Dépôt GitHub privé depuis le 14/12 ; protection de `main` inactive (plan Free) : seul `.claude/settings.json` bloque le push direct.
+
+## GYM-440 imports des fonctions serveur (PR #418, 18/12)
+- Cause : esm.sh a reconstruit `tslib@2.8.1/denonext/tslib.mjs` sous la même URL (c38da5dd… → ebce3cd5…) ; `deno.lock` refuse l'empreinte, CI rouge. Contrôle : ancien et nouveau ne diffèrent que de 6 parenthèses, équivalents au tslib npm minifié par esbuild ; code inchangé.
+- Fait : 54 imports (51 fichiers) `esm.sh/@supabase/supabase-js@2` → `npm:@supabase/supabase-js@2.110.7` ; `esm.sh/standardwebhooks@1.0.0` → `npm:standardwebhooks@1.0.0`. `deno.lock` sans esm.sh (12 paquets npm, integrity vérifiées contre le registre).
+- `deno.json` racine (`nodeModulesDir` none, lock figé) : le `package.json` racine mettait Deno en mode node_modules manuel.
+- Garde-fou `_shared/remote_imports_test.ts` (échec si `https://esm.sh` réapparaît). Relance CI sur échec d'intégrité retirée de `ci.yml`.
+- reviewer OK, security-auditor OK. CI de la PR verte (39 fonctions, 26 bancs, 0 échec, lu dans le journal du run 50392323684).
+- Arrêt : ni déploiement ni fusion. Avant fusion : le cockpit choisit une fonction peu critique à déployer sur le STAGING, et lit dans les journaux les versions résolues. Risque : le CLI ne lit probablement pas `deno.json`/`deno.lock` racine ; `iceberg-js ^0.8.1`, `fast-sha256 ^1.3.0`, `@stablelib/base64 ^1.0.0` seraient résolues par plage. Ticket possible : lock appliqué à l'empaquetage (`deno.json` dans `supabase/functions` ou par fonction).
+- #411 et #413 ont été fusionnés dans develop pendant la session ; #418 a été remise à jour depuis develop (conflit sur ce fichier seulement). Tant que la PR était en conflit, GitHub ne lançait aucun run CI.
+- Après fusion : fonctions en prod inchangées jusqu'à leur prochain déploiement sur GO d'Antoine ; relancer `scripts/drift-check` ; supprimer le worktree `gymbook-app-prod-1218` (#413 fusionnée).
 
 ## GYM-428 cours gratuit (en prod le 17/12)
 - Branche `feature/gym-428-cours-gratuit`, worktree `/Users/Nexxia./gymbook-app-gym428`. Recette prod : `docs/recettes/prod-2026-12-18.md`. Aucune activité gratuite en prod tant que Nico ne coche pas la case.
@@ -27,12 +37,12 @@
 - Retours du build staging (17/12), branche `feature/gym-435-retours-staging` : pastille sous le titre dans le planning (option 3 d'Antoine), pastille sur l'accueil (`SessionCard`, `OpenGymCard`), l'« Accès libre » et les réservations, rien sur un cours terminé ; 42 libellés français accentués. Détail et écarts acceptés : `docs/features/gym-435-cours-gratuit-mobile/retours-staging.md`. Largeurs vérifiées par `apps/mobile/tests/largeursCartes.test.ts`.
 
 ## Prochaine étape (copier dans la prochaine session)
-`Lis docs/handoff.md. 1) Débloquer la CI Deno : erreur « Integrity check failed for remote specifier » (esm.sh). Ouvrir le ticket Linear, ne pas réparer le lock à chaud. 2) CI verte : fusionner PR #411 (docs, base develop) puis PR #413 (sync main vers develop). 3) Reprendre GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
+`Lis docs/handoff.md. GYM-440 : PR #418 testée sur le staging (voir la section GYM-440). Si le cockpit valide, fusionner #418 (CI verte sur la tête, base develop). Ensuite GYM-411 : relire docs/features/gym-411/inventaire.md (branche feature/gym-411-gym-staff), trancher les 5 décisions avec le cockpit, avant toute spec. En parallèle si besoin : GYM-424.`
 
 ## File d'attente (extrait, le reste dans Linear)
 | Priorité | Sujet | Où |
 |---|---|---|
-| Haute | CI Deno rouge : intégrité esm.sh (PR #411 et #413 bloquées) ; ticket à ouvrir | Linear, à créer |
+| Haute | Imports des fonctions en npm à version exacte : PR #418, test staging puis fusion | GYM-440 |
 | Haute | GYM-411 : trancher les 5 décisions restantes de l'inventaire, avant toute spec | GYM-411 |
 | Haute | URL prod en dur dans les migrations ; interdire le push direct sur `main` dans `.claude/settings.json` | GYM-424 |
 | Haute | F3 : policies `is_gym_admin()` sans filtre de salle (activity_translations, gym_plan_translations, coach_sites) | GYM-411 |

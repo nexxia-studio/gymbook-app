@@ -1,6 +1,6 @@
 // Env vars requis (Supabase Dashboard → Edge Function Secrets) :
 //   MOLLIE_CLIENT_ID, MOLLIE_CLIENT_SECRET, MOLLIE_REDIRECT_URI
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { canManageMollie } from './access.ts'
 
 const corsHeaders = {

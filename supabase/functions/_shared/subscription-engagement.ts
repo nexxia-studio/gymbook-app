@@ -1,6 +1,6 @@
 // GYM-113 — Engagement ferme sur les abonnements : la durée souscrite est due.
 // Helper PARTAGÉ (delete-account + cancel-subscription) — une seule source de vérité pour la règle.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 export interface ActiveEngagement {
   subscriptionId: string
