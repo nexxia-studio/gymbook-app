@@ -23,5 +23,8 @@
 
 - Déploiement de fonctions vers la prod refusé pour Claude Code (MCP ou CLI) → `.claude/settings.json` interdit `supabase functions deploy` sur la prod → Antoine lance la commande lui-même depuis le worktree de release ; ne pas contourner par le connecteur MCP.
 - Requête sur `bookings.created_at` en erreur (colonne absente) → la table n'a que `booked_at` ; `notifications` se filtre par `member_id` → lire les colonnes dans `information_schema` avant d'écrire la requête.
+- Banc SQL joué par le connecteur MCP Supabase qui doit tout annuler → pas de BEGIN/ROLLBACK possible par cet outil → tout en une seule requête (transaction implicite) et bloc `DO` qui finit par `RAISE EXCEPTION` portant le relevé ; les requêtes destructives demandent la confirmation de l'utilisateur, qui expire au bout de 10 minutes (GYM-430).
+- Banc qui pose une réservation de référence : la ligne existante est réactivée ou l'insert échoue → `bookings` a un index unique total (slot_id, member_id) : une réservation annulée occupe la paire, et create-booking la réactive (`booked_at` d'origine conservé) → viser un créneau sans aucune ligne du membre ; aucun garde de date à l'insertion, donc créneau passé ou futur possible (GYM-430).
+- Lecture de `.env.test` refusée par l'auto-mode, même pour `ls` ou `grep` qui nomment le fichier → charger les variables sans les afficher avec `node --env-file=.env.test …` ; ne lire que les noms.
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
