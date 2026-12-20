@@ -84,9 +84,15 @@ BEGIN
   SELECT id INTO v_slot_yoga FROM public.time_slots s
    WHERE s.gym_id = c_yoga
    ORDER BY s.starts_at DESC LIMIT 1;
-  PERFORM pg_temp.note('précondition : créneaux cibles trouvés (Dopamine ×2, Yoga)', 'trouvés',
-    CASE WHEN v_slot_dopa IS NOT NULL AND v_slot_dopa2 IS NOT NULL AND v_slot_yoga IS NOT NULL
-         THEN 'trouvés' ELSE 'MANQUANT' END);
+  -- Sans cible, un INSERT à slot_id NULL serait refusé en 42501 par la RLS avant le NOT NULL :
+  -- vert sans rien prouver. On s'arrête net. La salle Clone garde aussi contre une base qui
+  -- ne serait pas le staging.
+  IF NOT EXISTS (SELECT 1 FROM public.nexxia_gyms WHERE id = c_dopa) THEN
+    RAISE EXCEPTION 'GYM-430 : salle Dopamine (Staging Clone) absente, base qui n''est pas le staging ?';
+  END IF;
+  IF v_slot_dopa IS NULL OR v_slot_dopa2 IS NULL OR v_slot_yoga IS NULL THEN
+    RAISE EXCEPTION 'GYM-430 : créneau cible manquant (Dopamine %, %, Yoga %)', v_slot_dopa, v_slot_dopa2, v_slot_yoga;
+  END IF;
 
   -- ── Structure : il ne reste que la lecture membre et la règle gérant ────────────────
   SELECT string_agg(policyname || ' (' || cmd || ')', ' | ' ORDER BY policyname) INTO v_txt
@@ -141,6 +147,8 @@ BEGIN
   PERFORM pg_temp.note('postgres : annule la réservation (chemin serveur)', 'cancelled', v_txt);
 
   -- ── Les RPC d'écriture restent fermées aux clients ──────────────────────────────────
+  -- Limite : la regex sur prosrc ne voit ni le SQL dynamique (EXECUTE format), ni MERGE, ni
+  -- les fonctions hors du schéma public.
   SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 'aucune') INTO v_txt
     FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
