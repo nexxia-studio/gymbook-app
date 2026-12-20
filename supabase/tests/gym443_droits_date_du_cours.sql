@@ -3,7 +3,7 @@
 -- À JOUER SUR LE STAGING (buovgpokubrkejunmauq) UNIQUEMENT, par le connecteur MCP : UNE SEULE requête
 -- (le bloc DO ci-dessous). Il crée ses données, appelle les RPC, puis finit TOUJOURS par RAISE EXCEPTION
 -- portant le relevé complet : rien ne persiste. L'erreur 'RELEVE {...}' est le résultat attendu.
--- Relevé : tableau json de {cas, attendu, obtenu, ok, rouge_avant} + 'ko' (nombre de cas ok=false).
+-- Relevé (jeton = statut|credit_debited|delta crédits|débit tracé|lignes bookings du créneau) : tableau json de {cas, attendu, obtenu, ok, rouge_avant} + 'ko' (nombre de cas ok=false).
 --
 -- COLONNES SUPPOSÉES (à vérifier dans information_schema avant de jouer) :
 --   activities(id, gym_id, name, slug, duration_min, default_capacity, requires_coach, is_free)
@@ -134,8 +134,9 @@ BEGIN
       v_tok := v_res->>'status'; v_flag := coalesce(v_res->>'credit_debited', '-');
     END IF;
 
-    v_exp := (v_c->'x'->>0) || '|' || (v_c->'x'->>1) || '|' || (v_c->'x'->>2) || '|' || (v_c->'x'->>3);
-    v_obt := v_tok || '|' || v_flag || '|' || (v_used1 - v_used0) || '|' || v_dbit;
+    v_exp := (v_c->'x'->>0) || '|' || (v_c->'x'->>1) || '|' || (v_c->'x'->>2) || '|' || (v_c->'x'->>3)
+             || '|' || CASE WHEN (v_c->'x'->>0) LIKE 'ERR:%' THEN 0 ELSE 1 END;
+    v_obt := v_tok || '|' || v_flag || '|' || (v_used1 - v_used0) || '|' || v_dbit || '|' || v_rows;
 
     v_rel := v_rel || jsonb_build_object('cas', v_c->>'cas', 'attendu', v_exp, 'obtenu', v_obt,
                'ok', v_exp = v_obt, 'rouge_avant', (v_c->>'rouge')::boolean,

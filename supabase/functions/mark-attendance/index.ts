@@ -272,7 +272,7 @@ Deno.serve(async (req) => {
               .limit(1)
             return existingRows?.[0] ?? null
           },
-          // GYM-191 / GYM-195 : abonnement encore ouvrant ('canceling' compte), même requête qu'avant.
+          // GYM-443 : droit d'abonnement jugé à la date du cours (slot.starts_at), 'canceling' et 'past_due' comptent.
           hasAccessRights: (at) => hasAccessRights(admin, memberId, gymId, at),
           createBooking: (params) => admin.rpc('create_booking_atomic', params),
           markAttended: (bookingId) => admin.rpc('mark_attendance_atomic', {
