@@ -22,8 +22,9 @@
 --   admin-clone gérant de Dopamine (Staging Clone)
 --   postgres    rôle d'administration, comme les RPC SECURITY DEFINER des fonctions serveur
 --
--- Les créneaux visés sont lus au moment du banc (prochain créneau à venir de chaque salle,
--- sans réservation de r1). La réservation de référence de r1 naît et meurt dans la
+-- Les créneaux visés sont lus au moment du banc (prochain créneau à venir de Dopamine sans
+-- réservation de r1 ; un autre créneau de Dopamine, passé ou futur, pour la réservation de
+-- référence ; le dernier créneau de Yoga). La réservation de référence de r1 naît et meurt dans la
 -- transaction.
 
 BEGIN;
@@ -77,10 +78,14 @@ BEGIN
    WHERE s.gym_id = c_dopa AND s.starts_at > now()
      AND NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.slot_id = s.id AND b.member_id = c_r1)
    ORDER BY s.starts_at LIMIT 1;
+  -- Créneau de la réservation de référence : passé ou futur (aucun garde de date à
+  -- l'insertion ni à la mise à jour ; le staging n'a parfois qu'un créneau futur libre pour r1).
+  -- Index unique (slot_id, member_id) : il doit différer de v_slot_dopa, que l'INSERT membre
+  -- occupe quand il passe (avant la migration).
   SELECT id INTO v_slot_dopa2 FROM public.time_slots s
-   WHERE s.gym_id = c_dopa AND s.starts_at > now() AND s.id <> v_slot_dopa
+   WHERE s.gym_id = c_dopa AND s.id <> v_slot_dopa
      AND NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.slot_id = s.id AND b.member_id = c_r1)
-   ORDER BY s.starts_at LIMIT 1;
+   ORDER BY s.starts_at DESC LIMIT 1;
   SELECT id INTO v_slot_yoga FROM public.time_slots s
    WHERE s.gym_id = c_yoga
    ORDER BY s.starts_at DESC LIMIT 1;
