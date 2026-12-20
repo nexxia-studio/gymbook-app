@@ -17,6 +17,7 @@ function eq(actual: unknown, expected: unknown, msg = ''): void {
 }
 
 const FUTUR = '2999-01-01T10:00:00Z'
+const FUTUR_FIN = '2999-01-01T11:00:00Z'
 const PASSE = '2000-01-01T10:00:00Z'
 
 interface Scenario {
@@ -37,7 +38,7 @@ function lancer(s: Scenario) {
   const appels: string[] = []
   const droitsArgs: unknown[][] = []
   const slot = s.slot === undefined
-    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, activities: { requires_coach: s.requiresCoach ?? true } }
+    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, ends_at: FUTUR_FIN, activities: { requires_coach: s.requiresCoach ?? true } }
     : s.slot
   const deps: BookingDeps = {
     readSlot: () => { appels.push('readSlot'); return Promise.resolve({ slot, isFree: s.isFree ?? false }) },
@@ -281,10 +282,10 @@ Deno.test('not_free via bookViaRpc : 409, waitlist non appelée', async () => {
   eq(r.status, 409)
 })
 
-// GYM-443 — les droits se lisent À LA DATE DU COURS, pas maintenant.
-Deno.test('GYM-443 : hasAccessRights reçoit exactement slot.starts_at', async () => {
+// GYM-443 — les droits se lisent POUR LE CRÉNEAU DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement { starts_at, ends_at } du créneau', async () => {
   const { droitsArgs } = await lancer({ credits: true })
-  eq(droitsArgs, [['g1', FUTUR]])
+  eq(droitsArgs, [['g1', { starts_at: FUTUR, ends_at: FUTUR_FIN }]])
 })
 
 Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {

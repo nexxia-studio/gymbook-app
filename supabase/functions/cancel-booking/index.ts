@@ -131,22 +131,12 @@ Deno.serve(async (req) => {
     const isSlotPassed = slotStart < now
 
     // ============================================================
-    // GYM-64/69 — Remboursement crédit si annulation éligible
-    // Refund si : booking 'confirmed' + slot futur + > 2h avant (un crédit a réellement été débité)
-    // Pas de refund si : 'waitlisted' (rien n'avait été débité), late cancel (< 2h), slot passé, ou abonnement actif
+    // GYM-443 — Remboursement crédit : règle unique (voir logic.ts). Un crédit est rendu SI ET
+    // SEULEMENT SI bookings.debited_credit_id est renseigné et l'annulation éligible (ni
+    // waitlisted, ni tardive < late_cancel_hours, ni cours passé). Aucune lecture d'abonnement.
+    // Alignée sur cancel_slot_atomic et mark_attendance_atomic (excusé).
     // ============================================================
-    // GYM-428 — cours gratuit : remboursement ciblé gardé, repli legacy LIFO bloqué. Voir logic.ts.
     await runCreditRefund({ booking, isFree, wasWaitlisted, isLateCancellation, isSlotPassed }, {
-      hasActiveSubscription: async () => {
-        const { data } = await admin
-          .from('member_subscriptions')
-          .select('id')
-          .eq('member_id', booking.member_id)
-          .eq('gym_id', booking.gym_id)
-          .eq('status', 'active')
-          .maybeSingle()
-        return !!data
-      },
       readCredit: async (id) => {
         const { data } = await admin.from('member_credits').select('id, credits_used').eq('id', id).maybeSingle()
         return data
@@ -156,18 +146,6 @@ Deno.serve(async (req) => {
       },
       clearDebitedCredit: async () => {
         await admin.from('bookings').update({ debited_credit_id: null }).eq('id', bookingId)
-      },
-      findLegacyCredit: async () => {
-        const { data } = await admin
-          .from('member_credits')
-          .select('id, credits_used')
-          .eq('member_id', booking.member_id)
-          .eq('gym_id', booking.gym_id)
-          .gt('credits_used', 0)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        return data
       },
     })
     // ============================================================

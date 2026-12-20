@@ -35,14 +35,17 @@
 // 🔴 GYM-443 — ET (a) SE DÉCLINE À SON TOUR EN DEUX HORIZONS. Ne pas confondre :
 //
 //   • « maintenant » (achat GYM-94/252, communication) → `notExpiredFilter()`.
-//   • « droits À LA DATE D'UN COURS » (réserver, promouvoir, pointer) → `accessFilterAt(q, at)`
-//     avec `at` = time_slots.starts_at. Un abonnement résilié ('canceling') finit à son terme :
-//     un cours posé APRÈS ce terme n'est pas couvert, même si l'abonnement est encore
-//     ouvrant maintenant. Tester « ends_at > maintenant » accordait l'accès et sautait le débit.
+//   • « droits POUR UN COURS » (réserver, promouvoir, pointer) → `accessFilterAt(q, slot)`
+//     avec slot = { starts_at, ends_at } de time_slots. Un abonnement résilié ('canceling')
+//     finit à son terme : un cours posé APRÈS ce terme n'est pas couvert, même si
+//     l'abonnement est encore ouvrant maintenant. Tester « ends_at > maintenant » accordait
+//     l'accès et sautait le débit.
 //
 // Règle unique, en instants exacts (pas de fuseau) :
 //   status IN ('active','canceling','past_due')
-//   ET starts_at <= slot.starts_at ET (ends_at IS NULL OU ends_at > slot.starts_at)
+//   ET starts_at < slot.ends_at ET (ends_at IS NULL OU ends_at > slot.starts_at)
+// Début borné par la FIN du cours : un abonnement acheté pendant le cours (comptoir à 18:05
+// pour 18:00-19:00) couvre ce cours ; un cours terminé avant l'achat n'est pas couvert.
 // Les prédicats SQL de create_booking_atomic et promote_waitlist_atomic portent la MÊME règle
 // (migration gym443_access_at_slot_time). Restent volontairement sur « maintenant » :
 // get_communication_recipients et apps/dashboard/src/lib/subscription.ts.
@@ -108,28 +111,47 @@ export function notExpiredFilter(now: Date = new Date()): string {
   return `ends_at.is.null,ends_at.gt.${now.toISOString()}`
 }
 
-/**
- * GYM-443 — bornes d'accès à l'instant `at` (ISO). `at` invalide, vide ou absent LÈVE :
- * jamais de repli sur « maintenant », qui rouvrirait exactement le défaut corrigé ici.
- */
-export function accessBoundsAt(at: string): { iso: string; endsOr: string } {
-  const d = typeof at === 'string' && at !== '' ? new Date(at) : new Date(NaN)
-  if (Number.isNaN(d.getTime())) throw new Error(`accessFilterAt: instant invalide (${String(at)})`)
-  const iso = d.toISOString()
-  return { iso, endsOr: `ends_at.is.null,ends_at.gt.${iso}` }
+/** Créneau d'un cours : les deux instants sont OBLIGATOIRES (time_slots.starts_at / ends_at). */
+export interface AccessSlot {
+  starts_at: string
+  ends_at: string
+}
+
+function parseInstant(v: unknown, label: string): Date {
+  const d = typeof v === 'string' && v !== '' ? new Date(v) : new Date(NaN)
+  if (Number.isNaN(d.getTime())) throw new Error(`accessFilterAt: ${label} invalide (${String(v)})`)
+  return d
 }
 
 /**
- * GYM-443 — pose sur une requête member_subscriptions LES DEUX moitiés du droit à la date
- * d'un cours : `starts_at <= at` ET (`ends_at` nul OU `ends_at > at`). Une seule fonction
- * pour les deux, afin qu'un appelant ne puisse pas en oublier une. Le filtre de statut
- * (`ACCESS_SUBSCRIPTION_STATUSES`) reste à la charge de l'appelant.
+ * GYM-443 — bornes d'accès pour un créneau. Date invalide, vide ou absente, ou fin <= début :
+ * LÈVE. Jamais de repli sur « maintenant », qui rouvrirait exactement le défaut corrigé ici.
+ */
+export function accessBoundsAt(slot: AccessSlot): { slotStartIso: string; slotEndIso: string; endsOr: string } {
+  const start = parseInstant(slot?.starts_at, 'début du cours')
+  const end = parseInstant(slot?.ends_at, 'fin du cours')
+  if (end.getTime() <= start.getTime()) {
+    throw new Error(`accessFilterAt: fin du cours (${end.toISOString()}) <= début (${start.toISOString()})`)
+  }
+  const slotStartIso = start.toISOString()
+  return {
+    slotStartIso,
+    slotEndIso: end.toISOString(),
+    endsOr: `ends_at.is.null,ends_at.gt.${slotStartIso}`,
+  }
+}
+
+/**
+ * GYM-443 — pose sur une requête member_subscriptions LES DEUX moitiés du droit pour un cours :
+ * `starts_at < fin du cours` ET (`ends_at` nul OU `ends_at > début du cours`). Une seule
+ * fonction pour les deux, afin qu'un appelant ne puisse pas en oublier une. Le filtre de
+ * statut (`ACCESS_SUBSCRIPTION_STATUSES`) reste à la charge de l'appelant.
  */
 export function accessFilterAt<
-  Q extends { lte(column: string, value: string): Q; or(filters: string): Q },
->(query: Q, at: string): Q {
-  const { iso, endsOr } = accessBoundsAt(at)
-  return query.lte('starts_at', iso).or(endsOr)
+  Q extends { lt(column: string, value: string): Q; or(filters: string): Q },
+>(query: Q, slot: AccessSlot): Q {
+  const { slotEndIso, endsOr } = accessBoundsAt(slot)
+  return query.lt('starts_at', slotEndIso).or(endsOr)
 }
 
 /** Abonnement qui empêche l'ouverture d'un nouveau. Le STATUT décide du message. */

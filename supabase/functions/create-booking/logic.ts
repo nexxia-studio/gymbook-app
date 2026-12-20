@@ -18,6 +18,7 @@ import {
   isNotFreeResult,
   telephoneRequisManquant,
 } from '../_shared/booking-guards.ts'
+import type { AccessSlot } from '../_shared/active-subscription.ts'
 
 export interface BookingDeps {
   // deno-lint-ignore no-explicit-any
@@ -25,7 +26,7 @@ export interface BookingDeps {
   findExisting(): Promise<{ id: string; status: string } | null>
   getMaxActiveBookings(gymId: string): Promise<number | null>
   countFutureConfirmed(): Promise<number>
-  hasAccessRights(gymId: string, at: string): Promise<boolean>
+  hasAccessRights(gymId: string, slot: AccessSlot): Promise<boolean>
   hasAvailableCredits(gymId: string): Promise<boolean>
 }
 
@@ -106,7 +107,7 @@ export async function evaluateBookingGuards(
   // GYM-63 / GYM-94 / GYM-191 / GYM-195 — abonnement ouvrant OU crédit disponible.
   let hasSubscription = false
   if (guards.accessRights) {
-    hasSubscription = await deps.hasAccessRights(slot.gym_id, slot.starts_at)
+    hasSubscription = await deps.hasAccessRights(slot.gym_id, { starts_at: slot.starts_at, ends_at: slot.ends_at })
     const creditsAvailable = await deps.hasAvailableCredits(slot.gym_id)
     if (guards.paymentRequired && !hasSubscription && !creditsAvailable) {
       return refuse(402, 'Abonnement ou crédit requis pour réserver ce cours', 'PAYMENT_REQUIRED')

@@ -33,7 +33,6 @@ Méthode du banc SQL (précédent GYM-409, GYM-428, GYM-430) : joué sur le stag
 - [ ] **4. Staging** : fonctions `create-booking`, `admin-book-member`, `mark-attendance` déployées sur `buovgpokubrkejunmauq` après relecture ; `test:rls` vert ; `/qa` scénarios 1 à 4.
 
 ## Points connus, non traités ici
-- Réactivation d'une réservation annulée dont `debited_credit_id` pointe un ancien débit (annulation tardive) : comportement inchangé, relève de GYM-432.
 - `confirm-waitlist` lit `starts_at` sans le passer : la RPC le relit sous verrou, aucune modification d'Edge.
 
 ## Avenant du 20/12 (décisions cockpit après audit)

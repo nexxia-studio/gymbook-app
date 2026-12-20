@@ -13,7 +13,7 @@ Instants exacts (`timestamptz`), aucune conversion de fuseau. La borne de début
 Décision métier : les crédits sont gelés pendant l'abonnement. Après le terme, un cours payant se règle par crédit s'il y en a, sinon 402. C'est voulu.
 
 ## Périmètre
-- Edge : `hasAccessRights(supabase, memberId, gymId, at)` avec `at` OBLIGATOIRE = `slot.starts_at`. Nouveau helper `accessFilterAt(at)` dans `_shared/active-subscription.ts`. Appelants : `create-booking`, `admin-book-member`, `mark-attendance` (passage au comptoir, même règle).
+- Edge : `hasAccessRights(supabase, memberId, gymId, slot)` avec `slot` OBLIGATOIRE = `{ starts_at, ends_at }` du créneau (les deux validés, fin > début). Nouveau helper `accessFilterAt(q, slot)` dans `_shared/active-subscription.ts`. Appelants : `create-booking`, `admin-book-member`, `mark-attendance` (passage au comptoir, même règle).
 - SQL (migration) : `promote_waitlist_atomic` lit `time_slots.starts_at` sous le verrou existant et applique la règle. `create_booking_atomic` recalcule le droit sous le verrou du créneau ; `p_has_subscription` reste dans la signature pour la compatibilité, il est ignoré (documenté). Le débit suit la valeur recalculée.
 
 ## Hors périmètre

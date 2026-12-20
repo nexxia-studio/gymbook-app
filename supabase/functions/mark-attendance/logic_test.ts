@@ -37,7 +37,7 @@ async function lancer(s: Scenario) {
   const deps: WalkinDeps = {
     readSlot: () => { appels.push('readSlot'); return Promise.resolve({ slot, isFree: s.isFree ?? false }) },
     findExisting: () => { appels.push('findExisting'); return Promise.resolve(s.existing ?? null) },
-    hasAccessRights: (at) => { appels.push('hasRights'); droitsArgs.push(at); return Promise.resolve(s.abonnement ?? false) },
+    hasAccessRights: (slot) => { appels.push('hasRights'); droitsArgs.push(slot); return Promise.resolve(s.abonnement ?? false) },
     createBooking: (p) => {
       appels.push('create'); rpcs.push(p)
       return Promise.resolve(s.create ?? { data: { status: 'confirmed', booking_id: 'b1' }, error: null })
@@ -207,10 +207,10 @@ Deno.test('compte supprimé avec une réservation déjà pointée : refus avant 
   assert(!appels.some((a) => a.startsWith('mark:')), 'aucun re-pointage')
 })
 
-// GYM-443 — les droits se lisent À LA DATE DU COURS, pas maintenant.
-Deno.test('GYM-443 : hasAccessRights reçoit exactement slot.starts_at', async () => {
+// GYM-443 — les droits se lisent POUR LE CRÉNEAU DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement { starts_at, ends_at } du créneau', async () => {
   const { droitsArgs } = await lancer({ abonnement: true })
-  eq(droitsArgs, ['2026-12-16T10:00:00Z'])
+  eq(droitsArgs, [{ starts_at: '2026-12-16T10:00:00Z', ends_at: '2026-12-16T11:00:00Z' }])
 })
 
 Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {

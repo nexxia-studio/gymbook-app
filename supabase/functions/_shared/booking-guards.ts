@@ -24,7 +24,7 @@
 // disponible, réservations à venir. Le chemin membre, seul chemin de réservation en
 // production sur iOS, ne change sur AUCUNE de ces trois.
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
-import { ACCESS_SUBSCRIPTION_STATUSES, accessFilterAt } from './active-subscription.ts'
+import { ACCESS_SUBSCRIPTION_STATUSES, accessFilterAt, type AccessSlot } from './active-subscription.ts'
 
 /**
  * GYM-196 — LE PLAFOND DE RÉSERVATIONS SIMULTANÉES de la salle. `null` = aucune limite.
@@ -93,9 +93,10 @@ export async function getMaxActiveBookings(
 
 /**
  * GYM-63 / GYM-191 / GYM-195 / GYM-443 — abonnement qui ouvre des droits sur cette salle
- * À LA DATE DU COURS (`at` = time_slots.starts_at, OBLIGATOIRE).
+ * POUR CE COURS (`slot` = time_slots.starts_at ET ends_at, OBLIGATOIRES).
  *
- * Le droit se juge au cours, pas à l'instant de la réservation : un abonnement résilié
+ * Le droit se juge au cours, pas à l'instant de la réservation (début de l'abonnement avant
+ * la FIN du cours, terme après le DÉBUT du cours) : un abonnement résilié
  * ('canceling') qui finit le 21/12 ne couvre pas un cours du 23/12. 'canceling' reste ouvrant
  * jusqu'à son terme (le membre a payé). Règle : `accessFilterAt` (_shared/active-subscription.ts).
  *
@@ -115,7 +116,7 @@ export async function hasAccessRights(
   supabase: SupabaseClient,
   memberId: string,
   gymId: string,
-  at: string,
+  slot: AccessSlot,
 ): Promise<boolean> {
   // .limit(1) : deux lignes couvrantes feraient échouer maybeSingle (data null = « pas d'abonnement »).
   const { data } = await accessFilterAt(
@@ -125,7 +126,7 @@ export async function hasAccessRights(
       .eq('member_id', memberId)
       .eq('gym_id', gymId)
       .in('status', ACCESS_SUBSCRIPTION_STATUSES),
-    at,
+    slot,
   )
     .limit(1)
     .maybeSingle()

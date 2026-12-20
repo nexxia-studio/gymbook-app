@@ -15,34 +15,41 @@ function leve(fn: () => unknown, msg: string): void {
   throw new Error(msg)
 }
 
-Deno.test('accessBoundsAt : bornes en instants ISO exacts', () => {
-  eq(accessBoundsAt('2026-12-23T19:00:00+01:00'), {
-    iso: '2026-12-23T18:00:00.000Z',
+const CRENEAU = { starts_at: '2026-12-23T19:00:00+01:00', ends_at: '2026-12-23T20:00:00+01:00' }
+
+Deno.test('accessBoundsAt : bornes en instants ISO exacts (début et fin du cours)', () => {
+  eq(accessBoundsAt(CRENEAU), {
+    slotStartIso: '2026-12-23T18:00:00.000Z',
+    slotEndIso: '2026-12-23T19:00:00.000Z',
     endsOr: 'ends_at.is.null,ends_at.gt.2026-12-23T18:00:00.000Z',
   })
 })
 
-Deno.test('accessBoundsAt : date invalide, vide ou absente, erreur (jamais un repli sur maintenant)', () => {
-  leve(() => accessBoundsAt('pas une date'), 'date invalide acceptée')
-  leve(() => accessBoundsAt(''), 'chaîne vide acceptée')
-  leve(() => accessBoundsAt(undefined as unknown as string), 'undefined accepté')
+Deno.test('accessBoundsAt : date invalide, vide, absente ou fin <= début, erreur (jamais un repli sur maintenant)', () => {
+  leve(() => accessBoundsAt({ starts_at: 'pas une date', ends_at: CRENEAU.ends_at }), 'début invalide accepté')
+  leve(() => accessBoundsAt({ starts_at: CRENEAU.starts_at, ends_at: 'nope' }), 'fin invalide acceptée')
+  leve(() => accessBoundsAt({ starts_at: '', ends_at: CRENEAU.ends_at }), 'début vide accepté')
+  leve(() => accessBoundsAt({ starts_at: CRENEAU.starts_at, ends_at: undefined as unknown as string }), 'fin absente acceptée')
+  leve(() => accessBoundsAt(undefined as unknown as { starts_at: string; ends_at: string }), 'créneau absent accepté')
+  leve(() => accessBoundsAt({ starts_at: CRENEAU.starts_at, ends_at: CRENEAU.starts_at }), 'fin = début acceptée')
+  leve(() => accessBoundsAt({ starts_at: CRENEAU.ends_at, ends_at: CRENEAU.starts_at }), 'fin < début acceptée')
 })
 
-Deno.test('accessFilterAt : pose les DEUX moitiés, starts_at <= at ET ends_at nul ou > at', () => {
+Deno.test('accessFilterAt : starts_at < fin du cours ET ends_at nul ou > début du cours', () => {
   const calls: unknown[][] = []
   const q = {
-    lte(col: string, v: string) { calls.push(['lte', col, v]); return q },
+    lt(col: string, v: string) { calls.push(['lt', col, v]); return q },
     or(f: string) { calls.push(['or', f]); return q },
   }
-  const out = accessFilterAt(q, '2026-12-23T18:00:00Z')
+  const out = accessFilterAt(q, CRENEAU)
   eq(out, q)
   eq(calls, [
-    ['lte', 'starts_at', '2026-12-23T18:00:00.000Z'],
+    ['lt', 'starts_at', '2026-12-23T19:00:00.000Z'],
     ['or', 'ends_at.is.null,ends_at.gt.2026-12-23T18:00:00.000Z'],
   ])
 })
 
-Deno.test('accessFilterAt : date invalide, erreur avant toute requête', () => {
-  const q = { lte() { throw new Error('ne doit pas être appelé') }, or() { throw new Error('ne doit pas être appelé') } }
-  leve(() => accessFilterAt(q, 'nope'), 'date invalide acceptée')
+Deno.test('accessFilterAt : créneau invalide, erreur avant toute requête', () => {
+  const q = { lt() { throw new Error('ne doit pas être appelé') }, or() { throw new Error('ne doit pas être appelé') } }
+  leve(() => accessFilterAt(q, { starts_at: 'nope', ends_at: 'nope' }), 'créneau invalide accepté')
 })
