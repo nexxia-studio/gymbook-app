@@ -1,4 +1,4 @@
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const MOLLIE_TOKEN_URL = 'https://api.mollie.com/oauth2/tokens'
 const REFRESH_MARGIN_MS = 5 * 60 * 1000

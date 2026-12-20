@@ -25,7 +25,7 @@
 // ⚠️ UNE SEULE LECTURE DE nexxia_gyms PAR ENVOI : `loadGymBranding` ramène tout — nom,
 // slug, adresse, contact, logo, couleurs. Une lecture par section aurait multiplié les
 // requêtes sur le chemin d'un simple email de confirmation.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 /**
  * Domaine des Universal Links membres (GYM-158). INFRA PRODUIT, identique pour toutes les

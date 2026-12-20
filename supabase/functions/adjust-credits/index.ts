@@ -5,7 +5,7 @@
 // SANS ligne de paiement — /revenus ne contient que de l'argent réel. Motif obligatoire, tracé
 // dans credit_adjustments. Tout le travail (clamp, journal) est délégué à la RPC atomique
 // adjust_member_credits_atomic (service_role). gym_id vient du profil de l'appelant, jamais du body.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

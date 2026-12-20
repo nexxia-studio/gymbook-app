@@ -2,9 +2,9 @@
 //
 //     deno test --no-check supabase/functions/_shared/subscription-statuses_test.ts
 //
-// ⚠️ `--no-check` : les deux modules testés importent le client Supabase depuis esm.sh, et
-// le contrôle de types de `deno test` échoue sur ce graphe dans ce dépôt (ni `deno.json` ni
-// `node_modules`, même constat que `booking-guards_test.ts`). Les types se contrôlent à
+// ⚠️ `--no-check` : les deux modules testés importent le client Supabase (npm), et le
+// contrôle de types de `deno test` a échoué sur ce graphe dans ce dépôt (même constat que
+// `booking-guards_test.ts`). Les types se contrôlent à
 // part : `deno check` sur ce fichier.
 //
 // AUCUN RÉSEAU, AUCUNE BASE : seules des constantes et un prédicat pur sont lus.

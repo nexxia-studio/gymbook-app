@@ -10,7 +10,7 @@
 // une finalisation "présent par défaut" n'est pas un événement à notifier au membre.
 //
 // Nom de fonction conservé pour ne pas casser le job pg_cron existant.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 const INTERNAL_SECRET = Deno.env.get('INTERNAL_FUNCTIONS_SECRET') ?? ''
 

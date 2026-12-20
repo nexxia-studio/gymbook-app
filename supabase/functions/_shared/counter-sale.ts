@@ -30,7 +30,7 @@
 // `resolveSellablePlan` (gardes, sans effet de bord) et `collectCounterPayment`
 // (exécution) — et non une fonction unique : l'appelant intercale ce qu'il veut entre les
 // deux. Sur la fiche membre, les deux temps s'enchaînent simplement.
-import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { resolvePlan, ResolvedPlan } from './plan-resolver.ts'
 import {
   ACCESS_SUBSCRIPTION_STATUSES,

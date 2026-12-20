@@ -14,7 +14,7 @@
 //     réservations sans crédit débité) et l'email par réservation.
 //
 // Les deux RPC sont réservées à `service_role` : `admin` doit être un client service_role.
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 
 export const GYM_STOP_CANCEL_REASON = 'subscription_stopped_by_gym'
 

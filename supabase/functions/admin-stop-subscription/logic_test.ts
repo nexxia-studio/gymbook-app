@@ -3,8 +3,9 @@
 //     deno test --no-check supabase/functions/admin-stop-subscription/logic_test.ts
 //
 // AUCUNE BASE, aucun appel réseau : tout ce qui est testé ici est pur. Mais l'import de
-// `booking-guards` (via logic.ts) charge supabase-js depuis esm.sh au premier lancement : le
-// premier run a besoin du réseau, les suivants utilisent le cache Deno.
+// `booking-guards` (via logic.ts) charge supabase-js depuis le registre npm (version figée par
+// deno.lock) au premier lancement : le premier run a besoin du réseau, les suivants utilisent
+// le cache Deno.
 // Le handler (`index.ts`) appelle `Deno.serve()` au chargement et n'est pas importable.
 import {
   bookingsToCancel, flagFreeBookings, classifyMollieDelete, classifyMolliePayments, classifyMollieSubscription,

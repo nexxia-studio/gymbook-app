@@ -7,10 +7,10 @@
 // Shape retourné par get_pending_reminders() (confirmé prod) :
 //   booking_id, member_id, gym_id, slot_id, slot_starts_at,
 //   activity_name, coach_name, member_email, member_first_name, push_token, reminder_type
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-246 — porte d'entrée unique du gating (GYM-245).
 import { getEffectivePlan, hasFeature } from '../_shared/effective-plan.ts'
 // GYM-386 — textes des rappels : heure exacte, jour réel, fuseau de la salle.

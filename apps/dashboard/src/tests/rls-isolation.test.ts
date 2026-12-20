@@ -56,6 +56,12 @@ const ADMIN_YOGA_PASSWORD = process.env.STAGING_ADMIN_YOGA_PASSWORD
 if (!ADMIN_CLONE_EMAIL || !ADMIN_CLONE_PASSWORD || !ADMIN_YOGA_EMAIL || !ADMIN_YOGA_PASSWORD) {
   throw new Error('STAGING_ADMIN_CLONE_EMAIL / STAGING_ADMIN_CLONE_PASSWORD / STAGING_ADMIN_YOGA_EMAIL / STAGING_ADMIN_YOGA_PASSWORD manquant — définis-les dans apps/dashboard/.env.test (gitignoré) ou l\'environnement')
 }
+// GYM-430 — acteur membre : un membre simple de Dopamine (Staging Clone), monie.ant+r1.
+const MEMBER_CLONE_EMAIL = process.env.STAGING_MEMBER_CLONE_EMAIL
+const MEMBER_CLONE_PASSWORD = process.env.STAGING_MEMBER_CLONE_PASSWORD
+if (!MEMBER_CLONE_EMAIL || !MEMBER_CLONE_PASSWORD) {
+  throw new Error('STAGING_MEMBER_CLONE_EMAIL / STAGING_MEMBER_CLONE_PASSWORD manquant — définis-les dans apps/dashboard/.env.test (gitignoré) ou l\'environnement')
+}
 
 // GYM-350 — alias resserrés. Les gardes ci-dessus suffisent à l'exécution, mais pas au
 // contrôle de types : les fonctions ci-dessous sont des DÉCLARATIONS, donc hoistées, et le
@@ -66,6 +72,8 @@ const CLONE_USER: string = ADMIN_CLONE_EMAIL
 const CLONE_PASS: string = ADMIN_CLONE_PASSWORD
 const YOGA_USER: string = ADMIN_YOGA_EMAIL
 const YOGA_PASS: string = ADMIN_YOGA_PASSWORD
+const MEMBER_USER: string = MEMBER_CLONE_EMAIL
+const MEMBER_PASS: string = MEMBER_CLONE_PASSWORD
 
 // ─── Helpers ───────────────────────────────────────────────────
 interface Actor {
@@ -251,6 +259,103 @@ async function testCrossTenantWrite(attacker: Actor, victim: Actor): Promise<Tes
   return results
 }
 
+// ─── 5. Un membre n'écrit pas dans bookings (GYM-430) ──────────
+// Seules les fonctions serveur (service_role) écrivent dans bookings. Un membre qui appelle
+// l'API en direct doit être refusé, y compris sur un créneau d'une autre salle.
+//
+// ⚠️ Si les règles lâchaient, l'INSERT laisserait une réservation que le membre ne peut pas
+// retirer lui-même (pas de DELETE) : son id est affiché pour un ménage par le service. Et
+// l'UPDATE annulerait UNE réservation confirmée du membre de recette (la plus récente).
+async function testMemberBookingWrites(
+  member: SupabaseClient,
+  memberGymId: string,
+  otherGymSlotId: string | null,
+): Promise<TestResult[]> {
+  const results: TestResult[] = []
+  const { data: who } = await member.auth.getUser()
+  const uid = who.user?.id ?? ''
+
+  const { data: ownSlots } = await member
+    .from('time_slots')
+    .select('id')
+    .eq('gym_id', memberGymId)
+    .gt('starts_at', new Date().toISOString())
+    .order('starts_at')
+    .limit(1)
+  const ownSlotId = ownSlots?.[0]?.id ?? null
+
+  const targets: Array<[string, string | null, string]> = [
+    ['un créneau de SA salle', ownSlotId, memberGymId],
+    ['un créneau d\'une AUTRE salle', otherGymSlotId, memberGymId],
+  ]
+  for (const [label, slotId, gymId] of targets) {
+    if (!slotId) {
+      results.push(test(`membre N'INSÈRE PAS de réservation sur ${label}`, true, 'refus RLS (42501)',
+        'aucun créneau cible : l\'assertion ne prouve rien', true, true))
+      continue
+    }
+    const { data: inserted, error } = await member
+      .from('bookings')
+      .insert({ gym_id: gymId, slot_id: slotId, member_id: uid, status: 'confirmed' })
+      .select('id')
+    results.push(test(
+      `membre N'INSÈRE PAS de réservation sur ${label}`,
+      error?.code === '42501',
+      'refus RLS (42501)',
+      error
+        ? `erreur ${error.code} — ${error.message}`
+        : `INSERT ACCEPTÉ ! réservation ${inserted?.[0]?.id ?? '?'} à retirer par le service`,
+    ))
+  }
+
+  const { data: mine } = await member
+    .from('bookings')
+    .select('id')
+    .eq('member_id', uid)
+    .eq('status', 'confirmed')
+    .order('booked_at', { ascending: false })
+    .limit(1)
+  const targetId = mine?.[0]?.id ?? null
+  // `.select('id')` : on compte les lignes RÉELLEMENT touchées (voir GYM-350 plus haut).
+  const { data: updRows, error: updErr } = targetId
+    ? await member
+      .from('bookings')
+      .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+      .eq('id', targetId)
+      .select('id')
+    : { data: [], error: null }
+  results.push(test(
+    'membre N\'ANNULE PAS sa réservation confirmée en direct',
+    // Refus RLS (42501, attendu après le lot 2) ou 0 ligne : pas « une erreur quelconque ».
+    updErr?.code === '42501' || (!updErr && (updRows?.length ?? 0) === 0),
+    '0 ligne touchée (ou refus 42501)',
+    !targetId
+      ? 'aucune réservation confirmée du membre : l\'assertion ne prouve rien'
+      : updErr
+        ? `bloqué : ${updErr.code}`
+        : `${updRows?.length ?? 0} ligne(s) touchée(s) — réservation ${targetId}`,
+    true,
+    !targetId,
+  ))
+
+  const { data: readBack, error: readErr } = await member.from('bookings').select('id').eq('member_id', uid)
+  const seesTarget = !!targetId && (readBack ?? []).some((r: { id: string }) => r.id === targetId)
+  results.push(test(
+    'membre lit toujours ses réservations',
+    !readErr && (!targetId || seesTarget),
+    targetId ? `lecture sans erreur, réservation ${targetId} visible` : 'lecture sans erreur',
+    readErr
+      ? `ERREUR ${readErr.code}`
+      : targetId
+        ? `${readBack?.length ?? 0} réservation(s), ${seesTarget ? 'cible visible' : 'cible INVISIBLE'}`
+        : `${readBack?.length ?? 0} réservation(s) — aucune réservation confirmée, l'assertion ne prouve rien`,
+    true,
+    !targetId,
+  ))
+
+  return results
+}
+
 // ─── Main ──────────────────────────────────────────────────────
 async function main() {
   console.log('Authentification des deux gérants...')
@@ -294,6 +399,17 @@ async function main() {
   console.log('Écriture inter-locataires (destructrices sur Yoga uniquement)...')
   results.push(...await testCrossTenantWrite(clone, yoga))
   results.push(...await testCrossTenantInsert(yoga, clone))
+
+  console.log('Écriture directe d\'un membre dans bookings (GYM-430)...')
+  let member: SupabaseClient
+  try {
+    member = await signIn(MEMBER_USER, MEMBER_PASS)
+  } catch (e) {
+    console.error(`  membre Dopamine (Clone) ECHEC : ${e}`)
+    process.exit(1)
+  }
+  const { data: yogaSlots } = await yoga.client.from('time_slots').select('id').eq('gym_id', YOGA_ID).limit(1)
+  results.push(...await testMemberBookingWrites(member, CLONE_ID, yogaSlots?.[0]?.id ?? null))
 
   const allPassed = printReport(results)
   process.exit(allPassed ? 0 : 1)

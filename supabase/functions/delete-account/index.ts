@@ -20,7 +20,7 @@
 // passe de neutralisation respecte la policy GoTrue (min. 1 minuscule/MAJUSCULE/chiffre/spécial) —
 // un UUID seul (hex minuscule) était rejeté en 422 weak_password.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { getValidMollieToken } from '../_shared/mollie-token.ts'
 import { getActiveEngagement, SEPA_SAFETY_NET_STATUSES } from '../_shared/subscription-engagement.ts'
 

@@ -10,7 +10,7 @@
 // vivent dans `handler.ts`, testé avec des doublures ; les décisions pures dans `logic.ts`.
 //
 // JOURNAUX : identifiants techniques seulement. Ni nom, ni email, ni motif saisi.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 import { getValidMollieToken } from '../_shared/mollie-token.ts'
 import { cancelBookingByGym } from '../_shared/gym-booking-cancel.ts'
 import { emailSender, loadGymBranding } from '../_shared/gym-branding.ts'

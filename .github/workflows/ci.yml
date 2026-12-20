@@ -39,8 +39,8 @@ jobs:
         with:
           deno-version: ${{ env.DENO_VERSION }}
 
-      # Pas de cache Deno : les imports esm.sh ne sont pas versionnés finement, on veut
-      # résoudre comme au déploiement. Mesuré à ~15 s à froid.
+      # Pas de cache Deno : chaque run retélécharge et revérifie les paquets npm contre
+      # deno.lock (figé par deno.json, GYM-440). Mesuré à ~15 s à froid.
       - name: deno check sur TOUTES les fonctions
         run: |
           shopt -s nullglob
@@ -93,14 +93,9 @@ jobs:
           for f in "${bancs[@]}"; do
             n=$((n+1))
             echo "::group::$f"
+            # Pas de relance : un échec d'intégrité est un signal de chaîne d'approvisionnement,
+            # pas un aléa réseau (GYM-440).
             status=0; run_banc "$f" || status=$?
-            # esm.sh peut servir deux contenus différents pour une même URL dans un run
-            # (vu sur tslib@2.8.1) : Deno refuse alors l'intégrité. Une seule relance, et
-            # SEULEMENT sur cette erreur réseau, jamais sur un échec de banc.
-            if [ "$status" -ne 0 ] && grep -q 'Integrity check failed for remote specifier' banc.txt; then
-              echo "::warning::esm.sh a servi un contenu instable, relance unique de $f"
-              status=0; run_banc "$f" || status=$?
-            fi
             echo "::endgroup::"
             [ "$status" -eq 0 ] || { echo "::error::banc en échec : $f"; fail=$((fail+1)); }
           done

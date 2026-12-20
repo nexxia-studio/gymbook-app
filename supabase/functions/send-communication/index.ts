@@ -14,7 +14,7 @@
 //   status ('draft'|'sending'|'sent'|'failed'), sent_at, recipient_count
 // Shape retourné par get_communication_recipients(p_gym_id, p_segment) :
 //   member_id, email, first_name, push_token
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-134 (v1) — lots de push et bilan, purs et testés.
 import { bilan, envoyerLot, lotsDeJetons, paquets } from './push-batches.ts'
 
