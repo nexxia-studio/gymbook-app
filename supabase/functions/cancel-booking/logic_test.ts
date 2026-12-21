@@ -12,131 +12,93 @@ function eq(actual: unknown, expected: unknown, msg = ''): void {
   if (a !== e) throw new Error(`${msg}\n  attendu : ${e}\n  obtenu  : ${a}`)
 }
 
-const APRES_CUTOFF = '2026-12-01T10:00:00Z'
-const AVANT_CUTOFF = '2026-06-01T10:00:00Z'
-
 interface Scenario {
   isFree: boolean
   debited?: string | null
-  bookedAt?: string
-  abonnement?: boolean
   wasWaitlisted?: boolean
   isLate?: boolean
   isSlotPassed?: boolean
-  legacy?: { id: string; credits_used: number } | null
 }
 
 async function lancer(s: Scenario) {
   const appels: string[] = []
-  const erreurs: unknown[][] = []
   const booking: CancelBookingRow = {
     id: 'b1', member_id: 'm1', gym_id: 'g1',
     debited_credit_id: s.debited === undefined ? null : s.debited,
-    booked_at: s.bookedAt ?? APRES_CUTOFF,
   }
   const deps: RefundDeps = {
-    hasActiveSubscription: () => { appels.push('sub'); return Promise.resolve(s.abonnement ?? false) },
     readCredit: (id) => { appels.push(`readCredit:${id}`); return Promise.resolve({ id, credits_used: 2 }) },
     setCreditUsed: (id, n) => { appels.push(`setUsed:${id}:${n}`); return Promise.resolve() },
     clearDebitedCredit: () => { appels.push('clear'); return Promise.resolve() },
-    findLegacyCredit: () => { appels.push('legacy'); return Promise.resolve(s.legacy === undefined ? { id: 'c9', credits_used: 3 } : s.legacy) },
   }
-  const original = console.error
-  console.error = (...a: unknown[]) => { erreurs.push(a) }
-  try {
-    await runCreditRefund({
-      booking, isFree: s.isFree,
-      wasWaitlisted: s.wasWaitlisted ?? false,
-      isLateCancellation: s.isLate ?? false,
-      isSlotPassed: s.isSlotPassed ?? false,
-    }, deps)
-  } finally {
-    console.error = original
-  }
-  return { appels, erreurs }
+  await runCreditRefund({
+    booking, isFree: s.isFree,
+    wasWaitlisted: s.wasWaitlisted ?? false,
+    isLateCancellation: s.isLate ?? false,
+    isSlotPassed: s.isSlotPassed ?? false,
+  }, deps)
+  return { appels }
 }
 
-Deno.test('gratuit sans crédit tracé, annulé tard : aucune lecture ni écriture', async () => {
-  const { appels } = await lancer({ isFree: true, isLate: true })
-  eq(appels, [])
+// GYM-443 — règle unique : crédit rendu SI ET SEULEMENT SI debited_credit_id est renseigné et
+// l'annulation éligible. Aucune lecture d'abonnement, aucun repli legacy.
+const REMBOURSE = ['readCredit:c1', 'setUsed:c1:1', 'clear']
+
+Deno.test('GYM-443 (a) payant, debited_credit_id renseigné, dans les délais : crédit rendu et lien effacé', async () => {
+  const { appels } = await lancer({ isFree: false, debited: 'c1' })
+  eq(appels, REMBOURSE)
 })
 
-Deno.test('gratuit sans crédit tracé, annulé tôt : aucune lecture ni écriture', async () => {
-  const { appels, erreurs } = await lancer({ isFree: true })
-  eq(appels, [])
-  eq(erreurs.length, 0)
-})
-
-Deno.test('gratuit avec debited_credit_id, annulé tôt : remboursement ciblé (cours payant passé en gratuit)', async () => {
-  const { appels, erreurs } = await lancer({ isFree: true, debited: 'c1' })
-  eq(appels, ['sub', 'readCredit:c1', 'setUsed:c1:1', 'clear'])
-  eq(erreurs.length, 0, 'plus de journal anomalie')
-})
-
-Deno.test('gratuit avec debited_credit_id, annulé tard : pas de remboursement, comme un cours payant', async () => {
-  const { appels } = await lancer({ isFree: true, debited: 'c1', isLate: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test("gratuit avec debited_credit_id, en liste d'attente : pas de remboursement, comme un cours payant", async () => {
-  const { appels } = await lancer({ isFree: true, debited: 'c1', wasWaitlisted: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test('gratuit avec debited_credit_id, abonnement actif : pas de remboursement, comme un cours payant', async () => {
-  const { appels } = await lancer({ isFree: true, debited: 'c1', abonnement: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test('gratuit avec debited_credit_id, créneau passé : pas de remboursement, comme un cours payant', async () => {
-  const { appels } = await lancer({ isFree: true, debited: 'c1', isSlotPassed: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test('gratuit avec booked_at antérieur au cutoff : pas de repli LIFO', async () => {
-  const { appels } = await lancer({ isFree: true, bookedAt: AVANT_CUTOFF })
-  eq(appels, [])
-})
-
-Deno.test('payant en liste d\'attente : seule la lecture d\'abonnement, aucune écriture', async () => {
-  const { appels } = await lancer({ isFree: false, debited: 'c1', wasWaitlisted: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test('payant sur créneau passé : seule la lecture d\'abonnement, aucune écriture', async () => {
-  const { appels } = await lancer({ isFree: false, debited: 'c1', isSlotPassed: true })
-  eq(appels, ['sub'])
-})
-
-Deno.test('payant legacy sans ligne de crédit à rembourser : aucune écriture', async () => {
-  const { appels } = await lancer({ isFree: false, bookedAt: AVANT_CUTOFF, legacy: null })
-  eq(appels, ['sub', 'legacy'])
-})
-
-Deno.test('payant annulé tôt avec crédit débité : remboursement ciblé comme avant', async () => {
-  const { appels, erreurs } = await lancer({ isFree: false, debited: 'c1' })
-  eq(appels, ['sub', 'readCredit:c1', 'setUsed:c1:1', 'clear'])
-  eq(erreurs.length, 0)
-})
-
-Deno.test('payant legacy (avant cutoff, sans traçage) : repli LIFO comme avant', async () => {
-  const { appels } = await lancer({ isFree: false, bookedAt: AVANT_CUTOFF })
-  eq(appels, ['sub', 'legacy', 'setUsed:c9:2'])
-})
-
-Deno.test('payant post-cutoff sans traçage : aucun remboursement (abonnement)', async () => {
+Deno.test('GYM-443 (b) debited_credit_id NULL (payant) : aucun remboursement, aucune lecture de crédit', async () => {
   const { appels } = await lancer({ isFree: false })
-  eq(appels, ['sub'])
+  eq(appels, [])
 })
 
-Deno.test('payant annulé tard : pas de remboursement, comme avant', async () => {
-  const { appels } = await lancer({ isFree: false, debited: 'c1', isLate: true })
-  eq(appels, ['sub'])
+Deno.test('GYM-443 (c) debited_credit_id renseigné mais annulation tardive : aucun remboursement', async () => {
+  eq((await lancer({ isFree: false, debited: 'c1', isLate: true })).appels, [])
 })
 
-Deno.test('payant sous abonnement actif : pas de remboursement', async () => {
-  const { appels } = await lancer({ isFree: false, debited: 'c1', abonnement: true })
-  eq(appels, ['sub'])
+Deno.test('GYM-443 (c) debited_credit_id renseigné mais liste d\'attente : aucun remboursement', async () => {
+  eq((await lancer({ isFree: false, debited: 'c1', wasWaitlisted: true })).appels, [])
+})
+
+Deno.test('GYM-443 (c) debited_credit_id renseigné mais créneau passé : aucun remboursement', async () => {
+  eq((await lancer({ isFree: false, debited: 'c1', isSlotPassed: true })).appels, [])
+})
+
+Deno.test('GYM-443 (d) cours gratuit avec debited_credit_id : remboursement ciblé inchangé', async () => {
+  eq((await lancer({ isFree: true, debited: 'c1' })).appels, REMBOURSE)
+})
+
+Deno.test('GYM-443 cours gratuit sans debited_credit_id : aucune lecture ni écriture', async () => {
+  eq((await lancer({ isFree: true })).appels, [])
+  eq((await lancer({ isFree: true, isLate: true })).appels, [])
+})
+
+Deno.test('GYM-443 cours gratuit avec debited_credit_id, tardif / attente / passé : aucun remboursement', async () => {
+  eq((await lancer({ isFree: true, debited: 'c1', isLate: true })).appels, [])
+  eq((await lancer({ isFree: true, debited: 'c1', wasWaitlisted: true })).appels, [])
+  eq((await lancer({ isFree: true, debited: 'c1', isSlotPassed: true })).appels, [])
+})
+
+Deno.test('GYM-443 (e) ancienne réservation sans debited_credit_id : plus de repli LIFO, aucun remboursement', async () => {
+  // Le repli legacy (findLegacyCredit, cutoff GYM-70b) n'existe plus : RefundDeps n'a aucune
+  // lecture « dernier crédit utilisé ». Prod relue le 20/12 : 0 réservation à venir antérieure au cutoff.
+  const { appels } = await lancer({ isFree: false })
+  eq(appels, [])
+})
+
+Deno.test('GYM-443 idempotence : crédit introuvable, le lien est quand même effacé, aucune écriture de crédit', async () => {
+  const appels: string[] = []
+  await runCreditRefund(
+    { booking: { id: 'b1', member_id: 'm1', gym_id: 'g1', debited_credit_id: 'c1' }, isFree: false, wasWaitlisted: false, isLateCancellation: false, isSlotPassed: false },
+    {
+      readCredit: () => Promise.resolve(null),
+      setCreditUsed: (id) => { appels.push(`setUsed:${id}`); return Promise.resolve() },
+      clearDebitedCredit: () => { appels.push('clear'); return Promise.resolve() },
+    },
+  )
+  eq(appels, ['clear'])
 })
 
 Deno.test('pénalité : gratuit tardif sauté, payant tardif appliqué, hors tardif jamais', () => {
