@@ -13,18 +13,22 @@ const SC = {
   b_avant:  { kind: 'avant', used: U0,     defaut: U0 - 1, titre: 'annulation contre débit : le débit de B2 est perdu' },
   c1_avant: { kind: 'avant', used: U0 - 1, defaut: U0 - 2, titre: 'annulation contre cancel_slot_atomic : 2 remboursements' },
   c2_avant: { kind: 'avant', used: U0 - 1, defaut: U0 - 2, titre: 'annulation contre mark_attendance_atomic(excused) : 2 remboursements' },
-  a_apres:     { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled/, s2: /^cab:not_cancellable/, b1: 'cancelled' },
-  b_apres:     { kind: 'apres', used: U0,     s1: /^cab:cancelled/, s2: /^debit:ok:lot_fixture=true$/, b1: 'cancelled', b2lien: true },
-  c1_apres_o1: { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled/, s2: /^slot:cancelled:rembourses=0$/, b1: 'cancelled', s1status: 'cancelled' },
-  c1_apres_o2: { kind: 'apres', used: U0 - 1, s1: /^slot:cancelled:rembourses=1$/, s2: /^cab:not_cancellable/, b1: 'cancelled', s1status: 'cancelled' },
-  c2_apres_o1: { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled/, s2: /^mark:ERR:(P0001:INVALID_SOURCE_STATUS|40P01:)/, b1: 'cancelled' },
-  c2_apres_o2: { kind: 'apres', used: U0 - 1, s1: /^mark:updated:mouvement=refunded$/, s2: /^cab:(not_cancellable|ERR:40P01:)/, b1: 'excused' },
+  // attente : S2 doit avoir attendu un verrou (d2 >= 1.5 s) ET le moniteur l'avoir vu ; remb : cancel_booking_atomic rembourse, le lien est
+  // gardé ET credit_refunded_at posé ; b2sans : B2 (débit seulement) garde credit_refunded_at NULL.
+  a_apres:     { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled:refund=refunded$/, s2: /^cab:not_cancellable/, b1: 'cancelled', attente: true, remb: true },
+  b_apres_o1:  { kind: 'apres', used: U0,     s1: /^cab:cancelled:refund=refunded$/, s2: /^debit:ok:lot_fixture=true$/, b1: 'cancelled', b2lien: true, b2sans: true, attente: true, remb: true },
+  b_apres_o2:  { kind: 'apres', used: U0,     s1: /^debit:ok:lot_fixture=true$/, s2: /^cab:cancelled:refund=refunded$/, b1: 'cancelled', b2lien: true, b2sans: true, attente: true, remb: true },
+  c1_apres_o1: { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled:refund=refunded$/, s2: /^slot:cancelled:rembourses=0$/, b1: 'cancelled', s1status: 'cancelled', attente: true, remb: true },
+  c1_apres_o2: { kind: 'apres', used: U0 - 1, s1: /^slot:cancelled:rembourses=1$/, s2: /^cab:not_cancellable/, b1: 'cancelled', s1status: 'cancelled', attente: true },
+  c2_apres_o1: { kind: 'apres', used: U0 - 1, s1: /^cab:cancelled:refund=refunded$/, s2: /^mark:ERR:(P0001:INVALID_SOURCE_STATUS|40P01:)/, b1: 'cancelled', attente: true, remb: true },
+  c2_apres_o2: { kind: 'apres', used: U0 - 1, s1: /^mark:updated:mouvement=refunded$/, s2: /^cab:(not_cancellable|ERR:40P01:)/, b1: 'excused', attente: true },
   c2_deadlock: { kind: 'apres', used: U0 - 1, deadlock: true },
   // Sondes du harnais : fonctions DÉJÀ déployées, donc vertes avant la migration. Elles prouvent que l'API laisse deux connexions
   // se bloquer (attente de verrou) et se croiser en interblocage ; sans elles, un « après » rouge ne prouverait rien sur le harnais.
   sonde_blocage:  { kind: 'sonde', used: U0 - 1 },
   sonde_deadlock: { kind: 'sonde', used: U0 - 1, deadlock: true },
 }
+try {
 const sc = SC[name]
 if (!sc) { console.error('scénario inconnu : ' + name); process.exit(3) }
 
@@ -80,7 +84,14 @@ const t1 = res(s1.sortie), t2 = res(s2.sortie), tr = rejeu ? res(rejeu.sortie) :
 console.log(`  relevé final : credits_used du lot de fixture = ${E.lot_used} (départ ${U0}) ; B1 ${E.b1_status} lien=${E.b1_lien} ; B2 ${E.b2_status} lien=${E.b2_lien} ; créneau 1 ${E.s1_status}`)
 console.log(`  résultats : S1 ${t1} | S2 ${t2}${tr ? ' | rejeu ' + tr : ''}`)
 
+const marqueurAbsent = evs.some(x => /MARQUEUR DE S1 ABSENT/.test(x.e))
+const rcKO = { sonde: 6, avant: 5, apres: 1 }[sc.kind]
 let rc = 0, verdict
+if (marqueurAbsent) {
+  // Passage à vide : S2 n'a jamais vu S1, rien n'a été mis en concurrence. Aucun verdict n'a de valeur.
+  verdict = (sc.kind === 'sonde' ? 'SONDE KO' : 'KO') + ' : PASSAGE A VIDE, marqueur de S1 absent (S2 n\'a pas pu se caler sur S1)'
+  rc = rcKO
+} else
 if (sc.kind === 'sonde') {
   const ko = []
   if (s1.sortie.pid === s2.sortie.pid) ko.push('une seule connexion')
@@ -89,6 +100,7 @@ if (sc.kind === 'sonde') {
     const d1x = /:40P01:/.test(t1), d2x = /:40P01:/.test(t2)
     if (d1x === d2x) ko.push(`40P01 attendu sur exactement une session (S1 ${d1x}, S2 ${d2x})`)
     else console.log(`  interblocage : victime = ${d1x ? 'S1 (mark_attendance_atomic)' : 'S2 (cancel_slot_atomic)'}`)
+    if (!(chev > 0)) ko.push('aucun chevauchement des deux sessions')
   } else {
     if (!/^mark:updated:mouvement=refunded$/.test(t1)) ko.push(`S1 : ${t1}`)
     if (!/^slot:cancelled:rembourses=0$/.test(t2)) ko.push(`S2 : ${t2}`)
@@ -104,15 +116,24 @@ if (sc.kind === 'sonde') {
   const ko = []
   if (absentes.length) ko.push(`fonction absente (${absentes.length} appel(s) en erreur 42883)`)
   if (E.lot_used !== sc.used) ko.push(`credits_used = ${E.lot_used}, attendu ${sc.used}`)
+  if (sc.attente) {
+    if (d2 == null || d2 < 1.5) ko.push(`S2 n'a pas attendu un verrou (appel ${d2 == null ? '-' : d2.toFixed(2)} s, attendu >= 1.5 s)`)
+    if (!(mon?.moniteur?.attentes > 0)) ko.push('le moniteur n\'a vu aucune attente de verrou')
+  }
+  if (sc.remb && !(E.b1_lien === true && E.b1_rembourse === true)) ko.push(`remboursé = lien gardé ET credit_refunded_at posé : lien=${E.b1_lien}, date posée=${E.b1_rembourse}`)
+  if (sc.b2sans && E.b2_rembourse !== false) ko.push(`B2 : credit_refunded_at devrait être NULL (posé=${E.b2_rembourse})`)
   if (sc.deadlock) {
+    if (!(chev > 0)) ko.push('aucun chevauchement des deux sessions')
     const d1x = /:40P01:/.test(t1), d2x = /:40P01:/.test(t2)
     if (d1x === d2x) ko.push(`40P01 attendu sur exactement une session (S1 ${d1x}, S2 ${d2x})`)
     else {
       console.log(`  interblocage : victime = ${d1x ? 'S1 (mark_attendance_atomic)' : 'S2 (cancel_booking_atomic)'}`)
-      if (d1x && !(/^cab:cancelled/.test(t2) && E.b1_status === 'cancelled')) ko.push('victime S1 : S2 devait annuler B1')
+      if (d1x && !(/^cab:cancelled:refund=refunded$/.test(t2) && E.b1_status === 'cancelled' && E.b1_lien === true && E.b1_rembourse === true)) ko.push('victime S1 : S2 devait annuler B1 avec remboursement (lien gardé, date posée)')
       if (d2x && !(/^mark:ok$/.test(t1) && E.b1_status === 'excused')) ko.push('victime S2 : S1 devait pointer B1 excusée')
+      // S2 (cancel_booking_atomic) a gagné : le rejeu doit dire not_cancellable. S2 victime : cancelled ou not_cancellable.
+      if (d1x && !/^cab:not_cancellable/.test(tr)) ko.push(`rejeu : not_cancellable attendu (S2 a gagné), obtenu ${tr}`)
+      if (d2x && !/^cab:(cancelled|not_cancellable)/.test(tr)) ko.push(`rejeu non propre : ${tr}`)
     }
-    if (!/^cab:(cancelled|not_cancellable)/.test(tr)) ko.push(`rejeu non propre : ${tr}`)
   } else {
     if (!sc.s1.test(t1)) ko.push(`S1 : ${t1}`)
     if (!sc.s2.test(t2)) ko.push(`S2 : ${t2}`)
@@ -125,3 +146,7 @@ if (sc.kind === 'sonde') {
 }
 console.log(`[${name}] ${verdict}\n`)
 process.exit(rc)
+} catch (e) {
+  console.error(`[${name}] ERREUR releve.mjs : ${e && e.stack ? e.stack : e}`)
+  process.exit(3)
+}

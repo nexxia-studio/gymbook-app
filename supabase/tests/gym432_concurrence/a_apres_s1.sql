@@ -1,5 +1,5 @@
 -- GYM-432 lot 1 : session S1, cancel_booking_atomic(B1).
-SELECT pg_advisory_lock(43200001);   -- marqueur : S2 se cale dessus
+SELECT pg_temp.g_marqueur();   -- marqueur : S2 se cale dessus
 COMMIT;
 BEGIN;
 DO $do$

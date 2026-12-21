@@ -2,7 +2,7 @@
 -- trg_update_bookings_count). Ordre inverse de cancel_booking_atomic (créneau, puis réservation) : interblocage attendu.
 -- Tout le corps est dans un sous-bloc : en cas de 40P01, ses verrous sont relâchés (la transaction perdante est annulée, sans écriture).
 -- lock_timeout = 30 s (_lib.sql) : plus long que deadlock_timeout (1 s), le 40P01 doit pouvoir se produire.
-SELECT pg_advisory_lock(43200001);   -- marqueur : S2 se cale dessus
+SELECT pg_temp.g_marqueur();   -- marqueur : S2 se cale dessus
 COMMIT;
 BEGIN;
 DO $do$

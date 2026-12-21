@@ -1,6 +1,6 @@
 -- GYM-432 lot 1 : sonde du harnais (fonctions DÉJÀ déployées) : S1 identique à c2_deadlock (verrou de la réservation, sommeil 3 s, mark_attendance_atomic).
 -- Tout dans un sous-bloc : en cas de 40P01, les verrous sont relâchés (transaction perdante annulée, sans écriture).
-SELECT pg_advisory_lock(43200001);   -- marqueur : S2 se cale dessus
+SELECT pg_temp.g_marqueur();   -- marqueur : S2 se cale dessus
 COMMIT;
 BEGIN;
 DO $do$

@@ -61,12 +61,25 @@ EXCEPTION WHEN OTHERS THEN
   RETURN 'mark:ERR:' || SQLSTATE || ':' || SQLERRM;
 END $f$;
 
--- Débit direct (r2 a un abonnement actif : create_booking_atomic ne débite rien). Dit si le débit est tombé sur le lot de fixture.
+-- Débit direct (r2 a un abonnement actif : create_booking_atomic ne débite rien). Si le débit ne tombe PAS sur le lot de
+-- fixture, on LÈVE dans le même sous-bloc : le débit est annulé avec lui (jamais de débit validé sur un vrai lot).
 CREATE FUNCTION pg_temp.g_debit(p_bk uuid) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v uuid;
 BEGIN
   SELECT public.debit_credit_fifo('c1000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-0000000005ba', p_bk) INTO v;
-  RETURN 'debit:ok:lot_fixture=' || (v = 'd4320000-0000-00c0-0003-000000000001'::uuid)::text;
+  IF v IS DISTINCT FROM 'd4320000-0000-00c0-0003-000000000001'::uuid THEN
+    RAISE EXCEPTION 'DEBIT HORS LOT DE FIXTURE (annule)';
+  END IF;
+  RETURN 'debit:ok:lot_fixture=true';
 EXCEPTION WHEN OTHERS THEN
   RETURN 'debit:ERR:' || SQLSTATE || ':' || SQLERRM;
+END $f$;
+
+-- Marqueur de S1 : verrou de session, pris en arrêt franc s'il l'est déjà (connexion restée ouverte d'un run précédent).
+-- Libéré en fin de session par _fin.sql.
+CREATE FUNCTION pg_temp.g_marqueur() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  IF NOT pg_try_advisory_lock(43200001) THEN
+    RAISE EXCEPTION 'MARQUEUR 43200001 DEJA PRIS par une autre connexion : arret';
+  END IF;
 END $f$;

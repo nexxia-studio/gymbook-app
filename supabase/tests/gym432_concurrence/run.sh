@@ -32,7 +32,7 @@ set -uo pipefail
 STAGING_REF=buovgpokubrkejunmauq
 PROD_REF=fcjupgvmjkqztxtwymdb
 DIR=${0:A:h}
-SCENARIOS=(sonde_blocage sonde_deadlock a_avant b_avant c1_avant c2_avant a_apres b_apres c1_apres_o1 c1_apres_o2 c2_apres_o1 c2_apres_o2 c2_deadlock)
+SCENARIOS=(sonde_blocage sonde_deadlock a_avant b_avant c1_avant c2_avant a_apres b_apres_o1 b_apres_o2 c1_apres_o1 c1_apres_o2 c2_apres_o1 c2_apres_o2 c2_deadlock)
 
 MODE_CLEAN=0
 CHOIX=()
@@ -78,12 +78,23 @@ console.log(JSON.stringify(r[process.argv[1]]));' "$1"; }
 
 ECRITURES_POSSIBLES=0
 NETTOYE_FINAL=0
+BG_PIDS=()   # pid de S1, S2 et du moniteur du scénario en cours (hors de jouer, pour que le trap puisse les arrêter)
 sortie() {
   local rc=$?
   trap - EXIT INT TERM
+  # 1. arrêter les sessions encore vivantes : un verrou tenu ferait échouer le nettoyage
+  if (( ${#BG_PIDS} )); then
+    kill $BG_PIDS 2>/dev/null
+    wait $BG_PIDS 2>/dev/null
+    BG_PIDS=()
+  fi
+  # 2. nettoyer, puis vérifier (lignes restantes ET empreintes de r2 comparées à AVANT) ; NETTOYE_FINAL seulement si tout est bon
   if (( ECRITURES_POSSIBLES && ! NETTOYE_FINAL )); then
     print -u2 "nettoyage des fixtures (trap)…"
-    dbq "$DIR/clean.sql" > "$WD/clean_trap.out" || print -u2 "ATTENTION : nettoyage par trap en échec, relancer run.sh --clean"
+    if nettoyer && verifier_final; then NETTOYE_FINAL=1; else
+      print -u2 "ATTENTION : nettoyage ou vérification en échec, relancer run.sh --clean"
+      rc=4
+    fi
   fi
   rm -r "$WD" 2>/dev/null
   exit $rc
@@ -102,7 +113,6 @@ if (c.db !== "postgres" || c.salle !== 1 || c.r2 !== 1 || c.activites !== 2) { c
 console.log("cible : témoins du staging retrouvés (salle Clone, r2, 2 activités) ; registre max " + r.registre_max);
 console.log("avant : r2 hors fixture = " + r.r2.nb_lots + " lot(s), " + r.r2.nb_reservations + " réservation(s), empreintes " + r.r2.fp_lots.slice(0, 8) + " / " + r.r2.fp_reservations.slice(0, 8));
 ' || exit 2
-ECRITURES_POSSIBLES=1
 
 # ── Garde-fou 2 et 3 : nettoyage final, relevé final.
 verifier_final() {
@@ -129,14 +139,16 @@ nettoyer() {
   (( rc == 0 )) || { print -u2 "nettoyage en échec (rc $rc) :"; cat "$WD/clean.out" >&2; return 4 }
 }
 
+ECRITURES_POSSIBLES=1   # armé seulement une fois nettoyer et verifier_final définies
+
 if (( MODE_CLEAN )); then
-  nettoyer || exit 4
+  nettoyer && verifier_final || exit 4
   NETTOYE_FINAL=1
-  verifier_final; exit $?
+  exit 0
 fi
 
 # ── Scénarios.
-RC_APRES=0; RC_AVANT=0; RC_LECT=0; RC_SONDE=0
+RC_APRES=0; RC_AVANT=0; RC_LECT=0; RC_SONDE=0; RC_FIX=0
 jouer() {
   local sc=$1 base=$1 dos="$WD/$1"
   mkdir -p "$dos"
@@ -155,7 +167,9 @@ jouer() {
   supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s1.sql" > "$dos/s1.out" 2>&1 & local p1=$!
   supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s2.sql" > "$dos/s2.out" 2>&1 & local p2=$!
   supabase db query --workdir "$WD" --linked --agent=no -o json -f "$DIR/monitor.sql" > "$dos/mon.out" 2>&1 & local p3=$!
+  BG_PIDS=($p1 $p2 $p3)
   wait $p1 $p2 $p3
+  BG_PIDS=()
   if [[ $sc == c2_deadlock ]]; then
     # Une des deux sessions a été annulée en 40P01 : cancel-booking rejoue l'appel UNE fois. Le harnais fait de même.
     cat "$DIR/_lib.sql" "$DIR/c2_deadlock_rejeu.sql" "$DIR/_fin.sql" > "$dos/rejeu.sql"
@@ -174,17 +188,17 @@ for sc in $SCENARIOS; do
     1) RC_APRES=1 ;;
     5) RC_AVANT=5 ;;
     6) RC_SONDE=6 ;;
+    4) RC_FIX=4 ;;
     3) RC_LECT=3 ;;
     *) print -u2 "scénario $sc : erreur de lanceur (rc $rc)"; RC_LECT=2 ;;
   esac
 done
 
 # ── Nettoyage final et vérification (code 4 prioritaire).
-FIN=0
-nettoyer || FIN=4
-NETTOYE_FINAL=1
-verifier_final || FIN=4
-(( FIN )) && exit 4
+(( RC_FIX )) && print -u2 "au moins un scénario n'a pas pu poser ses fixtures (code 4)"
+nettoyer && verifier_final && NETTOYE_FINAL=1
+(( NETTOYE_FINAL )) || exit 4
+(( RC_FIX )) && exit 4
 (( RC_LECT )) && exit $RC_LECT
 (( RC_SONDE )) && exit $RC_SONDE
 (( RC_AVANT )) && exit $RC_AVANT

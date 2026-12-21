@@ -26,10 +26,10 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.activities WHERE gym_id = v_clone AND id IN (v_paid, '2372024c-34d1-431b-8a48-66162dbd7653');
   IF v_n <> 2 THEN RAISE EXCEPTION 'FIXTURE: activités témoins absentes (%)', v_n; END IF;
   -- Rien de fixture ne doit rester (clean.sql passe avant).
-  SELECT (SELECT count(*) FROM public.bookings WHERE id::text LIKE 'd4320000%' OR slot_id::text LIKE 'd4320000%')
-       + (SELECT count(*) FROM public.time_slots WHERE id::text LIKE 'd4320000%')
-       + (SELECT count(*) FROM public.member_credits WHERE id::text LIKE 'd4320000%')
-       + (SELECT count(*) FROM public.penalties WHERE booking_id::text LIKE 'd4320000%') INTO v_n;
+  SELECT (SELECT count(*) FROM public.bookings WHERE id IN ('d4320000-0000-00c0-0002-000000000001','d4320000-0000-00c0-0002-000000000002') OR slot_id IN ('d4320000-0000-00c0-0001-000000000001','d4320000-0000-00c0-0001-000000000002'))
+       + (SELECT count(*) FROM public.time_slots WHERE id IN ('d4320000-0000-00c0-0001-000000000001','d4320000-0000-00c0-0001-000000000002'))
+       + (SELECT count(*) FROM public.member_credits WHERE id = v_lot)
+       + (SELECT count(*) FROM public.penalties WHERE booking_id IN ('d4320000-0000-00c0-0002-000000000001','d4320000-0000-00c0-0002-000000000002')) INTO v_n;
   IF v_n <> 0 THEN RAISE EXCEPTION 'FIXTURE: % ligne(s) de fixture déjà présentes (relancer --clean)', v_n; END IF;
   -- FIFO : aucun lot disponible de r2 dans la salle Clone ne doit passer avant la fixture (échéance +1 j).
   SELECT count(*) INTO v_n FROM public.member_credits
