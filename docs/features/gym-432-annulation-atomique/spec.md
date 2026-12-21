@@ -18,10 +18,10 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
    - trouvé hors (`confirmed`, `waitlisted`), quel que soit l'attendu : `not_cancellable`, rendu en 400 `ALREADY_CANCELLED` comme aujourd'hui (cas du double appui) ;
    - tout autre écart entre attendu et trouvé : `state_changed`, 409, aucune écriture.
 2. **Banc de concurrence** : lanceur zsh, deux `supabase db query --linked` en parallèle (deux connexions réelles), ordre forcé par `pg_sleep`. Fixtures COMMITÉES sur le staging puis nettoyées. Garde-fous dans la section « Banc ».
-3. **`reorder_waitlist`** : `cancel-booking` ne l'appelle aujourd'hui que pour une sortie de file (`index.ts:170`). Sur le chemin confirmé, la file n'est pas renumérotée : c'est `notify_waitlist_for_free_seats` (`index.ts:307`), hors transaction et best-effort. La fonction SQL appelle donc `reorder_waitlist` sur la seule branche « file ». Pas de changement de règle.
+3. **Interblocage 40P01 avec `mark_attendance_atomic` : traité au lot 1** (relecture cockpit du 21/12). `mark_attendance_atomic` verrouille la réservation, puis le créneau (via `trg_update_bookings_count` à son UPDATE). C'est l'ordre inverse de `cancel_booking_atomic` (créneau, puis réservation). Le risque est NOUVEAU pour l'annulation membre : aujourd'hui `cancel-booking` ne prend aucun verrou. Un croisement annulation × pointage peut finir en 40P01 : Postgres annule l'une des deux transactions, sans écriture. Traitement : `cancel-booking` rejoue l'appel RPC UNE seule fois sur 40P01 et répond selon le second résultat. Un second 40P01 donne 500 `UPDATE_FAILED`. L'ordre des verrous de `mark_attendance_atomic` reste à aligner au lot 2 (le même risque existe déjà entre `mark_attendance_atomic` et `cancel_slot_atomic`).
+4. **`reorder_waitlist`** : `cancel-booking` ne l'appelle aujourd'hui que pour une sortie de file (`index.ts:170`). Sur le chemin confirmé, la file n'est pas renumérotée : c'est `notify_waitlist_for_free_seats` (`index.ts:307`), hors transaction et best-effort. La fonction SQL appelle donc `reorder_waitlist` sur la seule branche « file ». Pas de changement de règle.
 
 ## Écarts relevés, non bloquants, renvoyés au lot 2
-- **Interblocage possible avec `mark_attendance_atomic`** : cette fonction verrouille la réservation, puis le créneau (via `trg_update_bookings_count` à son UPDATE). L'ordre est inverse de celui de `create_booking_atomic`, `promote_waitlist_atomic`, `cancel_slot_atomic` et de la nouvelle fonction (créneau, puis réservation). Un croisement annulation membre × pointage peut finir en 40P01 : Postgres annule l'une des deux, sans écriture, sans double remboursement. Défaut préexistant, déjà présent entre `mark_attendance_atomic` et `cancel_slot_atomic`. Lot 2 : verrou du créneau en tête de `mark_attendance_atomic`.
 - **`credit_refunded_at` résiduel** : les réactivations (`create_booking_atomic`, `waitlist_join_atomic`, promotion sous abonnement ou gratuite) remettent `debited_credit_id` à NULL (GYM-443 F1), mais pas `credit_refunded_at`. Seul `debit_credit_fifo` le remet à NULL dans ce lot. Une réservation réactivée sans nouveau débit garde donc `debited_credit_id NULL` avec `credit_refunded_at` posé. C'est sans effet sur l'argent : la primitive ne fait rien sans lien. Lot 2 : remise à NULL dans les trois réactivations, puis rattrapage.
 - **Règle gérant `FOR ALL` sans `WITH CHECK` (GYM-445)** : un gérant peut écrire `credit_refunded_at` sur les réservations de sa salle par l'API. Ce n'est pas un gain pour le membre, et le gérant peut déjà ajuster les crédits. Suivi par GYM-445 et GYM-430 lot 2.
 - **Membre de test `r2`** (`c1000000-…-0003`, salle Clone) : il a un abonnement actif jusqu'au 14/03/2027, donc `create_booking_atomic` ne lui débite rien. Les scénarios de débit du banc appellent `debit_credit_fifo` directement, la primitive en jeu. Le lot de fixture a un `expires_at` proche : le tri FIFO (`expires_at ASC NULLS LAST`) le choisit avant les lots existants de r2 (sans échéance). Le banc vérifie que le débit tombe bien sur le lot de fixture.
@@ -39,7 +39,7 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - [ ] **a. Double annulation simultanée** de la même réservation confirmée débitée : une annulation réussit, l'autre renvoie `not_cancellable` (400 `ALREADY_CANCELLED` côté HTTP). Un seul crédit est rendu (`credits_used` −1 exactement).
 - [ ] **b. Annulation et débit en parallèle sur le même lot** : `credits_used` final = initial − 1 + 1. Aucun débit perdu.
 - [ ] **c1. Annulation membre × `cancel_slot_atomic`**, dans les deux ordres : un seul remboursement. Le perdant ne rembourse rien.
-- [ ] **c2. Annulation membre × `mark_attendance_atomic('excused')`**, dans les deux ordres : un seul remboursement. Le perdant est refusé (`not_cancellable` ou `INVALID_SOURCE_STATUS`), ou annulé en 40P01 sans écriture. Le relevé note lequel.
+- [ ] **c2. Annulation membre × `mark_attendance_atomic('excused')`**, dans les deux ordres : un seul remboursement. Le perdant est refusé (`not_cancellable` ou `INVALID_SOURCE_STATUS`), ou annulé en 40P01 sans écriture. Le relevé note lequel. Côté HTTP, après la relance unique sur 40P01, `cancel-booking` rend une réponse propre : 200 si l'annulation passe au second appel, 400 `ALREADY_CANCELLED` si le pointage l'a emporté. Jamais de 500 sur un seul 40P01.
 - [ ] **d. Échec provoqué après le remboursement** (déclencheur de test qui fait échouer le passage en `cancelled`) : rien n'est écrit, ni crédit rendu, ni statut changé, ni `credit_refunded_at`.
 - [ ] **e. Réactivation avec nouveau débit** : après une annulation remboursée (`credit_refunded_at` posé), `debit_credit_fifo` sur la même réservation remet `credit_refunded_at` à NULL et pose le nouveau `debited_credit_id`.
 - [ ] **e'. Primitive rejouée** : un second appel à `refund_booking_credit` sur une réservation déjà remboursée ne rend rien (`already_refunded`).
@@ -50,11 +50,12 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - [ ] **f5. Cours gratuit** sans débit : annulée, aucun crédit touché, `is_free = true` dans le retour.
 - [ ] **f6. Membre non propriétaire** : `FORBIDDEN`, aucune écriture. Réservation absente : `BOOKING_NOT_FOUND`.
 - [ ] **g. Droits** : `has_function_privilege` faux pour `anon` et `authenticated`, vrai pour `service_role`, sur `refund_booking_credit(uuid)` et `cancel_booking_atomic(uuid, uuid, text)`. `debit_credit_fifo` garde son ACL. `SECURITY DEFINER`, `search_path=public`, COMMENT présents.
-- [ ] **h. HTTP** : `cancel-booking` fait un seul appel RPC. Codes d'erreur et réponse `{ cancelled, noshow }` inchangés. Double appui réel (deux requêtes parallèles, membre r2) : un 200 puis un 400 `ALREADY_CANCELLED`, un seul crédit rendu.
+- [ ] **h. HTTP** : `cancel-booking` fait un seul appel RPC. Codes d'erreur et réponse `{ cancelled, noshow }` inchangés. Double appui réel (deux requêtes parallèles, membre r2) sur une réservation qui porte un débit RÉEL (`debit_credit_fifo` joué sur le lot de fixture avant les deux appels) : un 200 puis un 400 `ALREADY_CANCELLED`, et exactement un crédit rendu sur le lot de fixture, à chacune des 10 passes.
+- [ ] **i. Lot introuvable** : `refund_result = 'credit_line_missing'` fait écrire à `cancel-booking` un `console.error` avec `booking_id` et `gym_id`, sans identifiant du membre. La réponse au membre est inchangée.
 
 ## Scénarios utilisateur (joués par /qa, staging)
 1. **Annulation dans les délais avec crédit** : le membre annule depuis « Mes réservations » un cours à plus de 2 h, réservé avec un crédit. La réservation disparaît et le solde affiché remonte d'un crédit. Mobile : oui.
-2. **Double appui** : deux requêtes `cancel-booking` simultanées sur la même réservation (script, plusieurs passes car l'ordre n'est pas déterministe). Un 200 et un 400 `ALREADY_CANCELLED`, un seul crédit rendu à chaque passe.
+2. **Double appui** : deux requêtes `cancel-booking` simultanées sur la même réservation, débitée réellement par `debit_credit_fifo` sur le lot de fixture juste avant (script, 10 passes car l'ordre n'est pas déterministe). Un 200 et un 400 `ALREADY_CANCELLED`, un seul crédit rendu sur le lot de fixture à chaque passe.
 3. **Annulation tardive** : cours dans moins de 2 h. Annulé, pas de crédit rendu, avertissement selon la politique de la salle.
 4. **Sortie de liste d'attente** : le membre quitte la file. Les positions des suivants sont renumérotées.
 5. **Cours gratuit** : annulation sans effet sur les crédits, sans pénalité même tardive.
@@ -65,7 +66,7 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - Tout en `SECURITY DEFINER`, `SET search_path = public`. REVOKE nommé sur PUBLIC, anon et authenticated, GRANT EXECUTE à service_role, COMMENT.
 - Multi-tenant : la salle n'est jamais un paramètre. Elle est lue sur la réservation verrouillée. Le décrément est gardé par `member_id` ET `gym_id` de la réservation, plus `credits_used > 0`.
 - Ordre des verrous : créneau (`time_slots FOR UPDATE`), puis réservation (`bookings FOR UPDATE`), puis lot (UPDATE relatif). C'est l'ordre de `create_booking_atomic`, `promote_waitlist_atomic` et `cancel_slot_atomic`.
-- Convention du lien (lot 1) : `debited_credit_id` est GARDÉ après remboursement. `credit_refunded_at` dit si le crédit a été rendu. Il n'est posé que si le décrément a réellement eu lieu (lot introuvable ou déjà à 0 : rien n'est posé, retour `credit_line_missing`).
+- Convention du lien (lot 1) : `debited_credit_id` est GARDÉ après remboursement. **« Remboursé » = `debited_credit_id` non nul ET `credit_refunded_at` non nul.** La date seule ne prouve rien tant que le lot 2 n'a pas aligné les réactivations (une réservation réactivée sans débit peut garder une date avec un lien NULL). Toute lecture, tout test et tout rattrapage appliquent les deux conditions. `credit_refunded_at` Il n'est posé que si le décrément a réellement eu lieu (lot introuvable ou déjà à 0 : rien n'est posé, retour `credit_line_missing`).
 - Argent : oui. Toutes les tâches sont `[security]` : reviewer, puis security-auditor, une par une.
 
 ### Contrat de `cancel_booking_atomic`
@@ -87,7 +88,10 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 | RPC `not_cancellable` | 400 | `ALREADY_CANCELLED` |
 | RPC `state_changed` | 409 | `BOOKING_STATE_CHANGED` |
 | RPC `BOOKING_NOT_FOUND` / `FORBIDDEN` / `SLOT_NOT_FOUND` | 404 / 403 / 404 | même code |
-| toute autre erreur RPC (dont 40P01) | 500 | `UPDATE_FAILED` |
+| RPC en 40P01 (interblocage) | relance UNE fois | réponse du second appel |
+| second appel encore en 40P01 | 500 | `UPDATE_FAILED` |
+| toute autre erreur RPC | 500 | `UPDATE_FAILED` |
+| retour `refund_result = 'credit_line_missing'` | inchangé | `console.error` avec `booking_id` et `gym_id`, sans le membre |
 
 ## Banc (garde-fous exigés par Antoine)
 1. Le lanceur lit la référence du projet visé et s'arrête avant toute écriture si ce n'est pas `buovgpokubrkejunmauq`. Jamais `fcjupgvmjkqztxtwymdb`.
