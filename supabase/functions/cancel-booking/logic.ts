@@ -8,19 +8,11 @@
 //     filtrée sur la salle du créneau). Une lecture manquante vaut « payant » : le
 //     comportement d'avant est alors rendu, jamais une garde levée sur un doute ;
 //   · l'identité (`ownershipError`) est contrôlée AVANT toute décision liée à la gratuité ;
-//   · remboursement (GYM-443) : règle unique, `debited_credit_id` renseigné + annulation
-//     éligible, payant comme gratuit (cas légitime du gratuit : cours payant débité, puis
-//     passé en gratuit, puis annulé tôt). Aucun repli sur l'abonnement ni sur le dernier
-//     crédit utilisé. Aucune pénalité d'annulation tardive sur un cours gratuit.
-//     `is_late_cancel` reste fidèle aux faits (calculé par l'appelant) ;
+//   · remboursement (GYM-443, GYM-432) : décidé et écrit en base par cancel_booking_atomic,
+//     sous verrou, sur `debited_credit_id` seul, payant comme gratuit. Aucune pénalité
+//     d'annulation tardive sur un cours gratuit. `is_late_cancel` reste fidèle aux faits
+//     (calculé par la fonction SQL) ;
 //   · cours payant : pénalité inchangée.
-
-export interface CancelBookingRow {
-  id: string
-  member_id: string
-  gym_id: string
-  debited_credit_id: string | null
-}
 
 export interface OwnershipError { status: number; code: string; message: string }
 
@@ -45,75 +37,105 @@ export function shouldApplyPenalty(input: {
   return input.isLateCancellation && !input.isSlotPassed && input.hasProfile
 }
 
-export interface RefundDeps {
-  readCredit(id: string): Promise<{ id: string; credits_used: number } | null>
-  setCreditUsed(id: string, creditsUsed: number): Promise<void>
-  clearDebitedCredit(): Promise<void>
-}
+// ── GYM-432 : annulation atomique ──
+// Le remboursement, le passage en 'cancelled' et la sortie de file sont UNE transaction en base
+// (cancel_booking_atomic). Cette section ne contient que les décisions pures autour de l'appel.
+
+export type ExpectedStatus = 'confirmed' | 'waitlisted'
 
 /**
- * GYM-443 — remboursement du crédit : règle UNIQUE. Un crédit est rendu SI ET SEULEMENT SI
- * `booking.debited_credit_id` est renseigné ET l'annulation est éligible (ni liste d'attente,
- * ni tardive, ni cours passé). `debited_credit_id` est la trace exacte du débit : aucune lecture
- * d'abonnement (le fait qu'un abonnement existe ou non à l'annulation ne dit rien de ce qui a
- * été débité), aucun repli « dernier crédit utilisé ». Même règle que cancel_slot_atomic et
- * mark_attendance_atomic (pointage « excusé »).
- *
- * Après remboursement, `debited_credit_id` est remis à NULL : une annulation rejouée ne rend
- * rien deux fois. Les réactivations le remettent à NULL (aucun débit) ou au NOUVEAU crédit.
+ * Paramètres de `cancel_booking_atomic`. `memberId` vient du JWT et `expectedStatus` de la lecture
+ * serveur de la réservation : jamais du corps de la requête (garde-fou : rpc_callsites_test.ts).
  */
-export async function runCreditRefund(
-  input: {
-    booking: CancelBookingRow
-    isFree: boolean
-    wasWaitlisted: boolean
-    isLateCancellation: boolean
-    isSlotPassed: boolean
-  },
-  deps: RefundDeps,
-): Promise<void> {
-  const { booking, wasWaitlisted, isLateCancellation, isSlotPassed } = input
-
-  // Rien de tracé : rien n'a été débité, rien à rembourser, aucune lecture.
-  if (!booking.debited_credit_id) return
-
-  const shouldRefund = !wasWaitlisted && !isLateCancellation && !isSlotPassed
-  if (!shouldRefund) {
-    console.log('[cancel-booking] Crédit non remboursé:',
-      wasWaitlisted ? '(waitlist)' : isSlotPassed ? '(slot passé)' : '(désistement tardif)')
-    return
+export function buildCancelBookingRpcParams(input: {
+  bookingId: string
+  memberId: string
+  expectedStatus: ExpectedStatus
+}): { p_booking_id: string; p_member_id: string; p_expected_status: ExpectedStatus } {
+  return {
+    p_booking_id: input.bookingId,
+    p_member_id: input.memberId,
+    p_expected_status: input.expectedStatus,
   }
-
-  // Ciblage exact : la ligne débitée à la réservation.
-  const dc = await deps.readCredit(booking.debited_credit_id)
-  if (dc) await deps.setCreditUsed(dc.id, Math.max(0, dc.credits_used - 1))
-  // debited_credit_id → NULL : empêche tout double remboursement (idempotence de l'annulation).
-  await deps.clearDebitedCredit()
-  console.log('[cancel-booking] Crédit remboursé (ligne débitée tracée):', booking.debited_credit_id)
 }
 
-export type WaitlistLeaveOutcome =
-  | { kind: 'left' }
+export interface RpcError { code?: string; message: string }
+export interface RpcResult { data: unknown; error: RpcError | null }
+
+/**
+ * Interblocage 40P01 (annulation x pointage, ou cron d'expiration de la file) : Postgres a annulé
+ * notre transaction sans écriture. L'appel est rejoué UNE fois ; un second 40P01 remonte tel quel
+ * (500). Toute autre erreur n'est pas rejouée.
+ */
+export async function callCancelWithDeadlockRetry(call: () => Promise<RpcResult>): Promise<RpcResult> {
+  const first = await call()
+  if (first.error?.code === '40P01') return await call()
+  return first
+}
+
+export type CancelRpcOutcome =
   | { kind: 'respond'; status: number; code: string; message: string }
+  | {
+    kind: 'ok'
+    wasWaitlisted: boolean
+    isLateCancel: boolean
+    slotPassed: boolean
+    isFree: boolean
+    lateCancelHours: number
+    creditRefunded: boolean
+    refundResult: string | null
+    slotId: string
+    gymId: string
+    startsAt: string
+  }
+
+const respond = (status: number, code: string, message: string): CancelRpcOutcome => ({ kind: 'respond', status, code, message })
+
+// Exceptions applicatives de la fonction SQL : arrivent avec code 'P0001' et message = le code texte.
+const SQL_EXCEPTIONS: Record<string, [number, string]> = {
+  BOOKING_NOT_FOUND: [404, 'Réservation introuvable'],
+  FORBIDDEN: [403, 'Accès refusé'],
+  SLOT_NOT_FOUND: [404, 'Créneau introuvable'],
+}
 
 /**
- * GYM-428 — sortie de la liste d'attente. L'UPDATE est gardé par status = 'waitlisted' : si 0 ligne
- * est touchée, la réservation a été promue (confirmée) entre la lecture et l'écriture. On ne
- * l'annule PAS comme member_left_waitlist (elle est maintenant confirmée, avec un éventuel débit à
- * rembourser selon les règles) : 409, le membre réessaie et passe alors par l'annulation confirmée.
+ * Table HTTP de la spec GYM-432. AUCUN message Postgres brut ne part vers le client : message fixe
+ * en 500, le détail va dans console.error côté appelant.
  */
-export function decideWaitlistLeave(input: {
-  updatedRows: number
-  error: { message: string } | null
-}): WaitlistLeaveOutcome {
-  if (input.error) return { kind: 'respond', status: 500, code: 'UPDATE_FAILED', message: input.error.message }
-  if (input.updatedRows === 0) {
-    return {
-      kind: 'respond',
-      status: 409,
-      code: 'BOOKING_STATE_CHANGED',
-      message: "Votre réservation vient d'être confirmée. Réessayez pour l'annuler.",
-    }
+export function decideCancelRpcOutcome(data: unknown, error: RpcError | null): CancelRpcOutcome {
+  const FAILED = respond(500, 'UPDATE_FAILED', "Erreur lors de l'annulation")
+  if (error) {
+    const known = error.code === 'P0001' ? SQL_EXCEPTIONS[error.message] : undefined
+    return known ? respond(known[0], error.message, known[1]) : FAILED
   }
-  return { kind: 'left' }
+  const r = data as Record<string, unknown> | null
+  if (!r || typeof r !== 'object') return FAILED
+  switch (r.status) {
+    case 'not_cancellable':
+      return respond(400, 'ALREADY_CANCELLED', 'Réservation non annulable')
+    case 'state_changed':
+      return respond(409, 'BOOKING_STATE_CHANGED', "Votre réservation vient d'être confirmée. Réessayez pour l'annuler.")
+    case 'cancelled':
+      return {
+        kind: 'ok',
+        wasWaitlisted: r.was_waitlisted === true,
+        isLateCancel: r.is_late_cancel === true,
+        slotPassed: r.slot_passed === true,
+        isFree: r.is_free === true,
+        lateCancelHours: Number(r.late_cancel_hours),
+        creditRefunded: r.credit_refunded === true,
+        refundResult: typeof r.refund_result === 'string' ? r.refund_result : null,
+        slotId: String(r.slot_id),
+        gymId: String(r.gym_id),
+        startsAt: String(r.starts_at),
+      }
+    default:
+      return FAILED
+  }
+}
+
+/** Message à journaliser quand le lot du débit est introuvable (booking_id et gym_id, jamais le membre). */
+export function refundAnomaly(input: { refundResult: string | null; bookingId: string; gymId: string }): string | null {
+  if (input.refundResult !== 'credit_line_missing') return null
+  return `[cancel-booking] credit_line_missing: crédit non rendu, lot introuvable ou déjà à zéro ${JSON.stringify({ booking_id: input.bookingId, gym_id: input.gymId })}`
 }

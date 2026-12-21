@@ -4,102 +4,21 @@
 //
 // Lectures et écritures injectées : aucun réseau. `index.ts` appelle `Deno.serve()` au
 // chargement et n'est pas importable.
-import { type CancelBookingRow, decideWaitlistLeave, ownershipError, runCreditRefund, type RefundDeps, shouldApplyPenalty } from './logic.ts'
+import * as logic from './logic.ts'
+import {
+  buildCancelBookingRpcParams,
+  callCancelWithDeadlockRetry,
+  decideCancelRpcOutcome,
+  ownershipError,
+  refundAnomaly,
+  shouldApplyPenalty,
+} from './logic.ts'
 
 function eq(actual: unknown, expected: unknown, msg = ''): void {
   const a = JSON.stringify(actual)
   const e = JSON.stringify(expected)
   if (a !== e) throw new Error(`${msg}\n  attendu : ${e}\n  obtenu  : ${a}`)
 }
-
-interface Scenario {
-  isFree: boolean
-  debited?: string | null
-  wasWaitlisted?: boolean
-  isLate?: boolean
-  isSlotPassed?: boolean
-}
-
-async function lancer(s: Scenario) {
-  const appels: string[] = []
-  const booking: CancelBookingRow = {
-    id: 'b1', member_id: 'm1', gym_id: 'g1',
-    debited_credit_id: s.debited === undefined ? null : s.debited,
-  }
-  const deps: RefundDeps = {
-    readCredit: (id) => { appels.push(`readCredit:${id}`); return Promise.resolve({ id, credits_used: 2 }) },
-    setCreditUsed: (id, n) => { appels.push(`setUsed:${id}:${n}`); return Promise.resolve() },
-    clearDebitedCredit: () => { appels.push('clear'); return Promise.resolve() },
-  }
-  await runCreditRefund({
-    booking, isFree: s.isFree,
-    wasWaitlisted: s.wasWaitlisted ?? false,
-    isLateCancellation: s.isLate ?? false,
-    isSlotPassed: s.isSlotPassed ?? false,
-  }, deps)
-  return { appels }
-}
-
-// GYM-443 — règle unique : crédit rendu SI ET SEULEMENT SI debited_credit_id est renseigné et
-// l'annulation éligible. Aucune lecture d'abonnement, aucun repli legacy.
-const REMBOURSE = ['readCredit:c1', 'setUsed:c1:1', 'clear']
-
-Deno.test('GYM-443 (a) payant, debited_credit_id renseigné, dans les délais : crédit rendu et lien effacé', async () => {
-  const { appels } = await lancer({ isFree: false, debited: 'c1' })
-  eq(appels, REMBOURSE)
-})
-
-Deno.test('GYM-443 (b) debited_credit_id NULL (payant) : aucun remboursement, aucune lecture de crédit', async () => {
-  const { appels } = await lancer({ isFree: false })
-  eq(appels, [])
-})
-
-Deno.test('GYM-443 (c) debited_credit_id renseigné mais annulation tardive : aucun remboursement', async () => {
-  eq((await lancer({ isFree: false, debited: 'c1', isLate: true })).appels, [])
-})
-
-Deno.test('GYM-443 (c) debited_credit_id renseigné mais liste d\'attente : aucun remboursement', async () => {
-  eq((await lancer({ isFree: false, debited: 'c1', wasWaitlisted: true })).appels, [])
-})
-
-Deno.test('GYM-443 (c) debited_credit_id renseigné mais créneau passé : aucun remboursement', async () => {
-  eq((await lancer({ isFree: false, debited: 'c1', isSlotPassed: true })).appels, [])
-})
-
-Deno.test('GYM-443 (d) cours gratuit avec debited_credit_id : remboursement ciblé inchangé', async () => {
-  eq((await lancer({ isFree: true, debited: 'c1' })).appels, REMBOURSE)
-})
-
-Deno.test('GYM-443 cours gratuit sans debited_credit_id : aucune lecture ni écriture', async () => {
-  eq((await lancer({ isFree: true })).appels, [])
-  eq((await lancer({ isFree: true, isLate: true })).appels, [])
-})
-
-Deno.test('GYM-443 cours gratuit avec debited_credit_id, tardif / attente / passé : aucun remboursement', async () => {
-  eq((await lancer({ isFree: true, debited: 'c1', isLate: true })).appels, [])
-  eq((await lancer({ isFree: true, debited: 'c1', wasWaitlisted: true })).appels, [])
-  eq((await lancer({ isFree: true, debited: 'c1', isSlotPassed: true })).appels, [])
-})
-
-Deno.test('GYM-443 (e) ancienne réservation sans debited_credit_id : plus de repli LIFO, aucun remboursement', async () => {
-  // Le repli legacy (findLegacyCredit, cutoff GYM-70b) n'existe plus : RefundDeps n'a aucune
-  // lecture « dernier crédit utilisé ». Prod relue le 20/12 : 0 réservation à venir antérieure au cutoff.
-  const { appels } = await lancer({ isFree: false })
-  eq(appels, [])
-})
-
-Deno.test('GYM-443 idempotence : crédit introuvable, le lien est quand même effacé, aucune écriture de crédit', async () => {
-  const appels: string[] = []
-  await runCreditRefund(
-    { booking: { id: 'b1', member_id: 'm1', gym_id: 'g1', debited_credit_id: 'c1' }, isFree: false, wasWaitlisted: false, isLateCancellation: false, isSlotPassed: false },
-    {
-      readCredit: () => Promise.resolve(null),
-      setCreditUsed: (id) => { appels.push(`setUsed:${id}`); return Promise.resolve() },
-      clearDebitedCredit: () => { appels.push('clear'); return Promise.resolve() },
-    },
-  )
-  eq(appels, ['clear'])
-})
 
 Deno.test('pénalité : gratuit tardif sauté, payant tardif appliqué, hors tardif jamais', () => {
   const base = { isLateCancellation: true, isSlotPassed: false, hasProfile: true }
@@ -117,21 +36,140 @@ Deno.test("réservation d'un autre membre : refus 403 inchangé, avant toute lec
   eq(ownershipError({ ...b, member_id: 'm1' }, 'm1'), null)
 })
 
-// ── GYM-428 : sortie de liste d'attente gardée par status = 'waitlisted' ──
-Deno.test("sortie de liste d'attente : 1 ligne touchée, chemin nominal inchangé", () => {
-  eq(decideWaitlistLeave({ updatedRows: 1, error: null }), { kind: 'left' })
+
+// ── GYM-432 : annulation atomique (cancel_booking_atomic), table HTTP de la spec ──
+const CANCELLED = {
+  status: 'cancelled', was_waitlisted: false, is_late_cancel: false, slot_passed: false, is_free: false,
+  late_cancel_hours: 2, credit_refunded: true, refund_result: 'refunded', slot_id: 's1', gym_id: 'g1',
+  starts_at: '2026-12-25T17:00:00+00:00',
+}
+const pgErr = (message: string, code = 'P0001') => ({ code, message })
+
+Deno.test('GYM-432 plus aucun export runCreditRefund / RefundDeps / decideWaitlistLeave', () => {
+  const noms = Object.keys(logic)
+  eq(noms.includes('runCreditRefund'), false)
+  eq(noms.includes('decideWaitlistLeave'), false)
 })
 
-Deno.test("sortie de liste d'attente : 0 ligne (promue entre-temps), 409 et aucune annulation silencieuse", () => {
-  const r = decideWaitlistLeave({ updatedRows: 0, error: null })
-  eq(r.kind, 'respond')
-  if (r.kind === 'respond') {
-    eq(r.status, 409)
-    eq(r.code, 'BOOKING_STATE_CHANGED')
+Deno.test('GYM-432 paramètres RPC : uniquement booking, membre du JWT et statut lu côté serveur', () => {
+  eq(buildCancelBookingRpcParams({ bookingId: 'b1', memberId: 'm1', expectedStatus: 'waitlisted' }),
+    { p_booking_id: 'b1', p_member_id: 'm1', p_expected_status: 'waitlisted' })
+  const p = buildCancelBookingRpcParams({ bookingId: 'b1', memberId: 'm1', expectedStatus: 'confirmed' })
+  eq(Object.keys(p).sort(), ['p_booking_id', 'p_expected_status', 'p_member_id'])
+})
+
+Deno.test('GYM-432 table HTTP : cancelled donne ok avec les champs typés', () => {
+  eq(decideCancelRpcOutcome(CANCELLED, null), {
+    kind: 'ok', wasWaitlisted: false, isLateCancel: false, slotPassed: false, isFree: false, lateCancelHours: 2,
+    creditRefunded: true, refundResult: 'refunded', slotId: 's1', gymId: 'g1', startsAt: '2026-12-25T17:00:00+00:00',
+  })
+})
+
+Deno.test('GYM-432 table HTTP : not_cancellable 400 ALREADY_CANCELLED', () => {
+  eq(decideCancelRpcOutcome({ status: 'not_cancellable', current_status: 'cancelled' }, null),
+    { kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' })
+})
+
+Deno.test('GYM-432 table HTTP : state_changed 409 BOOKING_STATE_CHANGED', () => {
+  eq(decideCancelRpcOutcome({ status: 'state_changed', current_status: 'confirmed' }, null),
+    { kind: 'respond', status: 409, code: 'BOOKING_STATE_CHANGED', message: "Votre réservation vient d'être confirmée. Réessayez pour l'annuler." })
+})
+
+Deno.test('GYM-432 table HTTP : exceptions SQL BOOKING_NOT_FOUND 404, FORBIDDEN 403, SLOT_NOT_FOUND 404', () => {
+  eq(decideCancelRpcOutcome(null, pgErr('BOOKING_NOT_FOUND')),
+    { kind: 'respond', status: 404, code: 'BOOKING_NOT_FOUND', message: 'Réservation introuvable' })
+  eq(decideCancelRpcOutcome(null, pgErr('FORBIDDEN')),
+    { kind: 'respond', status: 403, code: 'FORBIDDEN', message: 'Accès refusé' })
+  eq(decideCancelRpcOutcome(null, pgErr('SLOT_NOT_FOUND')),
+    { kind: 'respond', status: 404, code: 'SLOT_NOT_FOUND', message: 'Créneau introuvable' })
+})
+
+Deno.test('GYM-432 table HTTP : 40P01, INVALID_EXPECTED_STATUS, erreur inconnue, retour inattendu : 500 UPDATE_FAILED sans message brut', () => {
+  const brut = 'deadlock detected: Process 123 waits for ShareLock on relation 16385 of database 5'
+  const casses = [
+    decideCancelRpcOutcome(null, pgErr(brut, '40P01')),
+    decideCancelRpcOutcome(null, pgErr('INVALID_EXPECTED_STATUS')),
+    decideCancelRpcOutcome(null, pgErr('relation "bookings" does not exist', '42P01')),
+    decideCancelRpcOutcome(null, null),
+    decideCancelRpcOutcome({ status: 'weird' }, null),
+  ]
+  for (const r of casses) {
+    eq(r, { kind: 'respond', status: 500, code: 'UPDATE_FAILED', message: 'Erreur lors de l\'annulation' })
   }
 })
 
-Deno.test("sortie de liste d'attente : erreur SQL, 500 UPDATE_FAILED comme avant", () => {
-  const r = decideWaitlistLeave({ updatedRows: 0, error: { message: 'boom' } })
-  eq(r, { kind: 'respond', status: 500, code: 'UPDATE_FAILED', message: 'boom' })
+Deno.test('GYM-432 un message SQL ne se fait pas passer pour un code attendu hors P0001', () => {
+  // Seules les exceptions applicatives (P0001) portent le code texte.
+  eq((decideCancelRpcOutcome(null, pgErr('FORBIDDEN', '42501')) as { status: number }).status, 500)
+})
+
+// ── 40P01 : une relance, pas plus ──
+Deno.test('GYM-432 40P01 puis succès : un seul rejeu, réponse du second appel', async () => {
+  let n = 0
+  const r = await callCancelWithDeadlockRetry(() => {
+    n++
+    return Promise.resolve(n === 1 ? { data: null, error: pgErr('deadlock detected', '40P01') } : { data: CANCELLED, error: null })
+  })
+  eq(n, 2)
+  eq(decideCancelRpcOutcome(r.data, r.error).kind, 'ok')
+})
+
+Deno.test('GYM-432 40P01 puis not_cancellable : 400 ALREADY_CANCELLED', async () => {
+  let n = 0
+  const r = await callCancelWithDeadlockRetry(() => {
+    n++
+    return Promise.resolve(n === 1
+      ? { data: null, error: pgErr('deadlock detected', '40P01') }
+      : { data: { status: 'not_cancellable', current_status: 'attended' }, error: null })
+  })
+  const o = decideCancelRpcOutcome(r.data, r.error)
+  eq(n, 2)
+  eq(o.kind === 'respond' && [o.status, o.code], [400, 'ALREADY_CANCELLED'])
+})
+
+Deno.test('GYM-432 40P01 deux fois : exactement deux appels, 500 UPDATE_FAILED', async () => {
+  let n = 0
+  const r = await callCancelWithDeadlockRetry(() => { n++; return Promise.resolve({ data: null, error: pgErr('deadlock detected', '40P01') }) })
+  eq(n, 2)
+  const o = decideCancelRpcOutcome(r.data, r.error)
+  eq(o.kind === 'respond' && [o.status, o.code], [500, 'UPDATE_FAILED'])
+})
+
+Deno.test('GYM-432 autre erreur : un seul appel, jamais rejouée', async () => {
+  let n = 0
+  const r = await callCancelWithDeadlockRetry(() => { n++; return Promise.resolve({ data: null, error: pgErr('FORBIDDEN') }) })
+  eq(n, 1)
+  eq(r.error?.message, 'FORBIDDEN')
+})
+
+Deno.test('GYM-432 succès au premier appel : un seul appel', async () => {
+  let n = 0
+  await callCancelWithDeadlockRetry(() => { n++; return Promise.resolve({ data: CANCELLED, error: null }) })
+  eq(n, 1)
+})
+
+// ── lot introuvable : journal sans identifiant du membre ──
+Deno.test('GYM-432 credit_line_missing : message avec booking_id et gym_id, sans member_id', () => {
+  const m = refundAnomaly({ refundResult: 'credit_line_missing', bookingId: 'b-1', gymId: 'g-1' })
+  eq(typeof m, 'string')
+  eq(m!.includes('b-1') && m!.includes('g-1'), true)
+  eq(m!.includes('member'), false)
+})
+
+Deno.test('GYM-432 refunded, nothing_to_refund, null : aucun message', () => {
+  for (const refundResult of ['refunded', 'nothing_to_refund', 'already_refunded', null]) {
+    eq(refundAnomaly({ refundResult, bookingId: 'b-1', gymId: 'g-1' }), null)
+  }
+})
+
+// ── pénalité alimentée par le retour de la RPC ──
+Deno.test('GYM-432 pénalité depuis le retour : gratuit tardif non, payant tardif oui, payant passé non', () => {
+  const pen = (over: Record<string, unknown>) => {
+    const o = decideCancelRpcOutcome({ ...CANCELLED, ...over }, null)
+    if (o.kind !== 'ok') throw new Error('ok attendu')
+    return shouldApplyPenalty({ isLateCancellation: o.isLateCancel, isSlotPassed: o.slotPassed, hasProfile: true, isFree: o.isFree })
+  }
+  eq(pen({ is_late_cancel: true, is_free: true }), false)
+  eq(pen({ is_late_cancel: true, is_free: false }), true)
+  eq(pen({ is_late_cancel: false, slot_passed: true, is_free: false }), false)
 })

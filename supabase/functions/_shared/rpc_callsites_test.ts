@@ -27,6 +27,7 @@
 //   admin-book-member/index.ts   create_booking_atomic   (params = adminRpcParams, dans admin-book-member/logic.ts)
 //   mark-attendance/index.ts     create_booking_atomic   (params construits par runWalkin, mark-attendance/logic.ts)
 //   confirm-waitlist/index.ts    promote_waitlist_atomic (params construits par decidePromotion, confirm-waitlist/logic.ts)
+//   cancel-booking/index.ts      cancel_booking_atomic   (params construits par buildCancelBookingRpcParams, cancel-booking/logic.ts ; GYM-432)
 function eq(actual: unknown, expected: unknown): void {
   const a = JSON.stringify(actual)
   const e = JSON.stringify(expected)
@@ -35,13 +36,14 @@ function eq(actual: unknown, expected: unknown): void {
 
 const FUNCTIONS_DIR = new URL('..', import.meta.url)
 
-const RPCS = ['create_booking_atomic', 'promote_waitlist_atomic'] as const
+const RPCS = ['create_booking_atomic', 'promote_waitlist_atomic', 'cancel_booking_atomic'] as const
 
 const ALLOWED: Record<string, { rpc: typeof RPCS[number]; builderIn: string; builder: string }> = {
   'create-booking/logic.ts': { rpc: 'create_booking_atomic', builderIn: 'create-booking/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'admin-book-member/index.ts': { rpc: 'create_booking_atomic', builderIn: 'admin-book-member/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'mark-attendance/index.ts': { rpc: 'create_booking_atomic', builderIn: 'mark-attendance/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'confirm-waitlist/index.ts': { rpc: 'promote_waitlist_atomic', builderIn: 'confirm-waitlist/logic.ts', builder: 'buildPromoteWaitlistRpcParams(' },
+  'cancel-booking/index.ts': { rpc: 'cancel_booking_atomic', builderIn: 'cancel-booking/logic.ts', builder: 'buildCancelBookingRpcParams(' },
 }
 
 async function sources(dir: URL, prefix = ''): Promise<string[]> {
