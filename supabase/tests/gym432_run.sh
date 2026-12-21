@@ -29,8 +29,8 @@ fi
 [[ -f $BANC ]] || { print -u2 "banc absent : $BANC"; exit 2; }
 if (( AVEC_MIG )); then
   [[ -f $MIG ]] || { print -u2 "migration absente : $MIG (l'option --avec-migration exige le fichier de la tâche 3)"; exit 2; }
-  if grep -qiE '(^|[^[:alnum:]_])(start[[:space:]]+transaction|begin[[:space:]]+(work|transaction)|(commit|rollback)([[:space:]]+(work|transaction))?)[[:space:]]*;' "$MIG"; then
-    print -u2 "la migration contient START TRANSACTION / BEGIN WORK|TRANSACTION / COMMIT / ROLLBACK : refus (le banc doit garder la main sur la transaction)."; exit 2
+  if grep -qiE '(^|[^[:alnum:]_])(start[[:space:]]+transaction|begin[[:space:]]+(work|transaction)|(commit|rollback|abort)([[:space:]]+(work|transaction))?)[[:space:]]*;|[[:space:]]and[[:space:]]+(no[[:space:]]+)?chain' "$MIG"; then
+    print -u2 "la migration contient START TRANSACTION / BEGIN WORK|TRANSACTION / COMMIT / ROLLBACK / ABORT / AND CHAIN : refus (le banc doit garder la main sur la transaction)."; exit 2
   fi
 fi
 FILES=("$BANC"); (( AVEC_MIG )) && FILES+=("$MIG")
@@ -47,6 +47,9 @@ SQL="$WD/banc.sql"
 
 {
   print 'BEGIN;'
+  print "SET LOCAL gym432.tx = '1';"
+  print "SET LOCAL lock_timeout = '5s';"
+  print "SET LOCAL statement_timeout = '60s';"
   if (( AVEC_MIG )); then
     print -r -- "-- ── $MIG"; cat "$MIG"; print
   fi
@@ -56,6 +59,7 @@ SQL="$WD/banc.sql"
 
 # Le DO finit par RAISE EXCEPTION : le CLI sort en erreur, c'est le résultat attendu. On lit le relevé dans la sortie.
 OUT=$(supabase db query --workdir "$WD" --linked --agent=no -o json -f "$SQL" 2>&1) || true
+RC=0
 print -r -- "$OUT" | node -e '
 const t = require("fs").readFileSync(0, "utf8");
 const m = t.match(/RELEVE ([A-Za-z0-9+\/=]+)/);
@@ -66,4 +70,28 @@ console.log("");
 for (const c of r.releve) console.log((c.ok ? "OK " : "KO ") + c.cas + "\n     attendu: " + c.attendu + "\n     obtenu : " + c.obtenu);
 console.log("\n" + r.cas + " cas, " + r.ko + " KO");
 process.exit(r.ko === 0 ? 0 : 1);
-'
+' || RC=$?
+
+# Preuve de non-persistance : seconde connexion, lecture seule, après le banc.
+CHK="$WD/verif.sql"
+{
+  print "select (select count(*) from public.bookings where id::text like 'd4320000%' or slot_id::text like 'd4320000%') as bookings,"
+  print "       (select count(*) from public.time_slots where id::text like 'd4320000%') as time_slots,"
+  print "       (select count(*) from public.member_credits where id::text like 'd4320000%') as member_credits,"
+  print "       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'gym432_boom') as gym432_boom,"
+  if (( AVEC_MIG )); then
+    print "       (select count(*) from supabase_migrations.schema_migrations where version = '20261221120000') as registre_20261221120000,"
+  fi
+  print "       (select max(version) from supabase_migrations.schema_migrations) as registre_max;"
+} > "$CHK"
+VOUT=$(supabase db query --workdir "$WD" --linked --agent=no -o json -f "$CHK" 2>&1) || true
+print -r -- "$VOUT" | node -e '
+const t = require("fs").readFileSync(0, "utf8");
+const a = t.indexOf("["), b = t.lastIndexOf("]");
+if (a < 0 || b < a) { console.error("PERSISTANCE: vérification illisible :\n" + t); process.exit(4); }
+const r = JSON.parse(t.slice(a, b + 1))[0];
+console.log("\nPERSISTANCE " + JSON.stringify(r));
+const bad = Object.entries(r).filter(([k, v]) => k !== "registre_max" && Number(v) !== 0);
+if (bad.length) { console.error("PERSISTANCE: reste de données après le banc : " + JSON.stringify(bad)); process.exit(4); }
+' || exit 4
+exit $RC

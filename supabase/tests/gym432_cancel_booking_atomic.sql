@@ -22,6 +22,15 @@
 --
 -- Rouge attendu avant la migration : tous les cas sauf FIFO et l'ACL de debit_credit_fifo.
 
+-- Sentinelle : le lanceur pose gym432.tx = 1 (SET LOCAL) juste après BEGIN. Sans elle, le banc refuse de tourner
+-- (fichier joué à la main hors transaction : les fixtures seraient commitées).
+DO $s$
+BEGIN
+  IF current_setting('gym432.tx', true) IS DISTINCT FROM '1' THEN
+    RAISE EXCEPTION 'SENTINELLE: banc à jouer par gym432_run.sh (BEGIN … ROLLBACK), refus';
+  END IF;
+END $s$;
+
 -- ───────────── Aides temporaires (disparaissent au ROLLBACK) ─────────────
 CREATE FUNCTION pg_temp.g432_used(p_lot uuid) RETURNS integer
 LANGUAGE sql SET search_path = public AS $f$
@@ -90,6 +99,13 @@ LANGUAGE sql SET search_path = public AS $f$
   FROM public.bookings WHERE id = p_bk
 $f$;
 
+-- g : exactement une fonction publique de ce nom, propriétaire postgres.
+CREATE FUNCTION pg_temp.g432_own(p_name text) RETURNS text
+LANGUAGE sql AS $f$
+  SELECT count(*)::text || '|owner=' || coalesce(string_agg(DISTINCT pg_get_userbyid(proowner), ','), '-')
+  FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = p_name
+$f$;
+
 CREATE FUNCTION pg_temp.g432_slot(p_n integer, p_off interval, p_free boolean) RETURNS uuid
 LANGUAGE plpgsql SET search_path = public AS $f$
 DECLARE v_id uuid := ('d4320000-0000-0000-0001-' || lpad(p_n::text, 12, '0'))::uuid;
@@ -148,6 +164,9 @@ DECLARE
   c_lot  constant uuid := 'd4320000-0000-0000-0003-000000000001'; -- lot de fixture
   c_lot0 constant uuid := 'd4320000-0000-0000-0003-000000000002'; -- lot vide (credit_line_missing)
   v_other uuid;
+  v_foreign uuid;  -- vrai membre d'une AUTRE salle
+  v_gym2 uuid;     -- cette autre salle
+  c_lot_g2 constant uuid := 'd4320000-0000-0000-0003-000000000004'; -- lot de r2 dans l'autre salle
   c_dead constant uuid := 'd4320000-0000-0000-0000-00000000dead'; -- membre inexistant, jamais r2 (FORBIDDEN)
   c_lot_o constant uuid := 'd4320000-0000-0000-0003-000000000003'; -- lot d'un AUTRE membre
   v_rel   jsonb := '[]'::jsonb;
@@ -168,6 +187,15 @@ BEGIN
 
   SELECT member_id INTO v_other FROM public.member_gyms WHERE gym_id = c_gym AND member_id <> c_m ORDER BY member_id LIMIT 1;
   IF v_other IS NULL THEN RAISE EXCEPTION 'FIXTURE: aucun autre membre'; END IF;
+  SELECT gym_id, member_id INTO v_gym2, v_foreign FROM public.member_gyms
+   WHERE gym_id <> c_gym AND member_id <> c_m ORDER BY gym_id, member_id LIMIT 1;
+  IF v_foreign IS NULL THEN RAISE EXCEPTION 'FIXTURE: aucun membre d''une autre salle'; END IF;
+  -- ligne témoin du staging : salle Clone, r2 dans la salle, activités de référence
+  IF NOT EXISTS (SELECT 1 FROM public.nexxia_gyms WHERE id = c_gym)
+     OR NOT EXISTS (SELECT 1 FROM public.member_gyms WHERE gym_id = c_gym AND member_id = c_m)
+     OR (SELECT count(*) FROM public.activities WHERE gym_id = c_gym AND id IN ('adb6b609-cd2c-405c-bb91-728e05b6a919', '2372024c-34d1-431b-8a48-66162dbd7653')) <> 2 THEN
+    RAISE EXCEPTION 'FIXTURE: témoin staging absent (salle Clone, r2, activités)';
+  END IF;
 
   INSERT INTO public.member_credits (id, gym_id, member_id, credits_total, credits_used, expires_at)
   VALUES (c_lot, c_gym, c_m, 10, 2, now() + interval '30 days');
@@ -176,6 +204,9 @@ BEGIN
   -- lot d'un autre membre de la salle, entamé : jamais touché par l'annulation de r2 (garde membre du décrément)
   INSERT INTO public.member_credits (id, gym_id, member_id, credits_total, credits_used, expires_at)
   VALUES (c_lot_o, c_gym, v_other, 5, 3, NULL);
+  -- lot de r2 dans une AUTRE salle, échéance plus proche que le lot de fixture : debit_credit_fifo (filtre par salle) ne doit pas le prendre
+  INSERT INTO public.member_credits (id, gym_id, member_id, credits_total, credits_used, expires_at)
+  VALUES (c_lot_g2, v_gym2, c_m, 5, 3, now() + interval '1 day');
 
   -- colonne
   v_rel := pg_temp.g432_rec(v_rel, 'colonne bookings.credit_refunded_at présente', '1',
@@ -193,6 +224,10 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     v_rel := pg_temp.g432_rec(v_rel, 'FIFO erreur inattendue', 'aucune erreur', SQLERRM, false);
   END;
+
+  IF NOT (v_rel->-1->>'ok')::boolean THEN
+    RAISE EXCEPTION 'FIXTURE: FIFO, le débit ne tombe pas sur le lot de fixture (%)', v_rel->-1->>'obtenu';
+  END IF;
 
   -- base : annulation confirmée dans les délais, débitée : un crédit rendu, lien gardé, remboursé
   BEGIN
@@ -260,8 +295,8 @@ BEGIN
     v_bk := pg_temp.g432_bk(5, v_slot, c_m, 'confirmed', false, NULL, now());
     v_u0 := pg_temp.g432_used(c_lot);
     v_res := pg_temp.g432_rfd(v_bk);
-    v_att := 'nothing_to_refund|0';
-    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_att := 'nothing_to_refund|-|confirmed|false|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','credit_id']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
     v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit : nothing_to_refund', v_att, v_obt, true);
   EXCEPTION WHEN OTHERS THEN
     v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit erreur inattendue', 'aucune erreur', SQLERRM, true);
@@ -359,6 +394,14 @@ BEGIN
     v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
     v_rel := pg_temp.g432_rec(v_rel, 'f6 : membre non propriétaire : FORBIDDEN, aucune écriture', v_att, v_obt, true);
 
+    -- vrais membres : un autre membre de la salle, puis un membre d'une autre salle : FORBIDDEN, rien n'est écrit
+    v_res := pg_temp.g432_cab(v_bk, v_other, 'confirmed');
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 : vrai autre membre de la salle : FORBIDDEN, aucune écriture', v_att, v_obt, true);
+    v_res := pg_temp.g432_cab(v_bk, v_foreign, 'confirmed');
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 : vrai membre d''une autre salle : FORBIDDEN, aucune écriture', v_att, v_obt, true);
+
     v_res := pg_temp.g432_cab('d4320000-0000-0000-0002-000000000999'::uuid, c_m, 'confirmed');
     v_rel := pg_temp.g432_rec(v_rel, 'f6 : réservation absente : BOOKING_NOT_FOUND', 'ERR:BOOKING_NOT_FOUND', pg_temp.g432_tok(v_res, ARRAY['status']), true);
 
@@ -383,6 +426,29 @@ BEGIN
     v_rel := pg_temp.g432_rec(v_rel, 'credit_line_missing : lot à credits_used = 0 : annulée, rien posé, rien rendu', v_att, v_obt, true);
   EXCEPTION WHEN OTHERS THEN
     v_rel := pg_temp.g432_rec(v_rel, 'credit_line_missing erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- garde de salle du décrément : lien vers un lot de r2 dans une AUTRE salle (credits_used 3) : credit_line_missing, lot intact
+  BEGIN
+    v_slot := pg_temp.g432_slot(18, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(18, v_slot, c_m, 'confirmed', false, NULL, now());
+    UPDATE public.bookings SET debited_credit_id = c_lot_g2 WHERE id = v_bk;
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|credit_line_missing|false|cancelled|true|false|0|3';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','refund_result','credit_refunded']) || '|' || pg_temp.g432_etat(v_bk) || '|' ||
+             (pg_temp.g432_used(c_lot) - v_u0) || '|' || pg_temp.g432_used(c_lot_g2);
+    v_rel := pg_temp.g432_rec(v_rel, 'garde de salle (cancel_booking_atomic) : lot de r2 d''une autre salle : credit_line_missing, lot intact', v_att, v_obt, true);
+
+    v_slot := pg_temp.g432_slot(19, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(19, v_slot, c_m, 'confirmed', false, NULL, now());
+    UPDATE public.bookings SET debited_credit_id = c_lot_g2 WHERE id = v_bk;
+    v_res := pg_temp.g432_rfd(v_bk);
+    v_att := 'credit_line_missing|confirmed|true|false|3';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || pg_temp.g432_used(c_lot_g2);
+    v_rel := pg_temp.g432_rec(v_rel, 'garde de salle (refund_booking_credit direct) : credit_line_missing, lot intact, rien posé', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'garde de salle erreur inattendue', 'aucune erreur', SQLERRM, true);
   END;
 
   -- double appui sur « quitter la file » : 1er cancelled, 2e not_cancellable (le statut hors confirmed/waitlisted l'emporte), final cancelled
@@ -415,7 +481,7 @@ BEGIN
 
   -- d : échec provoqué APRÈS le remboursement (déclencheur de test sur le passage en cancelled) : rien n'est écrit.
   -- Le message porte credits_used du lot lu DANS le déclencheur : = relevé - 1 prouve que le remboursement a eu lieu avant l'échec.
-  -- Placé juste avant g : le CREATE TRIGGER verrouille bookings (AccessExclusive) jusqu'à la fin du banc.
+  -- Placé juste avant g : CREATE TRIGGER prend SHARE ROW EXCLUSIVE sur bookings (jusqu'à la fin du banc, DROP TRIGGER le passe en ACCESS EXCLUSIVE).
   BEGIN
     v_slot := pg_temp.g432_slot(6, interval '3 days', false);
     v_bk := pg_temp.g432_bk(6, v_slot, c_m, 'confirmed', true, NULL, now());
@@ -439,6 +505,9 @@ BEGIN
   v_rel := pg_temp.g432_rec(v_rel, 'g définition refund_booking_credit : SECURITY DEFINER, search_path, COMMENT', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.refund_booking_credit(uuid)'), true);
   v_rel := pg_temp.g432_rec(v_rel, 'g définition cancel_booking_atomic : SECURITY DEFINER, search_path, COMMENT', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.cancel_booking_atomic(uuid,uuid,text)'), true);
   v_rel := pg_temp.g432_rec(v_rel, 'g définition debit_credit_fifo : SECURITY DEFINER, search_path, COMMENT (posé par la migration)', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.debit_credit_fifo(uuid,uuid,uuid)'), true);
+
+  v_rel := pg_temp.g432_rec(v_rel, 'g une seule fonction cancel_booking_atomic, propriétaire postgres', '1|owner=postgres', pg_temp.g432_own('cancel_booking_atomic'), true);
+  v_rel := pg_temp.g432_rec(v_rel, 'g une seule fonction refund_booking_credit, propriétaire postgres', '1|owner=postgres', pg_temp.g432_own('refund_booking_credit'), true);
 
   SELECT count(*) INTO v_ko FROM jsonb_array_elements(v_rel) e WHERE NOT (e->>'ok')::boolean;
 
