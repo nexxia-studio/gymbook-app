@@ -69,6 +69,9 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - Convention du lien (lot 1) : `debited_credit_id` est GARDÉ après remboursement. **« Remboursé » = `debited_credit_id` non nul ET `credit_refunded_at` non nul.** La date seule ne prouve rien tant que le lot 2 n'a pas aligné les réactivations (une réservation réactivée sans débit peut garder une date avec un lien NULL). Toute lecture, tout test et tout rattrapage appliquent les deux conditions. `credit_refunded_at` Il n'est posé que si le décrément a réellement eu lieu (lot introuvable ou déjà à 0 : rien n'est posé, retour `credit_line_missing`).
 - Argent : oui. Toutes les tâches sont `[security]` : reviewer, puis security-auditor, une par une.
 
+### Contrat de `refund_booking_credit`
+- Retour `jsonb` : `{ status, credit_id }`, avec `status` dans `refunded`, `nothing_to_refund`, `already_refunded`, `credit_line_missing`. `credit_id` = `debited_credit_id` lu sous verrou (NULL pour `nothing_to_refund`). Dans le retour de `cancel_booking_atomic`, `refund_result` reprend ce `status`, ou vaut NULL si aucun remboursement n'était dû.
+
 ### Contrat de `cancel_booking_atomic`
 - Entrées : `p_expected_status` dans (`confirmed`, `waitlisted`), sinon exception `INVALID_EXPECTED_STATUS`.
 - Exceptions (aucune écriture) : `BOOKING_NOT_FOUND`, `FORBIDDEN`, `SLOT_NOT_FOUND`, `INVALID_EXPECTED_STATUS`.
