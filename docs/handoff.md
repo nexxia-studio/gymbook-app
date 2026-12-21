@@ -9,11 +9,14 @@
   - Linear GYM-443 est passé en Done à la fusion dans develop, prod non déployée : Antoine tranche (Done ou en cours).
 - **GYM-430 lot 1** et **GYM-440** : dans main (#421). Prod : migration GYM-430 appliquée le 20/12, fonctions inchangées.
 - GYM-435 (cours gratuit, app membre 1.2.5) : PR vers develop à ouvrir ou relire ; builds EAS sur GO d'Antoine seulement.
-- GYM-432 : cancel-booking rembourse de façon non atomique (double appui = 2 crédits rendus pour 1 débit). Scénarios et correctif proposé dans le ticket. Non bloquant pour GYM-443.
+- **GYM-432 lot 1** (en cours, branche `nexxiastudio/gym-432-annulation-atomique`, worktree `gymbook-app-gym432`) : spec et plan committés le 21/12 dans `docs/features/gym-432-annulation-atomique/`. Défauts 1, 2, 3 et course entre chemins confirmés sur le staging. Arbitrages d'Antoine : 3e paramètre `p_expected_status`, harnais zsh à deux connexions avec garde-fous. Tâche 1 à attaquer. Rien d'appliqué, ni staging ni prod.
 - Staging, état laissé : 3 créneaux de recette cancelled (21/12, 24/12, 25/12 17:00 UTC) ; abonnement réel de r1 inchangé (`canceling`, fin 21/12 23:00 UTC).
 
 ## Prochaine étape (copier dans la prochaine session)
-`Lis docs/handoff.md. 1) Antoine : fusion de #423 (GO prod GYM-443), puis déploiement prod dans l'ordre du corps de #423. 2) GYM-432 (remboursement atomique de cancel-booking). Supprimer le worktree gymbook-app-gym443 après le déploiement prod.`
+`Lis docs/handoff.md. 1) Antoine : fusion de #423 (GO prod GYM-443), puis déploiement prod dans l'ordre du corps de #423. Supprimer le worktree gymbook-app-gym443 après le déploiement prod.`
+
+GYM-432 lot 1, dans le worktree `gymbook-app-gym432` (`/clear` puis `/model sonnet` avant) :
+`Exécute docs/features/gym-432-annulation-atomique/plan.md avec subagent-driven-development, en dispatchant subagent_type implementer pour chaque tâche et subagent_type reviewer par bloc de tâches (une par une pour les tâches [security] et les migrations), puis security-auditor après le reviewer de chaque tâche [security]. Tests ciblés pendant les tâches, suite complète une seule fois avant la PR.`
 
 ## File d'attente (extrait, le reste dans Linear)
 - Haute, GYM-445 : règle gérant « Gym admins voient toutes les réservations » (FOR ALL sans WITH CHECK). Piste : déclencheur `bookings.gym_id = time_slots.gym_id`.

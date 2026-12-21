@@ -257,6 +257,7 @@ export type Database = {
           cancelled_at: string | null
           checked_in_at: string | null
           checked_in_method: string | null
+          credit_refunded_at: string | null
           debited_credit_id: string | null
           gym_id: string
           id: string
@@ -281,6 +282,7 @@ export type Database = {
           cancelled_at?: string | null
           checked_in_at?: string | null
           checked_in_method?: string | null
+          credit_refunded_at?: string | null
           debited_credit_id?: string | null
           gym_id: string
           id?: string
@@ -304,6 +306,7 @@ export type Database = {
           cancelled_at?: string | null
           checked_in_at?: string | null
           checked_in_method?: string | null
+          credit_refunded_at?: string | null
           debited_credit_id?: string | null
           gym_id?: string
           id?: string
@@ -3133,6 +3136,14 @@ export type Database = {
         Args: { p_count: number; p_detail: Json; p_stage: string }
         Returns: undefined
       }
+      cancel_booking_atomic: {
+        Args: {
+          p_booking_id: string
+          p_expected_status: string
+          p_member_id: string
+        }
+        Returns: Json
+      }
       cancel_slot_atomic: {
         Args: { p_reason?: string; p_slot_id: string }
         Returns: Json
@@ -3507,6 +3518,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      refund_booking_credit: { Args: { p_booking_id: string }; Returns: Json }
       renewal_alert_mark: {
         Args: {
           p_action: string
