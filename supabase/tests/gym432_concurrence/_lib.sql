@@ -1,0 +1,72 @@
+-- GYM-432 lot 1 : prélude commun des sessions du harnais de concurrence (concaténé par run.sh devant chaque fichier de session).
+-- Une session = UNE requête `supabase db query` = UNE connexion : tables temporaires, GUC et verrous de session y vivent
+-- jusqu'à la fin de la requête. COMMIT dans le fichier ferme la transaction implicite (un BEGIN qui suit est sans effet
+-- tant qu'un COMMIT n'a pas été joué : on met donc un COMMIT entre deux étapes « autocommit »).
+SET statement_timeout = '90s';
+SET lock_timeout = '30s';   -- nettement plus long que deadlock_timeout (1 s) : le 40P01 doit pouvoir se produire
+
+-- Journal de la session : t = secondes epoch (clock_timestamp), comparable entre sessions (même serveur).
+CREATE TEMP TABLE g_log (i serial, t float8 DEFAULT extract(epoch FROM clock_timestamp()), e text);
+
+-- Accumulateur d'évènements pour les blocs DO (les INSERT dans un sous-bloc annulé disparaîtraient avec lui).
+CREATE FUNCTION pg_temp.g_ev(p_ev jsonb, p_txt text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT p_ev || jsonb_build_array(jsonb_build_object('t', extract(epoch FROM clock_timestamp()), 'e', p_txt))
+$f$;
+CREATE FUNCTION pg_temp.g_flush(p_ev jsonb) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO g_log (t, e) SELECT (x->>'t')::float8, x->>'e' FROM jsonb_array_elements(p_ev) x
+$f$;
+
+-- Synchronisation de S2 sur S1 : S1 pose le verrou de session 43200001 en tout premier ; S2 le guette (jusqu'à 30 s),
+-- puis attend p_delai secondes. Rend l'écart réel (le démarrage des deux processus CLI n'est pas simultané).
+CREATE FUNCTION pg_temp.g_sync(p_delai float8) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_t0 timestamptz := clock_timestamp(); v_vu boolean := false;
+BEGIN
+  LOOP
+    SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = 43200001
+                   AND objsubid = 1 AND granted AND pid <> pg_backend_pid()) INTO v_vu;
+    EXIT WHEN v_vu OR clock_timestamp() - v_t0 > interval '30 seconds';
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  IF NOT v_vu THEN RETURN 'MARQUEUR DE S1 ABSENT apres 30 s'; END IF;
+  PERFORM pg_sleep(p_delai);
+  RETURN 'marqueur de S1 vu, attente ' || p_delai || ' s';
+END $f$;
+
+-- Appels des fonctions du lot et des chemins concurrents : rendent un JETON texte, jamais d'exception
+-- (le sous-bloc BEGIN … EXCEPTION annule les écritures partielles de l'appel, comme le ferait un 40P01 réel).
+CREATE FUNCTION pg_temp.g_cab(p_bk uuid, p_m uuid, p_exp text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+  EXECUTE 'SELECT public.cancel_booking_atomic($1, $2, $3)' INTO v USING p_bk, p_m, p_exp;
+  RETURN 'cab:' || coalesce(v->>'status', '?') || ':refund=' || coalesce(v->>'refund_result', '-');
+EXCEPTION WHEN OTHERS THEN
+  RETURN 'cab:ERR:' || SQLSTATE || ':' || SQLERRM;
+END $f$;
+
+CREATE FUNCTION pg_temp.g_slot(p_slot uuid) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+  SELECT public.cancel_slot_atomic(p_slot, 'gym432 concurrence') INTO v;
+  RETURN 'slot:' || coalesce(v->>'status', '?') || ':rembourses=' || coalesce(v->>'credits_refunded', '-');
+EXCEPTION WHEN OTHERS THEN
+  RETURN 'slot:ERR:' || SQLSTATE || ':' || SQLERRM;
+END $f$;
+
+CREATE FUNCTION pg_temp.g_mark(p_bk uuid, p_new text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+  SELECT public.mark_attendance_atomic(p_bk, p_new) INTO v;
+  RETURN 'mark:' || coalesce(v->>'status', '?') || ':mouvement=' || coalesce(v->>'credit_movement', '-');
+EXCEPTION WHEN OTHERS THEN
+  RETURN 'mark:ERR:' || SQLSTATE || ':' || SQLERRM;
+END $f$;
+
+-- Débit direct (r2 a un abonnement actif : create_booking_atomic ne débite rien). Dit si le débit est tombé sur le lot de fixture.
+CREATE FUNCTION pg_temp.g_debit(p_bk uuid) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v uuid;
+BEGIN
+  SELECT public.debit_credit_fifo('c1000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-0000000005ba', p_bk) INTO v;
+  RETURN 'debit:ok:lot_fixture=' || (v = 'd4320000-0000-00c0-0003-000000000001'::uuid)::text;
+EXCEPTION WHEN OTHERS THEN
+  RETURN 'debit:ERR:' || SQLSTATE || ':' || SQLERRM;
+END $f$;
