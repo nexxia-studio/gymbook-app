@@ -20,7 +20,7 @@ INSERT INTO g_log(e) VALUES ('S1 traitement (sommeil 3 s) avant lecture du lot')
 SELECT pg_sleep(3);
 COMMIT;
 -- 3. lecture du lot débité (readCredit)
-CREATE TEMP TABLE g_cr AS SELECT m.id, m.credits_used FROM public.member_credits m JOIN g_el e ON e.debited_credit_id = m.id;
+CREATE TEMP TABLE g_cr AS SELECT m.id, m.credits_used FROM public.member_credits m JOIN g_el e ON e.debited_credit_id = m.id AND m.id = 'd4320000-0000-00c0-0003-000000000001';
 COMMIT;
 INSERT INTO g_log(e) SELECT 'S1 lu credits_used=' || credits_used FROM g_cr;
 COMMIT;

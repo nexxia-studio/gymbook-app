@@ -1,3 +1,7 @@
+-- d4320000-0000-00c0 gym432 harnais de concurrence (repère lu dans pg_stat_activity : les 1024 premiers caractères de la requête)
+-- Verrou PARTAGÉ 43200000, pris en tête de toute session d'écriture (S1, S2, rejeu) et gardé jusqu'à la fin de la session : clean.sql
+-- (verrou exclusif) attend donc les sessions orphelines. Libéré avec la session.
+SELECT pg_advisory_lock_shared(43200000);
 -- GYM-432 lot 1 : prélude commun des sessions du harnais de concurrence (concaténé par run.sh devant chaque fichier de session).
 -- Une session = UNE requête `supabase db query` = UNE connexion : tables temporaires, GUC et verrous de session y vivent
 -- jusqu'à la fin de la requête. COMMIT dans le fichier ferme la transaction implicite (un BEGIN qui suit est sans effet

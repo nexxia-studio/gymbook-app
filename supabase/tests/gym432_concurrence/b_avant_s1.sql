@@ -16,7 +16,7 @@ CREATE TEMP TABLE g_el AS SELECT b.id, b.debited_credit_id FROM g_bk b JOIN publ
   WHERE b.status = 'confirmed' AND b.debited_credit_id IS NOT NULL AND s.starts_at >= now() + interval '2 hours';
 COMMIT;
 -- 3. lecture du lot débité (readCredit)
-CREATE TEMP TABLE g_cr AS SELECT m.id, m.credits_used FROM public.member_credits m JOIN g_el e ON e.debited_credit_id = m.id;
+CREATE TEMP TABLE g_cr AS SELECT m.id, m.credits_used FROM public.member_credits m JOIN g_el e ON e.debited_credit_id = m.id AND m.id = 'd4320000-0000-00c0-0003-000000000001';
 COMMIT;
 INSERT INTO g_log(e) SELECT 'S1 lu credits_used=' || credits_used FROM g_cr;
 COMMIT;

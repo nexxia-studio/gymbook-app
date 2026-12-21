@@ -22,6 +22,14 @@
 #  3. credits_used de chaque lot de r2 HORS fixture (empreinte md5), nombre et statuts de ses réservations HORS fixture :
 #     relevés avant et après, code 4 s'ils diffèrent. Aucun UUID de vrai membre ni de vrai lot n'est affiché.
 #
+# Exclusion et reprise (relecture du security-auditor) :
+#  - un seul run.sh à la fois : dossier de verrou $TMPDIR/gym432_concurrence.lock (mkdir), libéré par le trap ; au démarrage, refus si une
+#    session serveur tient les verrous 43200000/43200001 ou exécute une requête du harnais (repère d4320000-0000-00c0 en tête de requête) ;
+#  - les sessions d'écriture prennent le verrou partagé 43200000 ; clean.sql prend le même en exclusif : il attend les sessions orphelines ;
+#  - l'empreinte AVANT est écrite hors dépôt ($TMPDIR/gym432_concurrence_avant.json) et gardée jusqu'à un nettoyage final RÉUSSI : un
+#    relancement ou --clean compare à ce vrai « avant » ;
+#  - trap EXIT INT TERM HUP : arrête les sessions (kill, wait), nettoie, vérifie (lignes, empreintes, sessions), code 4 si échec ; signaux
+#    ignorés pendant l'arrêt.
 # Codes de sortie : 0 = tout comme attendu (« avant » : défaut reproduit ; « après » : conforme),
 #   1 = au moins un « après » non conforme (rouge attendu tant que la migration n'est pas appliquée),
 #   5 = au moins un « avant » dont le défaut n'est PAS reproduit (le banc ne détecte pas),
@@ -78,40 +86,69 @@ console.log(JSON.stringify(r[process.argv[1]]));' "$1"; }
 
 ECRITURES_POSSIBLES=0
 NETTOYE_FINAL=0
+LOCK_PRIS=0
 BG_PIDS=()   # pid de S1, S2 et du moniteur du scénario en cours (hors de jouer, pour que le trap puisse les arrêter)
+# Verrou local (un seul run.sh à la fois sur cette machine) et empreinte AVANT conservée hors dépôt jusqu'à un nettoyage final réussi.
+TMP=${TMPDIR:-/private/tmp}; TMP=${TMP%/}
+LOCKDIR="$TMP/gym432_concurrence.lock"
+REF="$TMP/gym432_concurrence_avant.json"
 sortie() {
   local rc=$?
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM HUP   # pendant l'arrêt et le nettoyage : on ne se laisse pas interrompre
   # 1. arrêter les sessions encore vivantes : un verrou tenu ferait échouer le nettoyage
   if (( ${#BG_PIDS} )); then
     kill $BG_PIDS 2>/dev/null
     wait $BG_PIDS 2>/dev/null
     BG_PIDS=()
   fi
-  # 2. nettoyer, puis vérifier (lignes restantes ET empreintes de r2 comparées à AVANT) ; NETTOYE_FINAL seulement si tout est bon
+  # 2. nettoyer (attend les sessions serveur orphelines, voir clean.sql), puis vérifier (lignes restantes ET empreintes de r2 comparées
+  #    à AVANT, plus aucune session du harnais) ; NETTOYE_FINAL seulement si tout est bon
   if (( ECRITURES_POSSIBLES && ! NETTOYE_FINAL )); then
     print -u2 "nettoyage des fixtures (trap)…"
-    if nettoyer && verifier_final; then NETTOYE_FINAL=1; else
-      print -u2 "ATTENTION : nettoyage ou vérification en échec, relancer run.sh --clean"
+    if nettoyer && verifier_final; then NETTOYE_FINAL=1; rm -- "$REF" 2>/dev/null; else
+      print -u2 "ATTENTION : nettoyage ou vérification en échec, relancer run.sh --clean (référence AVANT conservée : $REF)"
       rc=4
     fi
   fi
+  (( LOCK_PRIS )) && rmdir "$LOCKDIR" 2>/dev/null
   rm -r "$WD" 2>/dev/null
   exit $rc
 }
 trap sortie EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
-# ── Garde-fou 1b : témoins du staging, en lecture seule, avant toute écriture.
+# Exclusion entre deux lancements (même machine) : un dossier de verrou, libéré par le trap.
+if mkdir "$LOCKDIR" 2>/dev/null; then LOCK_PRIS=1; else
+  print -u2 "un autre lancement est en cours (dossier $LOCKDIR). S'il n'y en a aucun, supprimer ce dossier (rmdir) : arrêt."; exit 2
+fi
+
+# ── Garde-fou 1b : témoins du staging et absence de toute autre session du harnais, en lecture seule, avant toute écriture.
 RAW=$(dbq "$DIR/check.sql") || true
-AVANT=$(print -r -- "$RAW" | json1 releve) || { print -u2 "relevé initial illisible :\n$RAW"; exit 2 }
-print -r -- "$AVANT" | node -e '
+COURANT=$(print -r -- "$RAW" | json1 releve) || { print -u2 "relevé initial illisible :\n$RAW"; exit 2 }
+print -r -- "$COURANT" | node -e '
 const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const c = r.cible;
 if (c.db !== "postgres" || c.salle !== 1 || c.r2 !== 1 || c.activites !== 2) { console.error("TÉMOINS DU STAGING NON RETROUVÉS " + JSON.stringify(c) + " : arrêt avant toute écriture."); process.exit(2); }
-console.log("cible : témoins du staging retrouvés (salle Clone, r2, 2 activités) ; registre max " + r.registre_max);
-console.log("avant : r2 hors fixture = " + r.r2.nb_lots + " lot(s), " + r.r2.nb_reservations + " réservation(s), empreintes " + r.r2.fp_lots.slice(0, 8) + " / " + r.r2.fp_reservations.slice(0, 8));
+if (r.sessions.verrous !== 0 || r.sessions.requetes !== 0) { console.error("UNE AUTRE SESSION DU HARNAIS EST ACTIVE sur le serveur " + JSON.stringify(r.sessions) + " : arrêt avant toute écriture (attendre sa fin)."); process.exit(2); }
+console.log("cible : témoins du staging retrouvés (salle Clone, r2, 2 activités) ; registre max " + r.registre_max + " ; aucune autre session du harnais");
+' || exit 2
+# Référence AVANT : celle d'un lancement précédent interrompu si elle existe (le vrai « avant »), sinon l'état courant, écrit hors dépôt.
+if [[ -f $REF ]]; then
+  AVANT=$(<"$REF")
+  print "avant : référence d'un lancement précédent ($REF) : l'état courant sera comparé à elle"
+elif (( MODE_CLEAN )); then
+  AVANT=$COURANT
+  print "avant : AUCUNE référence antérieure : --clean compare à l'état courant (le vrai « avant » est perdu)"
+else
+  AVANT=$COURANT
+  print -r -- "$AVANT" > "$REF"
+fi
+print -r -- "$AVANT" | node -e '
+const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+console.log("avant : r2 hors fixture = " + r.r2.nb_lots + " lot(s), " + r.r2.nb_reservations + " réservation(s), " + r.r2.nb_penalties + " pénalité(s), empreintes " + r.r2.fp_lots.slice(0, 8) + " / " + r.r2.fp_reservations.slice(0, 8) + " / " + r.r2.fp_profil.slice(0, 8));
 ' || exit 2
 
 # ── Garde-fou 2 et 3 : nettoyage final, relevé final.
@@ -122,12 +159,15 @@ verifier_final() {
   AVANT_JSON=$AVANT APRES_JSON=$apres node -e '
 const a = JSON.parse(process.env.AVANT_JSON), b = JSON.parse(process.env.APRES_JSON);
 const restants = Object.entries(b.fx).filter(([, v]) => v !== 0);
+const sess = b.sessions;
 console.log("fin : lignes de fixture restantes " + JSON.stringify(b.fx));
-console.log("fin : r2 hors fixture = " + b.r2.nb_lots + " lot(s), " + b.r2.nb_reservations + " réservation(s), empreintes " + b.r2.fp_lots.slice(0, 8) + " / " + b.r2.fp_reservations.slice(0, 8));
+console.log("fin : sessions du harnais restantes " + JSON.stringify(sess));
+console.log("fin : r2 hors fixture = " + b.r2.nb_lots + " lot(s), " + b.r2.nb_reservations + " réservation(s), " + b.r2.nb_penalties + " pénalité(s), empreintes " + b.r2.fp_lots.slice(0, 8) + " / " + b.r2.fp_reservations.slice(0, 8) + " / " + b.r2.fp_profil.slice(0, 8));
 console.log("fin : registre max " + b.registre_max);
 let ko = false;
 if (restants.length) { console.error("ECHEC : il reste des lignes de fixture " + JSON.stringify(restants)); ko = true; }
-for (const k of ["nb_lots", "fp_lots", "nb_reservations", "fp_reservations"]) if (a.r2[k] !== b.r2[k]) { console.error("ECHEC : r2." + k + " a changé (avant " + String(a.r2[k]).slice(0, 8) + ", après " + String(b.r2[k]).slice(0, 8) + ")"); ko = true; }
+if (sess.verrous !== 0 || sess.requetes !== 0) { console.error("ECHEC : une autre session du harnais est encore active " + JSON.stringify(sess)); ko = true; }
+for (const k of ["nb_lots", "fp_lots", "nb_reservations", "fp_reservations", "fp_profil", "nb_penalties"]) if (a.r2[k] !== b.r2[k]) { console.error("ECHEC : r2." + k + " a changé (avant " + String(a.r2[k]).slice(0, 8) + ", après " + String(b.r2[k]).slice(0, 8) + ")"); ko = true; }
 if (a.registre_max !== b.registre_max) { console.error("ECHEC : registre des migrations modifié"); ko = true; }
 process.exit(ko ? 4 : 0);' || rc=4
   return $rc
@@ -144,6 +184,7 @@ ECRITURES_POSSIBLES=1   # armé seulement une fois nettoyer et verifier_final d�
 if (( MODE_CLEAN )); then
   nettoyer && verifier_final || exit 4
   NETTOYE_FINAL=1
+  rm -- "$REF" 2>/dev/null
   exit 0
 fi
 
@@ -164,10 +205,9 @@ jouer() {
   cat "$DIR/_lib.sql" "$DIR/$s1.sql" "$DIR/_fin.sql" > "$dos/s1.sql"
   cat "$DIR/_lib.sql" "$DIR/$s2.sql" "$DIR/_fin.sql" > "$dos/s2.sql"
   # S1, S2 et le moniteur partent en parallèle ; S2 et le moniteur se calent sur le marqueur de S1.
-  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s1.sql" > "$dos/s1.out" 2>&1 & local p1=$!
-  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s2.sql" > "$dos/s2.out" 2>&1 & local p2=$!
-  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$DIR/monitor.sql" > "$dos/mon.out" 2>&1 & local p3=$!
-  BG_PIDS=($p1 $p2 $p3)
+  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s1.sql" > "$dos/s1.out" 2>&1 & BG_PIDS+=($!); local p1=$!
+  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$dos/s2.sql" > "$dos/s2.out" 2>&1 & BG_PIDS+=($!); local p2=$!
+  supabase db query --workdir "$WD" --linked --agent=no -o json -f "$DIR/monitor.sql" > "$dos/mon.out" 2>&1 & BG_PIDS+=($!); local p3=$!
   wait $p1 $p2 $p3
   BG_PIDS=()
   if [[ $sc == c2_deadlock ]]; then
@@ -198,6 +238,7 @@ done
 (( RC_FIX )) && print -u2 "au moins un scénario n'a pas pu poser ses fixtures (code 4)"
 nettoyer && verifier_final && NETTOYE_FINAL=1
 (( NETTOYE_FINAL )) || exit 4
+rm -- "$REF" 2>/dev/null
 (( RC_FIX )) && exit 4
 (( RC_LECT )) && exit $RC_LECT
 (( RC_SONDE )) && exit $RC_SONDE

@@ -86,9 +86,9 @@ process.exit(r.ko === 0 ? 0 : 1);
 # Preuve de non-persistance : seconde connexion, lecture seule, après le banc.
 CHK="$WD/verif.sql"
 {
-  print "select (select count(*) from public.bookings where id::text like 'd4320000%' or slot_id::text like 'd4320000%') as bookings,"
-  print "       (select count(*) from public.time_slots where id::text like 'd4320000%') as time_slots,"
-  print "       (select count(*) from public.member_credits where id::text like 'd4320000%') as member_credits,"
+  print "select (select count(*) from public.bookings where id::text like 'd4320000-0000-0000-%' or slot_id::text like 'd4320000-0000-0000-%') as bookings,"
+  print "       (select count(*) from public.time_slots where id::text like 'd4320000-0000-0000-%') as time_slots,"
+  print "       (select count(*) from public.member_credits where id::text like 'd4320000-0000-0000-%') as member_credits,"
   print "       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'gym432_boom') as gym432_boom,"
   if (( ATTENDU_AVANT )); then
     print "       (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'bookings' and column_name = 'credit_refunded_at') as colonne_credit_refunded_at,"
