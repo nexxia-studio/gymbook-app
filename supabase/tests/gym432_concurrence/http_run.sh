@@ -1,13 +1,21 @@
 #!/bin/zsh
 # GYM-432 tâche 6 : lanceur du double appui HTTP réel (http_double_tap.mjs), STAGING UNIQUEMENT.
-#   supabase/tests/gym432_concurrence/http_run.sh [chemin/.env.test]   (défaut : apps/dashboard/.env.test du worktree, sinon celui du checkout principal)
+#   supabase/tests/gym432_concurrence/http_run.sh [--passes N] [chemin/.env.test]   (10 passes par défaut ; défaut : apps/dashboard/.env.test du worktree, sinon celui du checkout principal)
 # Mêmes garde-fous que run.sh : cible staging forcée (workdir), témoins lus avant toute écriture, aucune autre session du harnais, verrou local
 # (même dossier que run.sh : exclusion mutuelle), empreinte AVANT hors dépôt (même fichier), nettoyage + vérification finale par trap
 # (lignes restantes, empreintes de r2, sessions, registre). Code 4 si la vérification échoue ; sinon code de http_double_tap.mjs.
 set -uo pipefail
 STAGING_REF=buovgpokubrkejunmauq; PROD_REF=fcjupgvmjkqztxtwymdb
 DIR=${0:A:h}; ROOT=${DIR:h:h:h}
-ENVF=${1:-$ROOT/apps/dashboard/.env.test}
+PASSES=10; ENVF=""
+while (( $# )); do
+  case "$1" in
+    --passes) shift; [[ ${1:-} == <1-> ]] || { print -u2 "--passes attend un entier >= 1"; exit 2 }; PASSES=$1 ;;
+    *) ENVF=$1 ;;
+  esac
+  shift
+done
+[[ -n $ENVF ]] || ENVF=$ROOT/apps/dashboard/.env.test
 [[ -f $ENVF ]] || ENVF=${ROOT:h}/gymbook-app/apps/dashboard/.env.test
 [[ -f $ENVF ]] || { print -u2 "fichier d'identifiants introuvable"; exit 2 }
 if [[ -n ${SUPABASE_PROJECT_ID:-} && $SUPABASE_PROJECT_ID != $STAGING_REF ]]; then print -u2 "SUPABASE_PROJECT_ID hors staging : arrêt."; exit 2; fi
@@ -51,9 +59,12 @@ const r=JSON.parse(require("fs").readFileSync(0,"utf8"));const c=r.cible;
 if(c.db!=="postgres"||c.salle!==1||c.r2!==1||c.activites!==2){console.error("TÉMOINS DU STAGING NON RETROUVÉS : arrêt avant toute écriture.");process.exit(2)}
 if(r.sessions.verrous!==0||r.sessions.requetes!==0){console.error("UNE AUTRE SESSION DU HARNAIS EST ACTIVE : arrêt.");process.exit(2)}
 console.log("cible : témoins du staging retrouvés ; registre max "+r.registre_max)' || exit 2
-if [[ -f $REF ]]; then AVANT=$(<"$REF"); print "avant : référence d'un lancement précédent conservée"; else AVANT=$COURANT; print -r -- "$AVANT" > "$REF"; fi
+if [[ -f $REF ]]; then AVANT=$(<"$REF"); print "avant : référence d'un lancement précédent ($REF) : l'état courant sera comparé à elle"; else AVANT=$COURANT; print -r -- "$AVANT" > "$REF"; fi
+print -r -- "$AVANT" | node -e '
+const r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+console.log("avant : r2 hors fixture = "+r.r2.nb_lots+" lot(s), "+r.r2.nb_reservations+" réservation(s), "+r.r2.nb_penalties+" pénalité(s), empreintes "+r.r2.fp_lots.slice(0,8)+" / "+r.r2.fp_reservations.slice(0,8)+" / "+r.r2.fp_profil.slice(0,8))' || exit 2
 ECRIT=1
-WD=$WD DIR=$DIR GYM432_TMP=$WD node --env-file="$ENVF" "$DIR/http_double_tap.mjs"
+WD=$WD DIR=$DIR GYM432_TMP=$WD node --env-file="$ENVF" "$DIR/http_double_tap.mjs" --passes $PASSES
 RC=$?
 nettoyer && verifier_final && FINI=1
 (( FINI )) || exit 4
