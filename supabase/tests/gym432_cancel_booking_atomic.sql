@@ -1,0 +1,401 @@
+-- GYM-432 lot 1 : banc mono-connexion de l'annulation membre atomique
+-- (cancel_booking_atomic, refund_booking_credit, bookings.credit_refunded_at, debit_credit_fifo).
+--
+-- STAGING UNIQUEMENT (buovgpokubrkejunmauq), via supabase/tests/gym432_run.sh qui l'enveloppe dans
+-- BEGIN ... ROLLBACK. Il crée ses fixtures (UUID d4320000-...), appelle les fonctions, puis finit TOUJOURS par
+-- RAISE EXCEPTION 'RELEVE {...}' : rien ne persiste. L'erreur 'RELEVE' est le résultat attendu.
+-- Relevé : {"ko": n, "releve": [{cas, attendu, obtenu, ok, rouge_avant}]}. Méthode GYM-443.
+--
+-- Les fonctions et la colonne du lot n'existent pas avant la migration 20261221120000 : tout appel passe par
+-- EXECUTE dynamique dans un sous-bloc BEGIN ... EXCEPTION, l'erreur est notée au relevé (cas KO), le banc continue.
+--
+-- Convention : « remboursé » = debited_credit_id non nul ET credit_refunded_at non nul (spec, convention du lien).
+-- Le jeton d'état d'une réservation (g432_etat) = statut | lien de débit posé | remboursé.
+-- r2 (c1000000-...-0003, salle Clone) a un abonnement actif : les débits passent par debit_credit_fifo direct.
+-- Le lot de fixture (credits_total 10, used 2, expire dans 30 j) passe avant les lots de r2 sans échéance (FIFO).
+--
+-- Colonnes lues dans information_schema le 21/12/2026 : time_slots(id, gym_id, activity_id, starts_at, ends_at,
+-- capacity, status ...), bookings(id, gym_id, slot_id, member_id, status, cancelled_at, cancel_reason,
+-- is_late_cancel, waitlist_position, waitlist_notified_at, waitlist_confirmation_deadline, booked_at,
+-- idempotency_key UNIQUE, debited_credit_id), member_credits(id, gym_id, member_id, credits_total, credits_used,
+-- credits_remaining GENERATED, expires_at). UNIQUE (slot_id, member_id) : un créneau par réservation de r2.
+--
+-- Rouge attendu avant la migration : tous les cas sauf FIFO et l'ACL de debit_credit_fifo.
+
+-- ───────────── Aides temporaires (disparaissent au ROLLBACK) ─────────────
+CREATE FUNCTION pg_temp.g432_used(p_lot uuid) RETURNS integer
+LANGUAGE sql SET search_path = public AS $f$
+  SELECT credits_used FROM public.member_credits WHERE id = p_lot
+$f$;
+
+-- État d'une réservation : statut|lien de débit posé|remboursé (dynamique : la colonne peut être absente).
+CREATE FUNCTION pg_temp.g432_etat(p_bk uuid) RETURNS text
+LANGUAGE plpgsql SET search_path = public AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    EXECUTE 'SELECT b.status || ''|'' || (b.debited_credit_id IS NOT NULL)::text || ''|'' ||
+                    (b.debited_credit_id IS NOT NULL AND b.credit_refunded_at IS NOT NULL)::text
+             FROM public.bookings b WHERE b.id = $1' INTO v USING p_bk;
+  EXCEPTION WHEN undefined_column THEN
+    SELECT b.status || '|' || (b.debited_credit_id IS NOT NULL)::text || '|colonne_absente' INTO v
+    FROM public.bookings b WHERE b.id = p_bk;
+  END;
+  RETURN v;
+END $f$;
+
+-- Appels dynamiques : le sous-bloc BEGIN ... EXCEPTION annule aussi les écritures partielles de la fonction.
+CREATE FUNCTION pg_temp.g432_cab(p_bk uuid, p_m uuid, p_exp text) RETURNS jsonb
+LANGUAGE plpgsql SET search_path = public AS $f$
+DECLARE v jsonb;
+BEGIN
+  BEGIN
+    EXECUTE 'SELECT public.cancel_booking_atomic($1, $2, $3)' INTO v USING p_bk, p_m, p_exp;
+  EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('err', SQLERRM);
+  END;
+  RETURN v;
+END $f$;
+
+CREATE FUNCTION pg_temp.g432_rfd(p_bk uuid) RETURNS jsonb
+LANGUAGE plpgsql SET search_path = public AS $f$
+DECLARE v jsonb;
+BEGIN
+  BEGIN
+    EXECUTE 'SELECT public.refund_booking_credit($1)' INTO v USING p_bk;
+  EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('err', SQLERRM);
+  END;
+  RETURN v;
+END $f$;
+
+-- Jeton d'un retour : 'ERR:<message>' ou les valeurs des clés demandées, séparées par '|'.
+CREATE FUNCTION pg_temp.g432_tok(p_res jsonb, p_keys text[]) RETURNS text
+LANGUAGE sql AS $f$
+  SELECT CASE WHEN p_res ? 'err' THEN 'ERR:' || (p_res->>'err')
+              ELSE (SELECT string_agg(coalesce(p_res->>k, '-'), '|' ORDER BY o) FROM unnest(p_keys) WITH ORDINALITY AS u(k, o))
+         END
+$f$;
+
+CREATE FUNCTION pg_temp.g432_rec(p_rel jsonb, p_cas text, p_att text, p_obt text, p_rouge boolean) RETURNS jsonb
+LANGUAGE sql AS $f$
+  SELECT p_rel || jsonb_build_object('cas', p_cas, 'attendu', p_att, 'obtenu', p_obt,
+                                     'ok', p_att IS NOT DISTINCT FROM p_obt, 'rouge_avant', p_rouge)
+$f$;
+
+CREATE FUNCTION pg_temp.g432_slot(p_n integer, p_off interval, p_free boolean) RETURNS uuid
+LANGUAGE plpgsql SET search_path = public AS $f$
+DECLARE v_id uuid := ('d4320000-0000-0000-0001-' || lpad(p_n::text, 12, '0'))::uuid;
+BEGIN
+  INSERT INTO public.time_slots (id, gym_id, activity_id, starts_at, ends_at, capacity, status)
+  VALUES (v_id, 'a0000000-0000-0000-0000-0000000005ba',
+          CASE WHEN p_free THEN '2372024c-34d1-431b-8a48-66162dbd7653'::uuid ELSE 'adb6b609-cd2c-405c-bb91-728e05b6a919'::uuid END,
+          now() + p_off, now() + p_off + interval '1 hour', 8, 'scheduled');
+  RETURN v_id;
+END $f$;
+
+-- Réservation de fixture. p_debit : débit RÉEL par debit_credit_fifo (lot de fixture, voir contrôle FIFO).
+CREATE FUNCTION pg_temp.g432_bk(p_n integer, p_slot uuid, p_member uuid, p_status text, p_debit boolean,
+                                p_pos integer, p_booked_at timestamptz) RETURNS uuid
+LANGUAGE plpgsql SET search_path = public AS $f$
+DECLARE v_id uuid := ('d4320000-0000-0000-0002-' || lpad(p_n::text, 12, '0'))::uuid;
+BEGIN
+  INSERT INTO public.bookings (id, member_id, slot_id, gym_id, status, idempotency_key, waitlist_position,
+                               waitlist_notified_at, waitlist_confirmation_deadline, booked_at)
+  VALUES (v_id, p_member, p_slot, 'a0000000-0000-0000-0000-0000000005ba', p_status, 'gym432-' || p_n, p_pos,
+          CASE WHEN p_pos IS NOT NULL THEN now() END,
+          CASE WHEN p_pos IS NOT NULL THEN now() + interval '1 day' END, p_booked_at);
+  IF p_debit THEN
+    -- lot de fixture remis à credits_used = 2 avant chaque débit : 8 places libres, jamais d'épuisement entre cas
+    UPDATE public.member_credits SET credits_used = 2 WHERE id = 'd4320000-0000-0000-0003-000000000001';
+    PERFORM public.debit_credit_fifo(p_member, 'a0000000-0000-0000-0000-0000000005ba', v_id);
+  END IF;
+  RETURN v_id;
+END $f$;
+
+CREATE FUNCTION pg_temp.g432_acl(p_sig text) RETURNS text
+LANGUAGE plpgsql AS $f$
+BEGIN
+  RETURN 'anon=' || has_function_privilege('anon', p_sig, 'EXECUTE')
+      || '|auth=' || has_function_privilege('authenticated', p_sig, 'EXECUTE')
+      || '|service=' || has_function_privilege('service_role', p_sig, 'EXECUTE');
+EXCEPTION WHEN OTHERS THEN
+  RETURN 'absente';
+END $f$;
+
+CREATE FUNCTION pg_temp.g432_def(p_sig text) RETURNS text
+LANGUAGE plpgsql AS $f$
+DECLARE v_oid oid := to_regprocedure(p_sig);
+BEGIN
+  IF v_oid IS NULL THEN RETURN 'absente'; END IF;
+  RETURN (SELECT 'secdef=' || p.prosecdef || '|cfg=' || coalesce(array_to_string(p.proconfig, ','), 'NULL')
+                 || '|comment=' || (obj_description(p.oid, 'pg_proc') IS NOT NULL)
+          FROM pg_proc p WHERE p.oid = v_oid);
+END $f$;
+
+-- ───────────── Banc ─────────────
+DO $banc$
+DECLARE
+  c_gym  constant uuid := 'a0000000-0000-0000-0000-0000000005ba';
+  c_m    constant uuid := 'c1000000-0000-0000-0000-000000000003'; -- r2
+  c_lot  constant uuid := 'd4320000-0000-0000-0003-000000000001'; -- lot de fixture
+  c_lot0 constant uuid := 'd4320000-0000-0000-0003-000000000002'; -- lot vide (credit_line_missing)
+  v_other uuid;
+  v_rel   jsonb := '[]'::jsonb;
+  v_slot  uuid;
+  v_bk    uuid;
+  v_bk2   uuid;
+  v_res   jsonb;
+  v_res2  jsonb;
+  v_u0    integer;
+  v_u1    integer;
+  v_t     text;
+  v_att   text;
+  v_obt   text;
+  v_dc    uuid;
+  v_ko    integer;
+BEGIN
+  PERFORM set_config('search_path', 'public', true);
+
+  SELECT member_id INTO v_other FROM public.member_gyms WHERE gym_id = c_gym AND member_id <> c_m LIMIT 1;
+
+  INSERT INTO public.member_credits (id, gym_id, member_id, credits_total, credits_used, expires_at)
+  VALUES (c_lot, c_gym, c_m, 10, 2, now() + interval '30 days');
+  INSERT INTO public.member_credits (id, gym_id, member_id, credits_total, credits_used, expires_at)
+  VALUES (c_lot0, c_gym, c_m, 0, 0, NULL);
+
+  -- colonne
+  v_rel := pg_temp.g432_rec(v_rel, 'colonne bookings.credit_refunded_at présente', '1',
+    (SELECT count(*)::text FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bookings' AND column_name = 'credit_refunded_at'), true);
+
+  -- FIFO : le débit direct de r2 tombe sur le lot de fixture (échéance la plus proche)
+  BEGIN
+    v_slot := pg_temp.g432_slot(1, interval '3 days', false);
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_bk := pg_temp.g432_bk(1, v_slot, c_m, 'confirmed', true, NULL, now());
+    SELECT debited_credit_id INTO v_dc FROM public.bookings WHERE id = v_bk;
+    v_att := 'debited=lot_fixture|delta=1';
+    v_obt := 'debited=' || CASE WHEN v_dc = c_lot THEN 'lot_fixture' ELSE coalesce(v_dc::text, 'NULL') END || '|delta=' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'FIFO : le débit tombe sur le lot de fixture', v_att, v_obt, false);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'FIFO erreur inattendue', 'aucune erreur', SQLERRM, false);
+  END;
+
+  -- base : annulation confirmée dans les délais, débitée : un crédit rendu, lien gardé, remboursé
+  BEGIN
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_t := pg_temp.g432_tok(v_res, ARRAY['status','refund_result','credit_refunded','is_late_cancel','slot_passed','is_free','late_cancel_hours']);
+    v_att := 'cancelled|refunded|true|false|false|false|2|cancelled|true|true|-1';
+    v_obt := v_t || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'base : annulation dans les délais, débitée : crédit rendu, lien gardé, remboursé', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'base erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- double appui : un seul crédit rendu, le second appel est not_cancellable (400 ALREADY_CANCELLED côté HTTP)
+  BEGIN
+    v_slot := pg_temp.g432_slot(2, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(2, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_res2 := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|not_cancellable|cancelled|-1';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_tok(v_res2, ARRAY['status','current_status']) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'double appui : un seul crédit rendu, second appel not_cancellable', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'double appui erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- e : réactivation avec nouveau débit : credit_refunded_at remis à NULL, nouveau lien posé
+  BEGIN
+    v_slot := pg_temp.g432_slot(3, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(3, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_t := pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    PERFORM public.debit_credit_fifo(c_m, c_gym, v_bk);
+    SELECT debited_credit_id INTO v_dc FROM public.bookings WHERE id = v_bk;
+    v_att := 'cancelled|true|true|-1|cancelled|true|false|0|lien=lot_fixture';
+    v_obt := v_t || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0)
+             || '|lien=' || CASE WHEN v_dc = c_lot THEN 'lot_fixture' ELSE coalesce(v_dc::text, 'NULL') END;
+    v_rel := pg_temp.g432_rec(v_rel, 'e : après annulation remboursée, nouveau débit remet credit_refunded_at à NULL', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'e erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- e' : primitive rejouée sur une réservation déjà remboursée : already_refunded, rien de rendu
+  BEGIN
+    v_slot := pg_temp.g432_slot(4, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(4, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    PERFORM pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_res := pg_temp.g432_rfd(v_bk);
+    v_att := 'already_refunded|-1';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'e'' : refund_booking_credit rejouée : already_refunded, un seul crédit rendu', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'e'' erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- primitive sans lien : nothing_to_refund
+  BEGIN
+    v_slot := pg_temp.g432_slot(5, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(5, v_slot, c_m, 'confirmed', false, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_rfd(v_bk);
+    v_att := 'nothing_to_refund|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit : nothing_to_refund', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- d : échec provoqué APRÈS le remboursement (déclencheur de test sur le passage en cancelled) : rien n'est écrit
+  BEGIN
+    v_slot := pg_temp.g432_slot(6, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(6, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    EXECUTE 'CREATE FUNCTION public.gym432_boom() RETURNS trigger LANGUAGE plpgsql AS $t$ BEGIN RAISE EXCEPTION ''GYM432_BOOM''; END $t$';
+    EXECUTE format('CREATE TRIGGER gym432_boom BEFORE UPDATE ON public.bookings FOR EACH ROW WHEN (NEW.id = %L AND NEW.status = ''cancelled'' AND OLD.status IS DISTINCT FROM ''cancelled'') EXECUTE FUNCTION public.gym432_boom()', v_bk);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    EXECUTE 'DROP TRIGGER gym432_boom ON public.bookings';
+    EXECUTE 'DROP FUNCTION public.gym432_boom()';
+    v_att := 'ERR:GYM432_BOOM|confirmed|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'd : échec après remboursement : ni crédit rendu, ni statut changé, ni credit_refunded_at', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'd erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f1 : sortie de file : annulée, motif, position et notification à NULL, file renumérotée, aucun crédit touché
+  BEGIN
+    v_slot := pg_temp.g432_slot(7, interval '3 days', false);
+    v_bk  := pg_temp.g432_bk(7, v_slot, c_m, 'waitlisted', false, 1, now() - interval '2 minutes');
+    v_bk2 := pg_temp.g432_bk(8, v_slot, v_other, 'waitlisted', false, 2, now() - interval '1 minute');
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'waitlisted');
+    v_att := 'cancelled|cancelled|false|false|member_left_waitlist|true|true|true|1|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' ||
+      (SELECT coalesce(cancel_reason, 'NULL') || '|' || (waitlist_position IS NULL) || '|' || (waitlist_notified_at IS NULL) || '|' || (waitlist_confirmation_deadline IS NULL)
+         FROM public.bookings WHERE id = v_bk) || '|' ||
+      (SELECT coalesce(waitlist_position::text, 'NULL') FROM public.bookings WHERE id = v_bk2) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f1 : sortie de file : annulée, motif, champs à NULL, suivant renuméroté, aucun crédit', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f1 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f2 : attendu waitlisted, trouvé confirmed (promue entre-temps) : state_changed, aucune écriture
+  BEGIN
+    v_slot := pg_temp.g432_slot(9, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(9, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'waitlisted');
+    v_att := 'state_changed|confirmed|confirmed|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','current_status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f2 : attendu waitlisted, trouvé confirmed : state_changed, aucune écriture', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f2 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f2b : tout autre écart (attendu confirmed, trouvé waitlisted) : state_changed, aucune écriture
+  BEGIN
+    v_slot := pg_temp.g432_slot(10, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(10, v_slot, c_m, 'waitlisted', false, 1, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'state_changed|waitlisted|waitlisted|false|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','current_status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f2b : attendu confirmed, trouvé waitlisted : state_changed, aucune écriture', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f2b erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f3 : annulation tardive (cours dans 1 h < late_cancel_hours 2) : annulée, tardive, aucun remboursement, lien gardé
+  BEGIN
+    v_slot := pg_temp.g432_slot(11, interval '1 hour', false);
+    v_bk := pg_temp.g432_bk(11, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|true|false|false|cancelled|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_late_cancel','credit_refunded','slot_passed']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f3 : annulation tardive : is_late_cancel, aucun remboursement, lien gardé', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f3 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f4 : cours passé : annulée, non tardive, aucun remboursement
+  BEGIN
+    v_slot := pg_temp.g432_slot(12, interval '-1 day', false);
+    v_bk := pg_temp.g432_bk(12, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|false|false|true|cancelled|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_late_cancel','credit_refunded','slot_passed']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f4 : cours passé : annulée, non tardive, aucun remboursement', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f4 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f5 : cours gratuit sans débit : annulée, is_free, aucun crédit touché
+  BEGIN
+    v_slot := pg_temp.g432_slot(13, interval '3 days', true);
+    v_bk := pg_temp.g432_bk(13, v_slot, c_m, 'confirmed', false, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|true|false|cancelled|false|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_free','credit_refunded']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f5 : cours gratuit : annulée, is_free, aucun crédit touché', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f5 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f6 : membre non propriétaire, réservation absente, statut attendu invalide : exceptions, aucune écriture
+  BEGIN
+    v_slot := pg_temp.g432_slot(14, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(14, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, v_other, 'confirmed');
+    v_att := 'ERR:FORBIDDEN|confirmed|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 : membre non propriétaire : FORBIDDEN, aucune écriture', v_att, v_obt, true);
+
+    v_res := pg_temp.g432_cab('d4320000-0000-0000-0002-000000000999'::uuid, c_m, 'confirmed');
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 : réservation absente : BOOKING_NOT_FOUND', 'ERR:BOOKING_NOT_FOUND', pg_temp.g432_tok(v_res, ARRAY['status']), true);
+
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'cancelled');
+    v_att := 'ERR:INVALID_EXPECTED_STATUS|confirmed|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 : statut attendu invalide : INVALID_EXPECTED_STATUS, aucune écriture', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f6 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- credit_line_missing : lien vers un lot à credits_used = 0 : annulée, rien rendu, credit_refunded_at non posé
+  BEGIN
+    v_slot := pg_temp.g432_slot(15, interval '3 days', false);
+    v_bk := pg_temp.g432_bk(15, v_slot, c_m, 'confirmed', false, NULL, now());
+    UPDATE public.bookings SET debited_credit_id = c_lot0 WHERE id = v_bk;
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|credit_line_missing|false|cancelled|true|false|0|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','refund_result','credit_refunded']) || '|' || pg_temp.g432_etat(v_bk) || '|' ||
+             (pg_temp.g432_used(c_lot) - v_u0) || '|' || pg_temp.g432_used(c_lot0);
+    v_rel := pg_temp.g432_rec(v_rel, 'credit_line_missing : lot à credits_used = 0 : annulée, rien posé, rien rendu', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'credit_line_missing erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- g : droits et définition des trois fonctions
+  v_rel := pg_temp.g432_rec(v_rel, 'g ACL refund_booking_credit(uuid)', 'anon=false|auth=false|service=true', pg_temp.g432_acl('public.refund_booking_credit(uuid)'), true);
+  v_rel := pg_temp.g432_rec(v_rel, 'g ACL cancel_booking_atomic(uuid,uuid,text)', 'anon=false|auth=false|service=true', pg_temp.g432_acl('public.cancel_booking_atomic(uuid,uuid,text)'), true);
+  v_rel := pg_temp.g432_rec(v_rel, 'g ACL debit_credit_fifo(uuid,uuid,uuid) inchangée', 'anon=false|auth=false|service=true', pg_temp.g432_acl('public.debit_credit_fifo(uuid,uuid,uuid)'), false);
+  v_rel := pg_temp.g432_rec(v_rel, 'g définition refund_booking_credit : SECURITY DEFINER, search_path, COMMENT', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.refund_booking_credit(uuid)'), true);
+  v_rel := pg_temp.g432_rec(v_rel, 'g définition cancel_booking_atomic : SECURITY DEFINER, search_path, COMMENT', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.cancel_booking_atomic(uuid,uuid,text)'), true);
+  v_rel := pg_temp.g432_rec(v_rel, 'g définition debit_credit_fifo : SECURITY DEFINER, search_path, COMMENT (posé par la migration)', 'secdef=true|cfg=search_path=public|comment=true', pg_temp.g432_def('public.debit_credit_fifo(uuid,uuid,uuid)'), true);
+
+  SELECT count(*) INTO v_ko FROM jsonb_array_elements(v_rel) e WHERE NOT (e->>'ok')::boolean;
+
+  RAISE EXCEPTION 'RELEVE %', jsonb_build_object('ko', v_ko, 'cas', jsonb_array_length(v_rel), 'releve', v_rel)::text;
+END
+$banc$;
