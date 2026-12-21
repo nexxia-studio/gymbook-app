@@ -44,7 +44,7 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
   - Test : bancs des tâches 1 (`--avec-migration` d'abord, puis après application) et 2 (« après »).
   - Fini quand : banc 1 vert, banc 2 « après » vert sur a, b, c1, c2 (deux ordres), nettoyage à 0 ; md5 après relevés (`debit_credit_fifo` changé, les 7 autres identiques).
 
-- [ ] **4. `cancel-booking` : un seul appel RPC** [security]
+- [x] **4. `cancel-booking` : un seul appel RPC** [security]
   - Fichiers : `supabase/functions/cancel-booking/logic.ts`, `logic_test.ts`, `index.ts`, `supabase/functions/_shared/rpc_callsites_test.ts`.
   - `logic.ts` : retirer `runCreditRefund` et `RefundDeps`. Ajouter `callCancelWithDeadlockRetry(call)`, qui rejoue l'appel injecté UNE seule fois si l'erreur porte le code `40P01` et renvoie le second résultat. Un second 40P01 remonte tel quel (500 `UPDATE_FAILED`). Toute autre erreur n'est pas rejouée. Ajouter `refundAnomaly(result)`, qui renvoie le message à journaliser quand `refund_result = 'credit_line_missing'` (`booking_id` et `gym_id` seulement, jamais le membre). `index.ts` l'écrit en `console.error`. Ajouter `buildCancelBookingRpcParams({ bookingId, memberId, expectedStatus })` (`expectedStatus` typé `'confirmed' | 'waitlisted'`, venu de la lecture serveur). Ajouter `decideCancelRpcOutcome(data, error)`, qui applique la table HTTP de la spec (`not_cancellable` → 400 `ALREADY_CANCELLED`, `state_changed` → 409 `BOOKING_STATE_CHANGED`, exceptions connues → même code, le reste → 500 `UPDATE_FAILED`). `decideWaitlistLeave` est retirée si plus appelée. `ownershipError` et `shouldApplyPenalty` sont gardées.
   - `index.ts` : auth et corps inchangés. Lecture serveur `id, member_id, status` → `ownershipError` → statut hors confirmed/waitlisted → 400 `ALREADY_CANCELLED` → `admin.rpc('cancel_booking_atomic', buildCancelBookingRpcParams(…))` → issue. File : `{ cancelled: true, noshow: null }`, rien d'autre (le `reorder_waitlist` est fait en SQL). Confirmée : sanction (`shouldApplyPenalty` sur `is_late_cancel`, `slot_passed`, `is_free` du RETOUR), `notify_waitlist_for_free_seats`, emails (libellés : `readSlotForBooking` pour le nom de l'activité et le coach, affichage seulement ; `late_cancel_hours` du retour). Supprimer la lecture de `noshow_rules`, le calcul horaire, `readCredit`, `setCreditUsed`, `clearDebitedCredit` et les deux UPDATE. Corriger le commentaire périmé `notify_next_in_waitlist`.
@@ -52,11 +52,11 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
   - Test d'abord (`logic_test.ts`) : paramètres construits sans champ venu du corps ; chaque ligne de la table HTTP ; 40P01 puis succès = un seul rejeu et réponse du second appel ; 40P01 puis `not_cancellable` = 400 `ALREADY_CANCELLED` ; 40P01 deux fois = 500 `UPDATE_FAILED` après exactement deux appels ; autre erreur = un seul appel ; `credit_line_missing` = message avec `booking_id` et `gym_id`, sans `member_id` ; `refunded` = aucun message ; `shouldApplyPenalty` alimenté par le retour (gratuit tardif sans pénalité, payant tardif avec) ; plus aucun export `runCreditRefund`.
   - Fini quand : `cd supabase/functions && deno test --no-check --allow-read` vert, `deno check supabase/functions/cancel-booking/index.ts` sans nouvelle erreur.
 
-- [ ] **5. Types du dashboard** [security]
+- [x] **5. Types du dashboard** [security]
   - Fichier : `apps/dashboard/src/types/database.ts`, régénéré depuis le staging (`generate_typescript_types` du MCP sur `buovgpokubrkejunmauq`) après la tâche 3.
   - Fini quand : diff limité à `credit_refunded_at` et aux deux fonctions (sinon, signaler la dérive avant de committer) ; `cd apps/dashboard && npx tsc --noEmit` vert.
 
-- [ ] **6. Staging : déploiement, double appui réel, recette** [security]
+- [x] **6. Staging : déploiement, double appui réel, recette** [security]
   - Déployer `cancel-booking` sur `buovgpokubrkejunmauq` seulement, après relecture de la tâche 4.
   - Script `supabase/tests/gym432_concurrence/http_double_tap.mjs`, sans dépendance. Il lit les identifiants par `node --env-file=apps/dashboard/.env.test` sans les afficher, vérifie que le compte connecté est r2 (booléen), et réutilise les fixtures et garde-fous de la tâche 2. À chaque passe : réservation de fixture de r2 confirmée, puis débit RÉEL par `debit_credit_fifo` (vérifié sur le lot de fixture, `credits_used` relevé), puis deux `cancel-booking` en parallèle. On attend un 200 et un 400 `ALREADY_CANCELLED`, et `credits_used` du lot de fixture = relevé − 1 exactement. La réservation est remise à zéro entre deux passes. **Non déterministe** : 10 passes, toutes vertes exigées. Rouge attendu sur v43 au moins une fois (relevé avant déploiement).
   - `cd apps/dashboard && npm run test:rls` vert. `/qa gym-432-annulation-atomique` : scénarios 1 à 5 de la spec.
@@ -81,6 +81,15 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
 - Banc 1 : 35/35. Banc 2 : sondes OK, 4 « avant » rouges (défauts reproduits), 8 « après » OK (a, b deux ordres, c1 deux ordres, c2 deux ordres, c2_deadlock avec 40P01 réel puis rejeu `not_cancellable`). Nettoyage à 0, lots, réservations et profil de r2 inchangés.
 - Ajouts issus des relectures : garde salle du créneau = salle de la réservation (`SLOT_NOT_FOUND`), cours gratuit débité remboursé (GYM-443), contrat de retour de `refund_booking_credit`.
 - `supabase db lint` : rien sur les fonctions du lot (erreurs préexistantes sur `encrypt_medical` / `decrypt_medical`, hors lot).
+
+## Relevé du 21/12 (tâches 4 à 6)
+- cancel-booking : un seul appel `cancel_booking_atomic` (paramètres serveur : `p_member_id` = JWT, `p_expected_status` = lecture serveur), relance unique sur 40P01 journalisée, erreurs Postgres jamais renvoyées brutes, `credit_line_missing` journalisé sans le membre. Reviewer OK, security-auditor OK, relecture cockpit OK sur f1cee78.
+- Staging : cancel-booking v43 → v44 (cette branche). Prod : rien.
+- Double appui HTTP réel (débit `debit_credit_fifo` sur le lot de fixture, 2 POST simultanés, JWT de r2) : v43 0/10 (deux 200 à chaque passe, deux crédits rendus 7 fois sur 10) ; v44 10/10 (200 + 400 `ALREADY_CANCELLED`, delta −1, remboursé). Nettoyage à 0, empreintes de r2 identiques.
+- Banc 2 rendu indépendant de la latence de l'API (`g_tenir`) : deux lancements 14/14.
+- `test:rls` 36/36. Suite Deno 384/384. `tsc -b` du dashboard OK.
+- Recette `/qa` : 8/8 PASS (`qa-report.md`).
+- Hors lot, remonté au cockpit : `apply_noshow_penalty` reçoit `profile.gym_id` et non la salle de la réservation (préexistant, GYM-409) ; corps de cancel-booking sans zod (préexistant).
 
 ## Corrections QA
 
