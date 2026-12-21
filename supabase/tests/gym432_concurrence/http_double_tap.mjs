@@ -34,7 +34,7 @@ const sobre = (e) => String(e?.message ?? e).replace(/Bearer\s+\S+/g, 'Bearer **
 let jwt = null, ANON_K = null
 const logout = async () => {
   if (!jwt) return
-  try { await fetch(`https://${STAGING_REF}.supabase.co/auth/v1/logout`, { method: 'POST', headers: { apikey: ANON_K, Authorization: `Bearer ${jwt}` }, ...T() }) } catch { /* meilleur effort */ }
+  try { await fetch(`https://${STAGING_REF}.supabase.co/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: ANON_K, Authorization: `Bearer ${jwt}` }, ...T() }) } catch { /* meilleur effort */ }
   jwt = null
 }
 try {
