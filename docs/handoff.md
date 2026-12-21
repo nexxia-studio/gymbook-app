@@ -7,16 +7,15 @@
   - Staging : migration `20261221120000_gym432_cancel_booking_atomic` appliquée (registre relu, version exacte) ; cancel-booking v44 déployée depuis la branche (v43 avant).
   - Relevés : banc 1 35/35 ; banc 2 14/14 (deux lancements) ; double appui HTTP v43 0/10, v44 10/10 ; `test:rls` 36/36 ; Deno 384/384 ; `/qa` 8/8 (`docs/features/gym-432-annulation-atomique/qa-report.md`).
   - Md5 staging après : `debit_credit_fifo` b9b48aee000ed36502a644d525708b2d ; `cancel_booking_atomic` 9aefaf5ca7fd6dc670372643e40a8050 ; `refund_booking_credit` 5e3efce1f33ce7d277f6908358626992.
-  - Prod : rien appliqué par cette session. Statut Linear GYM-432 à trancher par Antoine (lot 1 dans develop, lot 2 à faire).
-- **GYM-443** (#422, #423 dans main) : prod non vérifiée dans cette session. À vérifier dans le registre et les versions de fonctions prod avant le train GYM-432.
+  - Prod : rien appliqué par cette session. Statut Linear GYM-432 à trancher par Antoine (lot 1 dans develop, lot 2 = GYM-447).
+- **GYM-443** (#422, #423 dans main) : déployé en prod (relevé cockpit du 21/12 à 17h, lecture seule : migration 20261220140000 au registre, fonctions SQL identiques au staging d'avant GYM-432). GYM-432 absent de la prod, `debit_credit_fifo` à e1f503a3ffca0e7b8f715459afc95a17.
 - Remonté sans ticket (préexistant) : `apply_noshow_penalty` reçoit `profile.gym_id`, non la salle de la réservation (lié GYM-409) ; corps de `cancel-booking` non validé par zod.
 
 ## Prochaine étape
-1. Antoine vérifie ou déploie GYM-443 en prod, dans l'ordre du corps de #423.
-2. PR develop → main pour GYM-432, sur GO d'Antoine.
-3. Déploiement prod GYM-432 : migration (fichier + INSERT au registre dans la même transaction, contrôle md5 `debit_credit_fifo` prod = e1f503a3ffca0e7b8f715459afc95a17), puis `cancel-booking` par Antoine. Ordre dans le corps de #425.
-4. Supprimer les worktrees `gymbook-app-gym443` et `gymbook-app-gym432`.
-Reprise lot 2 GYM-432 : `Lis docs/handoff.md, puis exécute le lot 2 de docs/features/gym-432-annulation-atomique/plan.md.`
+1. PR develop → main pour GYM-432, sur GO d'Antoine.
+2. Déploiement prod GYM-432 : migration (fichier + INSERT au registre dans la même transaction, contrôle md5 `debit_credit_fifo` prod = e1f503a3ffca0e7b8f715459afc95a17), puis `cancel-booking` par Antoine. Ordre dans le corps de #425.
+3. Supprimer les worktrees `gymbook-app-gym443` et `gymbook-app-gym432`.
+Reprise du lot 2 (GYM-447) : `Lis docs/handoff.md, puis exécute le lot 2 de docs/features/gym-432-annulation-atomique/plan.md.`
 
 ## File d'attente (extrait, le reste dans Linear)
 - Haute, GYM-445 : règle gérant « Gym admins voient toutes les réservations » (FOR ALL sans WITH CHECK).
