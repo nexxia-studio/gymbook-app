@@ -18,6 +18,8 @@
 --   COMMENT ajouté (elle n'en avait pas). ACL rejouées.
 -- Hors périmètre (lot 2) : cancel_slot_atomic, mark_attendance_atomic, create_booking_atomic, promote_waitlist_atomic,
 --   waitlist_join_atomic non modifiées ; remise à NULL de credit_refunded_at dans les réactivations ; rattrapage des lignes existantes.
+-- Choix assumé : ADD COLUMN sans IF NOT EXISTS et CREATE FUNCTION sans OR REPLACE (sauf debit_credit_fifo, qui existe) :
+--   échec franc si la colonne ou une fonction existe déjà, jamais d'écrasement silencieux.
 -- Registre : INSERT (20261221120000, gym432_cancel_booking_atomic) par l'opérateur dans la MÊME transaction que ce fichier,
 --   convention GYM-361, jamais apply_migration du MCP. Ce fichier ne contient aucune commande de transaction.
 
@@ -155,9 +157,9 @@ BEGIN
   v_is_late := NOT v_was_waitlisted AND v_hours_until < v_h AND v_hours_until > 0;
   v_slot_passed := v_slot.starts_at < now();
 
-  -- 3) lot de crédit (via la primitive), seulement si confirmée, non tardive, non passée, cours payant
-  --    (cours gratuit : pas de remboursement, comme runCreditRefund de cancel-booking/logic.ts)
-  IF NOT v_was_waitlisted AND NOT v_is_late AND NOT v_slot_passed AND NOT v_is_free THEN
+  -- 3) lot de crédit (via la primitive), seulement si confirmée, non tardive, non passée. Le cours gratuit n'est PAS exclu :
+  --    un cours payant débité puis passé en gratuit est remboursé (GYM-443, runCreditRefund). Sans débit : nothing_to_refund.
+  IF NOT v_was_waitlisted AND NOT v_is_late AND NOT v_slot_passed THEN
     v_refund := refund_booking_credit(p_booking_id);
     v_refund_result := v_refund->>'status';
   END IF;

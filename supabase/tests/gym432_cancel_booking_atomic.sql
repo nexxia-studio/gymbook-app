@@ -373,17 +373,43 @@ BEGIN
     v_rel := pg_temp.g432_rec(v_rel, 'f4 erreur inattendue', 'aucune erreur', SQLERRM, true);
   END;
 
-  -- f5 : cours gratuit sans débit : annulée, is_free, aucun crédit touché
+  -- f5 : cours gratuit sans débit : annulée, is_free, rien à rendre (nothing_to_refund), aucun crédit touché
   BEGIN
     v_slot := pg_temp.g432_slot(13, interval '3 days', true);
     v_bk := pg_temp.g432_bk(13, v_slot, c_m, 'confirmed', false, NULL, now());
     v_u0 := pg_temp.g432_used(c_lot);
     v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
-    v_att := 'cancelled|true|false|-|cancelled|false|false|0';
+    v_att := 'cancelled|true|false|nothing_to_refund|cancelled|false|false|0';
     v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_free','credit_refunded','refund_result']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
     v_rel := pg_temp.g432_rec(v_rel, 'f5 : cours gratuit : annulée, is_free, aucun crédit touché', v_att, v_obt, true);
   EXCEPTION WHEN OTHERS THEN
     v_rel := pg_temp.g432_rec(v_rel, 'f5 erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f5bis : cours gratuit débité (payant au débit, passé gratuit depuis, GYM-443) annulé à +3 j : crédit rendu, lien gardé, date posée
+  BEGIN
+    v_slot := pg_temp.g432_slot(20, interval '3 days', true);
+    v_bk := pg_temp.g432_bk(20, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|true|true|refunded|cancelled|true|true|-1';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_free','credit_refunded','refund_result']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f5bis : cours gratuit débité, annulé tôt : crédit rendu, lien gardé, date posée', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f5bis erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
+  -- f5ter : cours gratuit débité annulé à +1 h (tardif) : rien rendu, is_late_cancel, refund_result NULL
+  BEGIN
+    v_slot := pg_temp.g432_slot(21, interval '1 hour', true);
+    v_bk := pg_temp.g432_bk(21, v_slot, c_m, 'confirmed', true, NULL, now());
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'cancelled|true|true|false|-|cancelled|true|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','is_free','is_late_cancel','credit_refunded','refund_result']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_rel := pg_temp.g432_rec(v_rel, 'f5ter : cours gratuit débité, annulé tardivement : rien rendu, is_late_cancel', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'f5ter erreur inattendue', 'aucune erreur', SQLERRM, true);
   END;
 
   -- f6 : membre non propriétaire, réservation absente, statut attendu invalide : exceptions, aucune écriture
