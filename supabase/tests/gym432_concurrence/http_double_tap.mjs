@@ -41,9 +41,9 @@ try {
   if (readFileSync(join(WD, 'supabase/.temp/project-ref'), 'utf8') !== STAGING_REF) fail('workdir hors staging')
   const BASE = `https://${STAGING_REF}.supabase.co`
   const ANON = process.env.STAGING_ANON_KEY
-  const EMAIL = process.env.STAGING_MEMBER_CLONE_EMAIL
-  const PASSWORD = process.env.STAGING_MEMBER_CLONE_PASSWORD
-  if (!ANON || !EMAIL || !PASSWORD) fail('STAGING_ANON_KEY / STAGING_MEMBER_CLONE_EMAIL / STAGING_MEMBER_CLONE_PASSWORD manquants dans .env.test')
+  const EMAIL = process.env.STAGING_MEMBER2_CLONE_EMAIL
+  const PASSWORD = process.env.STAGING_MEMBER2_CLONE_PASSWORD
+  if (!ANON || !EMAIL || !PASSWORD) fail('STAGING_ANON_KEY / STAGING_MEMBER2_CLONE_EMAIL / STAGING_MEMBER2_CLONE_PASSWORD manquants dans .env.test')
   const dos = join(GYM432_TMP, 'http'); mkdirSync(dos, { recursive: true })
   writeFileSync(join(dos, 'reset.sql'), readFileSync(join(DIR, 'clean.sql'), 'utf8') + '\n' + readFileSync(join(DIR, 'fixtures.sql'), 'utf8'))
   const etat = () => sql(join(DIR, 'check.sql')).releve.etat
