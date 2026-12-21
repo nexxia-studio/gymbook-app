@@ -47,7 +47,7 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - [ ] **f2. Promue entre-temps** : attendu `waitlisted`, trouvé `confirmed` : `state_changed`, aucune écriture (statut, crédit, `credit_refunded_at` inchangés).
 - [ ] **f3. Annulation tardive** (cours dans moins de `late_cancel_hours`, 2 par défaut) : annulée, `is_late_cancel = true`, aucun remboursement, `debited_credit_id` gardé, `credit_refunded_at` NULL.
 - [ ] **f4. Cours passé** : annulée, `is_late_cancel = false`, aucun remboursement.
-- [ ] **f5. Cours gratuit** sans débit : annulée, aucun crédit touché, `is_free = true` dans le retour.
+- [ ] **f5. Cours gratuit** sans débit : annulée, aucun crédit touché, `is_free = true`, `refund_result = 'nothing_to_refund'`. Gratuit débité (payant passé en gratuit, GYM-443) annulé dans les délais : crédit rendu comme un payant. Gratuit débité tardif : rien rendu, `is_late_cancel = true`, pas de pénalité côté Edge.
 - [ ] **f6. Membre non propriétaire** : `FORBIDDEN`, aucune écriture. Réservation absente : `BOOKING_NOT_FOUND`.
 - [ ] **g. Droits** : `has_function_privilege` faux pour `anon` et `authenticated`, vrai pour `service_role`, sur `refund_booking_credit(uuid)` et `cancel_booking_atomic(uuid, uuid, text)`. `debit_credit_fifo` garde son ACL. `SECURITY DEFINER`, `search_path=public`, COMMENT présents.
 - [ ] **h. HTTP** : `cancel-booking` fait un seul appel RPC. Codes d'erreur et réponse `{ cancelled, noshow }` inchangés. Double appui réel (deux requêtes parallèles, membre r2) sur une réservation qui porte un débit RÉEL (`debit_credit_fifo` joué sur le lot de fixture avant les deux appels) : un 200 puis un 400 `ALREADY_CANCELLED`, et exactement un crédit rendu sur le lot de fixture, à chacune des 10 passes.
@@ -70,7 +70,7 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - Argent : oui. Toutes les tâches sont `[security]` : reviewer, puis security-auditor, une par une.
 
 ### Contrat de `refund_booking_credit`
-- Retour `jsonb` : `{ status, credit_id }`, avec `status` dans `refunded`, `nothing_to_refund`, `already_refunded`, `credit_line_missing`. `credit_id` = `debited_credit_id` lu sous verrou (NULL pour `nothing_to_refund`). Dans le retour de `cancel_booking_atomic`, `refund_result` reprend ce `status`, ou vaut NULL si aucun remboursement n'était dû.
+- Retour `jsonb` : `{ status, credit_id }`, avec `status` dans `refunded`, `nothing_to_refund`, `already_refunded`, `credit_line_missing`. `credit_id` = `debited_credit_id` lu sous verrou (NULL pour `nothing_to_refund`). Dans le retour de `cancel_booking_atomic`, `refund_result` reprend ce `status` dès que l'annulation est éligible au remboursement (confirmée, non tardive, non passée), payant comme gratuit : un cours gratuit sans débit donne `nothing_to_refund`. Il vaut NULL si l'annulation n'était pas éligible (file, tardive, passée). `credit_refunded` vaut `true` seulement si `refund_result = 'refunded'`, sinon `false`.
 
 ### Contrat de `cancel_booking_atomic`
 - Entrées : `p_expected_status` dans (`confirmed`, `waitlisted`), sinon exception `INVALID_EXPECTED_STATUS`.
