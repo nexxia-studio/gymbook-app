@@ -83,7 +83,7 @@ REVOKE ALL ON FUNCTION public.refund_booking_credit(uuid) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.refund_booking_credit(uuid) TO service_role;
 
 COMMENT ON FUNCTION public.refund_booking_credit(uuid) IS
-  'GYM-432 : rend le crédit débité d''une réservation, une seule fois. Verrouille la réservation, décrément relatif gardé par member_id, gym_id et credits_used > 0, pose credit_refunded_at seulement si le décrément a eu lieu. Retour {status, credit_id} : refunded, nothing_to_refund, already_refunded, credit_line_missing. Aucune décision d''éligibilité (tardif, passé) : à l''appelant. service_role uniquement.';
+  'GYM-432 : rend le crédit débité d''une réservation, une seule fois. Verrouille la réservation, décrément relatif gardé par member_id, gym_id et credits_used > 0, pose credit_refunded_at seulement si le décrément a eu lieu. Retour {status, credit_id} : refunded, nothing_to_refund, already_refunded, credit_line_missing. Aucune décision d''éligibilité (tardif, passé) : à l''appelant. À appeler avec le verrou du créneau déjà pris (le déclencheur trg_update_bookings_count reprend le créneau à l''UPDATE de credit_refunded_at), à respecter au lot 2. service_role uniquement.';
 
 -- ───────────── 3. cancel_booking_atomic ─────────────
 CREATE FUNCTION public.cancel_booking_atomic(p_booking_id uuid, p_member_id uuid, p_expected_status text)
@@ -142,6 +142,11 @@ BEGIN
   END IF;
   IF b.member_id IS DISTINCT FROM p_member_id THEN
     RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  -- Défense en profondeur (GYM-445) : la règle gérant FOR ALL sans WITH CHECK permet de poser une réservation dont gym_id
+  -- diffère de celui du créneau. Salle de la réservation et salle du créneau doivent coïncider, sinon rien n'est écrit.
+  IF v_slot.gym_id IS DISTINCT FROM b.gym_id THEN
+    RAISE EXCEPTION 'SLOT_NOT_FOUND';
   END IF;
 
   IF b.status NOT IN ('confirmed', 'waitlisted') THEN

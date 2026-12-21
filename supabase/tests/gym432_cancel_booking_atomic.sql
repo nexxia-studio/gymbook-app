@@ -479,6 +479,24 @@ BEGIN
     v_rel := pg_temp.g432_rec(v_rel, 'garde de salle erreur inattendue', 'aucune erreur', SQLERRM, true);
   END;
 
+  -- défense en profondeur (GYM-445) : réservation d'une AUTRE salle (gym_id) sur un créneau de la salle Clone, au nom de r2,
+  -- liée au lot g2 (credits_used 3) : SLOT_NOT_FOUND, aucune écriture (statut, lot, date)
+  BEGIN
+    v_slot := pg_temp.g432_slot(22, interval '3 days', false);
+    -- gym_id est immuable après création (trigger) : insertion directe avec la mauvaise salle
+    v_bk := 'd4320000-0000-0000-0002-000000000022'::uuid;
+    INSERT INTO public.bookings (id, member_id, slot_id, gym_id, status, idempotency_key, booked_at, debited_credit_id)
+    VALUES (v_bk, c_m, v_slot, v_gym2, 'confirmed', 'gym432-22', now(), c_lot_g2);
+    v_u0 := pg_temp.g432_used(c_lot);
+    v_res := pg_temp.g432_cab(v_bk, c_m, 'confirmed');
+    v_att := 'ERR:SLOT_NOT_FOUND|confirmed|true|false|0|3';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|' || pg_temp.g432_etat(v_bk) || '|' ||
+             (pg_temp.g432_used(c_lot) - v_u0) || '|' || pg_temp.g432_used(c_lot_g2);
+    v_rel := pg_temp.g432_rec(v_rel, 'créneau d''une autre salle que la réservation : SLOT_NOT_FOUND, aucune écriture', v_att, v_obt, true);
+  EXCEPTION WHEN OTHERS THEN
+    v_rel := pg_temp.g432_rec(v_rel, 'créneau d''une autre salle erreur inattendue', 'aucune erreur', SQLERRM, true);
+  END;
+
   -- double appui sur « quitter la file » : 1er cancelled, 2e not_cancellable (le statut hors confirmed/waitlisted l'emporte), final cancelled
   BEGIN
     v_slot := pg_temp.g432_slot(16, interval '3 days', false);
