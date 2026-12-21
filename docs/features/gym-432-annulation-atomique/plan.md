@@ -1,0 +1,80 @@
+# Plan — GYM-432 lot 1 : annulation membre atomique
+
+**Spec** : `spec.md` · **Branche** : `nexxiastudio/gym-432-annulation-atomique` · **Créé le** : 21/12/2026 · PR vers `develop`. Rien en prod.
+
+Toutes les tâches touchent l'argent : `[security]` partout. Chaque tâche est relue seule par `reviewer`, puis `security-auditor`. Staging uniquement (`buovgpokubrkejunmauq`).
+
+Empreintes md5 de `pg_get_functiondef` AVANT (staging, 21/12) :
+- `debit_credit_fifo` : `e1f503a3ffca0e7b8f715459afc95a17` (seule fonction existante redéfinie)
+- Non modifiées, relevées pour contrôle en fin de lot : `create_booking_atomic` `24b3a814d7ab42ea8c09816de2a97cec` · `promote_waitlist_atomic` `5d37af739dfbc54be8feee2540610b1a` · `cancel_slot_atomic` `b040e5afd2200e9fe77d0c2be14ed131` · `mark_attendance_atomic` `20cce6e26a4ec1a3cf4d18f422ad16b9` · `waitlist_join_atomic` `3a2b2471d5a6f93870d4bece073bb766` · `reorder_waitlist` `8128e41c7c69ebb08b240a6728aa0f07` · `update_slot_bookings_count` `46e352fbe62f75baa15a47a9790a9177`
+- `cancel-booking` déployée : v43, bundle identique au dépôt (diff du 21/12).
+- Registre staging : dernière version `20261220140000`.
+
+Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, membre r2 `c1000000-0000-0000-0000-000000000003` (abonnement actif jusqu'au 14/03/2027, donc les débits passent par `debit_credit_fifo` direct, voir spec), activité payante « HIIT / Hyrox » `adb6b609-cd2c-405c-bb91-728e05b6a919`, activité gratuite « Running test » `2372024c-34d1-431b-8a48-66162dbd7653`, `late_cancel_hours = 2`. Fixtures : préfixe `d4320000-0000-0000-0000-…`.
+
+## Tâches
+
+- [ ] **1. Banc mono-connexion (rouge)** [security]
+  - Fichiers : `supabase/tests/gym432_cancel_booking_atomic.sql`, `supabase/tests/gym432_run.sh`.
+  - Contenu : un bloc `DO`, fixtures créées DANS la transaction (créneaux à +3 j, +1 h, −1 j, gratuit ; lot dédié `credits_total 10, credits_used 2, expires_at now()+30 j`), conclu par `RAISE EXCEPTION 'RELEVE …'` (méthode GYM-443). Cas de la spec : d (déclencheur de test `BEFORE UPDATE` sur `bookings` qui lève quand le statut passe à `cancelled` sur la réservation de fixture ; appel dans un sous-bloc `BEGIN … EXCEPTION` ; relecture : `credits_used`, statut et `credit_refunded_at` inchangés), e, e', f1 à f6, g (`has_function_privilege` anon, authenticated, service_role ; `prosecdef` ; `proconfig` ; `obj_description`). Contrôle FIFO : le débit tombe sur le lot de fixture.
+  - Lanceur `gym432_run.sh` sur le modèle de `gym411_l1_run.sh` : workdir forcé sur le staging, `BEGIN … ROLLBACK`, option `--avec-migration` qui joue le fichier de la tâche 3 dans la transaction.
+  - Test d'abord : c'est la tâche. Rouge attendu : fonctions absentes (`cancel_booking_atomic`, `refund_booking_credit`, colonne `credit_refunded_at`).
+  - Fini quand : rouge constaté sur le staging, relevé collé dans le compte rendu de tâche, rien ne persiste (registre et tables relus).
+
+- [ ] **2. Harnais de concurrence à deux connexions (rouge)** [security]
+  - Fichiers : `supabase/tests/gym432_concurrence/run.sh`, `fixtures.sql`, `clean.sql`, `check.sql`, et un fichier par session : `a_avant_s1.sql`, `a_avant_s2.sql`, `a_apres_s1.sql`, `a_apres_s2.sql`, idem pour `b`, `c1` (deux ordres), `c2` (deux ordres).
+  - Lanceur zsh, deux `supabase db query --workdir <staging forcé> --linked` lancés en parallèle. Session 1 : `BEGIN`, action, `pg_sleep(3)`, `COMMIT`. Session 2 : démarre 1 s après. Les relevés sont lus par `check.sql` après chaque scénario. Les fixtures sont remises à zéro entre deux scénarios.
+  - « Avant » : rejoue la séquence actuelle de `cancel-booking` (`index.ts:79-181`) en instructions autocommit séparées, valeurs lues gardées en table temporaire de session, `pg_sleep` entre lecture et écriture. Rouge attendu : a = 2 crédits rendus ; b = un débit perdu ; c1, c2 = 2 remboursements.
+  - « Après » : `cancel_booking_atomic` contre lui-même (a), contre `debit_credit_fifo` (b), contre `cancel_slot_atomic` (c1) et contre `mark_attendance_atomic(…, 'excused')` (c2), chacun dans les deux ordres. Rouge avant la tâche 3 (fonction absente). c2 accepte un 40P01 du perdant, noté au relevé.
+  - Garde-fous (exigés par Antoine) :
+    1. avant toute écriture, lecture de la référence du projet visé (fichier `project-ref` du workdir forcé, et `select current_database()` plus une ligne témoin du staging) : arrêt si ce n'est pas `buovgpokubrkejunmauq`. Aucun chemin vers `fcjupgvmjkqztxtwymdb` ;
+    2. fixtures à UUID fixes, créées par `fixtures.sql` (`INSERT`, jamais `UPDATE` d'une ligne existante). `clean.sql` est idempotent et relançable seul (`run.sh --clean`), appelé aussi par `trap`. `check.sql` final compte les lignes restantes sur ces UUID (`bookings`, `time_slots`, `member_credits`, `penalties`) : échec si ce n'est pas 0 ;
+    3. `credits_used` de chaque lot de r2 hors fixture, et nombre de réservations de r2 hors fixture, relevés avant et après : échec s'ils diffèrent après nettoyage.
+  - Aucune nouvelle dépendance.
+  - Fini quand : « avant » rouge sur a, b, c1, c2, relevés collés ; « après » en échec (fonction absente) ; nettoyage vérifié à 0 ligne et lots de r2 inchangés.
+
+- [ ] **3. Migration** [security]
+  - Fichier : `supabase/migrations/20261221120000_gym432_cancel_booking_atomic.sql`.
+  - `ALTER TABLE bookings ADD COLUMN credit_refunded_at timestamptz NULL` (+ COMMENT de colonne). Pas de rattrapage.
+  - `refund_booking_credit(p_booking_id uuid) RETURNS jsonb` : `SELECT … FOR UPDATE` de la réservation. `nothing_to_refund` si `debited_credit_id` est NULL, `already_refunded` si `credit_refunded_at` est posé. Sinon `UPDATE member_credits SET credits_used = credits_used - 1, updated_at = now() WHERE id = debited_credit_id AND member_id = b.member_id AND gym_id = b.gym_id AND credits_used > 0`. Une ligne touchée : `credit_refunded_at = now()`, retour `refunded`. Zéro ligne : `credit_line_missing`, rien n'est posé. Aucune décision d'éligibilité : c'est l'appelant qui décide.
+  - `cancel_booking_atomic(p_booking_id uuid, p_member_id uuid, p_expected_status text) RETURNS jsonb` : contrat de la spec. Lecture sans verrou de `slot_id`, `member_id` (`BOOKING_NOT_FOUND`, `FORBIDDEN` avant tout verrou). Puis `time_slots FOR UPDATE` (`SLOT_NOT_FOUND`), `is_free` (activité filtrée sur la salle du créneau), relecture `bookings FOR UPDATE`, contrôle du statut (`not_cancellable` / `state_changed`). Puis règle tardive (`noshow_rules`, 2 par défaut), `refund_booking_credit` si éligible, passage en `cancelled` (mêmes colonnes qu'aujourd'hui), `reorder_waitlist` sur la branche file.
+  - `debit_credit_fifo` : `CREATE OR REPLACE` depuis le corps DÉPLOYÉ (md5 ci-dessus). Seul ajout : `credit_refunded_at = NULL` dans son `UPDATE bookings`.
+  - Pour les trois fonctions : `SECURITY DEFINER`, `SET search_path = public`, `REVOKE ALL … FROM PUBLIC`, `FROM anon`, `FROM authenticated`, `GRANT EXECUTE … TO service_role`, COMMENT. En-tête : décisions, ordre des verrous, convention du lien, rappel registre GYM-361.
+  - Application sur le STAGING seulement : `supabase db query --workdir <staging forcé> --linked` avec `BEGIN`, fichier, `INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('20261221120000', 'gym432_cancel_booking_atomic')`, `COMMIT`. Jamais `apply_migration` du MCP, jamais `supabase db push`. Registre relu.
+  - Test : bancs des tâches 1 (`--avec-migration` d'abord, puis après application) et 2 (« après »).
+  - Fini quand : banc 1 vert, banc 2 « après » vert sur a, b, c1, c2 (deux ordres), nettoyage à 0 ; md5 après relevés (`debit_credit_fifo` changé, les 7 autres identiques).
+
+- [ ] **4. `cancel-booking` : un seul appel RPC** [security]
+  - Fichiers : `supabase/functions/cancel-booking/logic.ts`, `logic_test.ts`, `index.ts`, `supabase/functions/_shared/rpc_callsites_test.ts`.
+  - `logic.ts` : retirer `runCreditRefund` et `RefundDeps`. Ajouter `buildCancelBookingRpcParams({ bookingId, memberId, expectedStatus })` (`expectedStatus` typé `'confirmed' | 'waitlisted'`, venu de la lecture serveur). Ajouter `decideCancelRpcOutcome(data, error)`, qui applique la table HTTP de la spec (`not_cancellable` → 400 `ALREADY_CANCELLED`, `state_changed` → 409 `BOOKING_STATE_CHANGED`, exceptions connues → même code, le reste → 500 `UPDATE_FAILED`). `decideWaitlistLeave` est retirée si plus appelée. `ownershipError` et `shouldApplyPenalty` sont gardées.
+  - `index.ts` : auth et corps inchangés. Lecture serveur `id, member_id, status` → `ownershipError` → statut hors confirmed/waitlisted → 400 `ALREADY_CANCELLED` → `admin.rpc('cancel_booking_atomic', buildCancelBookingRpcParams(…))` → issue. File : `{ cancelled: true, noshow: null }`, rien d'autre (le `reorder_waitlist` est fait en SQL). Confirmée : sanction (`shouldApplyPenalty` sur `is_late_cancel`, `slot_passed`, `is_free` du RETOUR), `notify_waitlist_for_free_seats`, emails (libellés : `readSlotForBooking` pour le nom de l'activité et le coach, affichage seulement ; `late_cancel_hours` du retour). Supprimer la lecture de `noshow_rules`, le calcul horaire, `readCredit`, `setCreditUsed`, `clearDebitedCredit` et les deux UPDATE. Corriger le commentaire périmé `notify_next_in_waitlist`.
+  - `rpc_callsites_test.ts` : ajouter `cancel_booking_atomic` à `RPCS`, `buildCancelBookingRpcParams(` à `ALLOWED`.
+  - Test d'abord (`logic_test.ts`) : paramètres construits sans champ venu du corps ; chaque ligne de la table HTTP ; `shouldApplyPenalty` alimenté par le retour (gratuit tardif sans pénalité, payant tardif avec) ; plus aucun export `runCreditRefund`.
+  - Fini quand : `cd supabase/functions && deno test --no-check --allow-read` vert, `deno check supabase/functions/cancel-booking/index.ts` sans nouvelle erreur.
+
+- [ ] **5. Types du dashboard** [security]
+  - Fichier : `apps/dashboard/src/types/database.ts`, régénéré depuis le staging (`generate_typescript_types` du MCP sur `buovgpokubrkejunmauq`) après la tâche 3.
+  - Fini quand : diff limité à `credit_refunded_at` et aux deux fonctions (sinon, signaler la dérive avant de committer) ; `cd apps/dashboard && npx tsc --noEmit` vert.
+
+- [ ] **6. Staging : déploiement, double appui réel, recette** [security]
+  - Déployer `cancel-booking` sur `buovgpokubrkejunmauq` seulement, après relecture de la tâche 4.
+  - Script `supabase/tests/gym432_concurrence/http_double_tap.mjs`, sans dépendance. Il lit les identifiants par `node --env-file=apps/dashboard/.env.test` sans les afficher, vérifie que le compte connecté est r2 (booléen), et réutilise les fixtures et garde-fous de la tâche 2 (réservation de fixture de r2 avec `debited_credit_id` sur le lot de fixture). Il envoie deux `cancel-booking` en parallèle et attend un 200 et un 400 `ALREADY_CANCELLED`, avec un seul crédit rendu. **Non déterministe** : 10 passes, toutes vertes exigées. Rouge attendu sur v43 au moins une fois (relevé avant déploiement).
+  - `cd apps/dashboard && npm run test:rls` vert. `/qa gym-432-annulation-atomique` : scénarios 1 à 5 de la spec.
+  - Fini quand : 10/10 passes, `test:rls` vert, recette verte, nettoyage à 0, lots de r2 inchangés, md5 de fin relevés.
+
+## Symétrie (règle 2 de la constitution)
+- **Débit ↔ remboursement** : `debit_credit_fifo` (verrou du lot, `+1`, pose `debited_credit_id`, et désormais `credit_refunded_at = NULL`) ↔ `refund_booking_credit` (verrou de la réservation, `−1` relatif gardé par membre, salle et `> 0`, pose `credit_refunded_at`). Un débit ouvre exactement un droit à remboursement, un remboursement le ferme.
+- **Création ↔ annulation** : `create_booking_atomic` (créneau, puis réservation, puis lot) ↔ `cancel_booking_atomic` (même ordre). Statut contrôlé sous verrou des deux côtés.
+- **Réservation ↔ promotion de file** : `promote_waitlist_atomic` verrouille le créneau, puis la réservation. `cancel_booking_atomic` aussi, et refuse (`state_changed`) une sortie de file devenue confirmée. La promotion ne peut donc pas être annulée par erreur comme « a quitté la file », et une sortie de file ne débite ni ne rembourse.
+
+## Lot 2 (ticket à créer, avec GYM-394) : ce qu'il devra aligner
+1. `cancel_slot_atomic` : rembourser par `refund_booking_credit`. Aujourd'hui, c'est `GREATEST(credits_used - 1, 0)` sans garde membre/salle ni `credit_refunded_at`.
+2. `mark_attendance_atomic` : verrou du créneau EN TÊTE (supprime l'interblocage 40P01 avec `cancel_booking_atomic` et `cancel_slot_atomic`). Excusé : `refund_booking_credit`. Retour d'excusé vers présent ou absent : redébit qui remet `credit_refunded_at` à NULL (aujourd'hui `LEAST(+1, total)` direct).
+3. Réactivations (`create_booking_atomic`, `waitlist_join_atomic`, promotion gratuite ou sous abonnement) : `credit_refunded_at = NULL` avec `debited_credit_id = NULL`.
+4. `_shared/gym-booking-cancel.ts` (GYM-394) : passer par `cancel_booking_atomic` ou une variante gérant, pour un seul chemin d'annulation.
+5. Rattrapage : `credit_refunded_at` sur les réservations annulées dans les délais avec lien, après relecture prod (aucune trace aujourd'hui, `debited_credit_id` était vidé).
+6. `adjust-credits` et les ajustements manuels : relire contre la convention `credit_refunded_at`.
+
+## Corrections QA
+
+## Terminé
