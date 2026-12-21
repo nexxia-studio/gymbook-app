@@ -14,14 +14,14 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
 
 ## Tâches
 
-- [ ] **1. Banc mono-connexion (rouge)** [security]
+- [x] **1. Banc mono-connexion (rouge)** [security]
   - Fichiers : `supabase/tests/gym432_cancel_booking_atomic.sql`, `supabase/tests/gym432_run.sh`.
   - Contenu : un bloc `DO`, fixtures créées DANS la transaction (créneaux à +3 j, +1 h, −1 j, gratuit ; lot dédié `credits_total 10, credits_used 2, expires_at now()+30 j`), conclu par `RAISE EXCEPTION 'RELEVE …'` (méthode GYM-443). Cas de la spec : d (déclencheur de test `BEFORE UPDATE` sur `bookings` qui lève quand le statut passe à `cancelled` sur la réservation de fixture ; appel dans un sous-bloc `BEGIN … EXCEPTION` ; relecture : `credits_used`, statut et `credit_refunded_at` inchangés), e, e', f1 à f6, g (`has_function_privilege` anon, authenticated, service_role ; `prosecdef` ; `proconfig` ; `obj_description`). Contrôle FIFO : le débit tombe sur le lot de fixture.
   - Lanceur `gym432_run.sh` sur le modèle de `gym411_l1_run.sh` : workdir forcé sur le staging, `BEGIN … ROLLBACK`, option `--avec-migration` qui joue le fichier de la tâche 3 dans la transaction.
   - Test d'abord : c'est la tâche. Rouge attendu : fonctions absentes (`cancel_booking_atomic`, `refund_booking_credit`, colonne `credit_refunded_at`).
   - Fini quand : rouge constaté sur le staging, relevé collé dans le compte rendu de tâche, rien ne persiste (registre et tables relus).
 
-- [ ] **2. Harnais de concurrence à deux connexions (rouge)** [security]
+- [x] **2. Harnais de concurrence à deux connexions (rouge)** [security]
   - Fichiers : `supabase/tests/gym432_concurrence/run.sh`, `fixtures.sql`, `clean.sql`, `check.sql`, et un fichier par session : `a_avant_s1.sql`, `a_avant_s2.sql`, `a_apres_s1.sql`, `a_apres_s2.sql`, idem pour `b`, `c1` (deux ordres), `c2` (deux ordres).
   - Lanceur zsh, deux `supabase db query --workdir <staging forcé> --linked` lancés en parallèle. Session 1 : `BEGIN`, action, `pg_sleep(3)`, `COMMIT`. Session 2 : démarre 1 s après. Les relevés sont lus par `check.sql` après chaque scénario. Les fixtures sont remises à zéro entre deux scénarios.
   - « Avant » : rejoue la séquence actuelle de `cancel-booking` (`index.ts:79-181`) en instructions autocommit séparées, valeurs lues gardées en table temporaire de session, `pg_sleep` entre lecture et écriture. Rouge attendu : a = 2 crédits rendus ; b = un débit perdu ; c1, c2 = 2 remboursements.
@@ -33,7 +33,7 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
   - Aucune nouvelle dépendance.
   - Fini quand : « avant » rouge sur a, b, c1, c2, relevés collés ; « après » en échec (fonction absente) ; nettoyage vérifié à 0 ligne et lots de r2 inchangés.
 
-- [ ] **3. Migration** [security]
+- [x] **3. Migration** [security]
   - Fichier : `supabase/migrations/20261221120000_gym432_cancel_booking_atomic.sql`.
   - `ALTER TABLE bookings ADD COLUMN credit_refunded_at timestamptz NULL` (+ COMMENT de colonne). Pas de rattrapage.
   - `refund_booking_credit(p_booking_id uuid) RETURNS jsonb` : `SELECT … FOR UPDATE` de la réservation. `nothing_to_refund` si `debited_credit_id` est NULL, `already_refunded` si `credit_refunded_at` est posé. Sinon `UPDATE member_credits SET credits_used = credits_used - 1, updated_at = now() WHERE id = debited_credit_id AND member_id = b.member_id AND gym_id = b.gym_id AND credits_used > 0`. Une ligne touchée : `credit_refunded_at = now()`, retour `refunded`. Zéro ligne : `credit_line_missing`, rien n'est posé. Aucune décision d'éligibilité : c'est l'appelant qui décide.
@@ -74,6 +74,13 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
 4. `_shared/gym-booking-cancel.ts` (GYM-394) : passer par `cancel_booking_atomic` ou une variante gérant, pour un seul chemin d'annulation.
 5. Rattrapage : `credit_refunded_at` sur les réservations annulées dans les délais avec lien, après relecture prod (aucune trace aujourd'hui, `debited_credit_id` était vidé).
 6. `adjust-credits` et les ajustements manuels : relire contre la convention `credit_refunded_at`.
+
+## Relevé du 21/12 (tâches 1 à 3)
+- Migration appliquée sur le STAGING le 21/12 (script d'application : transaction unique, `lock_timeout` 3 s, md5 avant vérifié, contrôles ACL/surcharges/propriétaire, INSERT `(20261221120000, gym432_cancel_booking_atomic)` au registre). Registre relu. Prod : rien.
+- md5 APRÈS : `debit_credit_fifo` `b9b48aee000ed36502a644d525708b2d` (changé) · `cancel_booking_atomic` `9aefaf5ca7fd6dc670372643e40a8050` · `refund_booking_credit` `5e3efce1f33ce7d277f6908358626992` · les 7 autres identiques aux empreintes AVANT.
+- Banc 1 : 35/35. Banc 2 : sondes OK, 4 « avant » rouges (défauts reproduits), 8 « après » OK (a, b deux ordres, c1 deux ordres, c2 deux ordres, c2_deadlock avec 40P01 réel puis rejeu `not_cancellable`). Nettoyage à 0, lots, réservations et profil de r2 inchangés.
+- Ajouts issus des relectures : garde salle du créneau = salle de la réservation (`SLOT_NOT_FOUND`), cours gratuit débité remboursé (GYM-443), contrat de retour de `refund_booking_credit`.
+- `supabase db lint` : rien sur les fonctions du lot (erreurs préexistantes sur `encrypt_medical` / `decrypt_medical`, hors lot).
 
 ## Corrections QA
 
