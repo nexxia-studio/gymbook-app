@@ -1,12 +1,15 @@
-// GYM-428 — GARDE-FOU DES SITES D'APPEL DE `create_booking_atomic` ET `promote_waitlist_atomic`.
+// GYM-428 — GARDE-FOU DES SITES D'APPEL DE `create_booking_atomic`, `promote_waitlist_atomic` ET `cancel_booking_atomic`.
 //
 //     deno test --allow-read --no-check supabase/functions/_shared/rpc_callsites_test.ts
 //
-// POURQUOI. Ces deux RPC portent `p_expect_free` : c'est lui qui rejoue sous verrou la gratuité
+// POURQUOI. create_booking_atomic et promote_waitlist_atomic portent `p_expect_free` : c'est lui qui rejoue sous verrou la gratuité
 // décidée côté Edge Function. Un site d'appel qui construit ses paramètres à la main peut
 // lever des gardes sans `p_expect_free = true` (ou l'oublier et perdre la protection). Tous
 // les appels passent donc par `buildCreateBookingRpcParams` / `buildPromoteWaitlistRpcParams`
 // (booking-guards.ts), qui lèvent une erreur si une garde est sautée sans expectFree.
+// cancel_booking_atomic (GYM-432) : p_member_id doit venir du JWT et p_expected_status de la lecture
+// serveur, jamais du corps ; `buildCancelBookingRpcParams` (cancel-booking/logic.ts) les fixe, et
+// index.ts doit l'appeler à côté de la RPC.
 //
 // CE TEST échoue si le nom d'une de ces RPC apparaît, en littéral de chaîne, dans un fichier
 // source (hors tests) qui n'est pas dans la liste blanche ci-dessous, ou si un site autorisé
@@ -27,6 +30,7 @@
 //   admin-book-member/index.ts   create_booking_atomic   (params = adminRpcParams, dans admin-book-member/logic.ts)
 //   mark-attendance/index.ts     create_booking_atomic   (params construits par runWalkin, mark-attendance/logic.ts)
 //   confirm-waitlist/index.ts    promote_waitlist_atomic (params construits par decidePromotion, confirm-waitlist/logic.ts)
+//   cancel-booking/index.ts      cancel_booking_atomic   (params construits par buildCancelBookingRpcParams, appelé dans index.ts ; GYM-432)
 function eq(actual: unknown, expected: unknown): void {
   const a = JSON.stringify(actual)
   const e = JSON.stringify(expected)
@@ -35,13 +39,14 @@ function eq(actual: unknown, expected: unknown): void {
 
 const FUNCTIONS_DIR = new URL('..', import.meta.url)
 
-const RPCS = ['create_booking_atomic', 'promote_waitlist_atomic'] as const
+const RPCS = ['create_booking_atomic', 'promote_waitlist_atomic', 'cancel_booking_atomic'] as const
 
 const ALLOWED: Record<string, { rpc: typeof RPCS[number]; builderIn: string; builder: string }> = {
   'create-booking/logic.ts': { rpc: 'create_booking_atomic', builderIn: 'create-booking/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'admin-book-member/index.ts': { rpc: 'create_booking_atomic', builderIn: 'admin-book-member/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'mark-attendance/index.ts': { rpc: 'create_booking_atomic', builderIn: 'mark-attendance/logic.ts', builder: 'buildCreateBookingRpcParams(' },
   'confirm-waitlist/index.ts': { rpc: 'promote_waitlist_atomic', builderIn: 'confirm-waitlist/logic.ts', builder: 'buildPromoteWaitlistRpcParams(' },
+  'cancel-booking/index.ts': { rpc: 'cancel_booking_atomic', builderIn: 'cancel-booking/index.ts', builder: 'buildCancelBookingRpcParams(' },
 }
 
 async function sources(dir: URL, prefix = ''): Promise<string[]> {
@@ -117,7 +122,7 @@ Deno.test('forme typée .rpc<T>( détectée, objet littéral compris', () => {
   eq([...("await admin.rpc('create_booking_atomic', params)").matchAll(re())].length, 1)
 })
 
-Deno.test('create_booking_atomic et promote_waitlist_atomic : appelées seulement depuis la liste blanche', async () => {
+Deno.test('create_booking_atomic, promote_waitlist_atomic et cancel_booking_atomic : appelées seulement depuis la liste blanche', async () => {
   const trouves: string[] = []
   for (const file of await sources(FUNCTIONS_DIR)) {
     const text = await read(file)

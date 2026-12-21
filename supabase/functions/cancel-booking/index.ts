@@ -4,9 +4,18 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
-// GYM-428 — « gratuit » lu côté serveur sur l'activité du créneau ; décisions dans logic.ts.
+// GYM-432 — lecture du créneau pour les LIBELLÉS seulement (activité, coach) ; la gratuité, le délai
+// tardif et la salle viennent du retour de cancel_booking_atomic ; décisions dans logic.ts.
 import { readSlotForBooking } from '../_shared/booking-guards.ts'
-import { decideWaitlistLeave, ownershipError, runCreditRefund, shouldApplyPenalty } from './logic.ts'
+import {
+  buildCancelBookingRpcParams,
+  callCancelWithDeadlockRetry,
+  decideCancelRpcOutcome,
+  missingContractFields,
+  ownershipError,
+  refundAnomaly,
+  shouldApplyPenalty,
+} from './logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -75,123 +84,74 @@ Deno.serve(async (req) => {
 
     console.log('[cancel-booking] Starting for booking:', bookingId, 'user:', user.id)
 
-    // 2. Get booking
+    // 2. Lecture serveur SANS verrou : propriétaire et statut. Le statut part en `p_expected_status`
+    //    (jamais le corps de la requête) ; la fonction SQL le rejoue sous verrou.
     const { data: booking, error: bookingError } = await admin
       .from('bookings')
-      .select('id, member_id, slot_id, gym_id, status, debited_credit_id')
+      .select('id, member_id, status')
       .eq('id', bookingId)
       .single()
 
     console.log('[cancel-booking] Booking found:', booking?.id, booking?.status, 'member_id:', booking?.member_id)
     if (bookingError) console.log('[cancel-booking] Booking query error:', bookingError)
 
-    // GYM-428 — identité AVANT toute décision liée à la gratuité (lue plus bas, avec le créneau).
+    // GYM-428 — identité AVANT toute décision.
     const denied = ownershipError(booking, user.id)
     if (denied) {
       if (denied.status === 403) console.log('[cancel-booking] FORBIDDEN — booking.member_id', booking?.member_id, '!== user.id', user.id)
       return errorResponse(denied.status, denied.message, denied.code)
     }
     if (!booking) return errorResponse(404, 'Réservation introuvable', 'BOOKING_NOT_FOUND')
-    if (!['confirmed', 'waitlisted'].includes(booking.status)) {
+    if (booking.status !== 'confirmed' && booking.status !== 'waitlisted') {
       return errorResponse(400, 'Réservation non annulable', 'ALREADY_CANCELLED')
     }
 
-    // GYM-238 — identité de la salle, lue UNE fois : cette fonction peut envoyer jusqu'à
-    // deux emails (l'annulation, et l'avertissement ou la suspension qui l'accompagne).
-    const gym = await loadGymBranding(admin, booking.gym_id as string)
+    // 3. GYM-432 — UN appel : remboursement, passage en 'cancelled' et sortie de file dans la même
+    //    transaction (créneau, réservation, lot). Délai tardif, créneau passé, gratuité et salle sont
+    //    décidés en base. 40P01 (interblocage rare avec un pointage) : relance unique.
+    const rpc = await callCancelWithDeadlockRetry(async () => {
+      const { data, error } = await admin.rpc('cancel_booking_atomic', buildCancelBookingRpcParams({
+        bookingId,
+        memberId: user.id,
+        expectedStatus: booking.status,
+      }))
+      return { data, error: error ? { code: error.code, message: error.message } : null }
+    }, () => console.warn('[cancel-booking] 40P01 (interblocage), appel rejoué une fois:', JSON.stringify({ booking_id: bookingId })))
+    if (rpc.error) console.error('[cancel-booking] cancel_booking_atomic failed:', JSON.stringify({ booking_id: bookingId, code: rpc.error.code, message: rpc.error.message }))
 
-    const wasWaitlisted = booking.status === 'waitlisted'
+    const missing = missingContractFields(rpc.data)
+    if (missing.length) console.error('[cancel-booking] retour cancelled incomplet:', JSON.stringify({ booking_id: bookingId, missing }))
 
-    // 3. Get slot
-    // GYM-428 — `isFree` : activité du créneau filtrée sur la salle du créneau, lue côté serveur.
-    // Créneau ou activité illisible/absente/d'une autre salle = payant (comportement d'avant).
-    const { slot, isFree } = await readSlotForBooking(admin, booking.slot_id, 'starts_at, ends_at, activities(name), coaches(name)')
-    if (!slot) return errorResponse(404, 'Créneau introuvable', 'SLOT_NOT_FOUND')
+    const outcome = decideCancelRpcOutcome(rpc.data, rpc.error)
+    if (outcome.kind === 'respond') return errorResponse(outcome.status, outcome.message, outcome.code)
 
-    // 4. Calculate late cancel (only meaningful for confirmed bookings)
-    //
-    // GYM-218 — le délai était FIGÉ à 2 h. Il est désormais lu dans noshow_rules du gym :
-    // « S'il décide de réduire à 1 h, ça doit être pris en compte » (Antoine, 06/08).
-    // La colonne late_cancel_hours existait depuis l'origine et n'était lue NULLE PART
-    // (GYM-198). Repli sur le DEFAULT du schéma (2) si la salle n'a pas de ligne — donc
-    // comportement inchangé pour toute salle qui n'a rien configuré.
-    const { data: rules } = await admin
-      .from('noshow_rules')
-      .select('late_cancel_hours')
-      .eq('gym_id', booking.gym_id)
-      .maybeSingle()
+    const anomaly = refundAnomaly({ refundResult: outcome.refundResult, bookingId, gymId: outcome.gymId })
+    if (anomaly) console.error(anomaly)
 
-    // `?? 2` couvre les deux cas : pas de ligne, et ligne avec la colonne à NULL.
-    const lateCancelHours = rules?.late_cancel_hours ?? 2
-
-    const now = new Date()
-    const slotStart = new Date(slot.starts_at)
-    const hoursUntil = (slotStart.getTime() - now.getTime()) / (1000 * 60 * 60)
-    const isLateCancellation = !wasWaitlisted && hoursUntil < lateCancelHours && hoursUntil > 0
-    const isSlotPassed = slotStart < now
-
-    // ============================================================
-    // GYM-443 — Remboursement crédit : règle unique (voir logic.ts). Un crédit est rendu SI ET
-    // SEULEMENT SI bookings.debited_credit_id est renseigné et l'annulation éligible (ni
-    // waitlisted, ni tardive < late_cancel_hours, ni cours passé). Aucune lecture d'abonnement.
-    // Alignée sur cancel_slot_atomic et mark_attendance_atomic (excusé).
-    // ============================================================
-    await runCreditRefund({ booking, isFree, wasWaitlisted, isLateCancellation, isSlotPassed }, {
-      readCredit: async (id) => {
-        const { data } = await admin.from('member_credits').select('id, credits_used').eq('id', id).maybeSingle()
-        return data
-      },
-      setCreditUsed: async (id, creditsUsed) => {
-        await admin.from('member_credits').update({ credits_used: creditsUsed, updated_at: new Date().toISOString() }).eq('id', id)
-      },
-      clearDebitedCredit: async () => {
-        await admin.from('bookings').update({ debited_credit_id: null }).eq('id', bookingId)
-      },
-    })
-    // ============================================================
-
-    // 5a. Waitlist cancellation — simple path: cancel + reorder, no penalty, no promotion
-    if (wasWaitlisted) {
-      // GYM-428 — gardé par status = 'waitlisted' : si la réservation a été promue entre-temps,
-      // 0 ligne touchée, on ne l'annule pas comme « a quitté la liste » (409, le membre réessaie).
-      const { data: wlRows, error: wlErr } = await admin.from('bookings').update({
-        status: 'cancelled',
-        cancelled_at: now.toISOString(),
-        cancel_reason: 'member_left_waitlist',
-        waitlist_position: null,
-        waitlist_notified_at: null,
-        waitlist_confirmation_deadline: null,
-      }).eq('id', bookingId).eq('status', 'waitlisted').select('id')
-
-      if (wlErr) console.log('[cancel-booking] Waitlist update error:', wlErr)
-      const leave = decideWaitlistLeave({ updatedRows: wlRows?.length ?? 0, error: wlErr ? { message: wlErr.message } : null })
-      if (leave.kind === 'respond') return errorResponse(leave.status, leave.message, leave.code)
-
-      await admin.rpc('reorder_waitlist', { p_slot_id: booking.slot_id })
-
+    // 5a. Sortie de file : annulée, file renumérotée par la fonction SQL ; ni pénalité, ni email.
+    if (outcome.wasWaitlisted) {
       console.log('[cancel-booking] Waitlist cancelled + reordered')
       return jsonResponse({ cancelled: true, noshow: null })
     }
 
-    // 5b. Confirmed cancellation (trigger trg_update_bookings_count maintains time_slots counts)
-    const { error: updateErr } = await admin.from('bookings').update({
-      status: 'cancelled',
-      cancelled_at: now.toISOString(),
-      is_late_cancel: isLateCancellation,
-    }).eq('id', bookingId)
+    // 5b. Annulation confirmée (le déclencheur trg_update_bookings_count tient les compteurs du créneau).
+    const isLateCancellation = outcome.isLateCancel
+    const lateCancelHours = outcome.lateCancelHours
+    const slotStart = new Date(outcome.startsAt)
 
-    if (updateErr) {
-      console.log('[cancel-booking] Update error:', updateErr)
-      return errorResponse(500, updateErr.message, 'UPDATE_FAILED')
-    }
+    // GYM-238 — identité de la salle, lue UNE fois : jusqu'à deux emails.
+    const gym = await loadGymBranding(admin, outcome.gymId)
+
+    // Libellés seulement (activité, coach) : une lecture illisible donne le repli 'Cours', jamais un échec.
+    const { slot } = await readSlotForBooking(admin, outcome.slotId, 'activities(name), coaches(name)')
 
     // Les embeds to-one sont typés en TABLEAU par le client généré alors que PostgREST
     // renvoie un objet : le cast direct ne compilait pas — `deno check` échouait sur ces
     // deux lignes AVANT ce lot. On tolère les deux formes, comme partout ailleurs.
     const embedOne = <T,>(v: unknown): T | null =>
       Array.isArray(v) ? ((v[0] as T | undefined) ?? null) : ((v as T | null) ?? null)
-    const activityName = embedOne<{ name: string }>(slot.activities)?.name ?? 'Cours'
-    const coachName = embedOne<{ name: string }>(slot.coaches)?.name ?? ''
+    const activityName = embedOne<{ name: string }>(slot?.activities)?.name ?? 'Cours'
+    const coachName = embedOne<{ name: string }>(slot?.coaches)?.name ?? ''
     // GYM-229 — pas de coach, pas de ligne. Une activité en accès libre (Open Gym) n'en a
     // aucun : un libellé « Coach » suivi d'un blanc n'informe de rien et se lit comme une
     // donnée manquante. Le bloc entier disparaît, libellé compris.
@@ -221,7 +181,7 @@ Deno.serve(async (req) => {
     //    La fonction est atomique : compteur, pénalité et suspension dans une seule
     //    transaction, là où ce bloc faisait trois écritures séparées.
     // GYM-428 (Q2) — jamais de pénalité sur un cours gratuit ; `is_late_cancel` reste fidèle aux faits.
-    const penaltyApplies = !!profile && shouldApplyPenalty({ isLateCancellation, isSlotPassed, hasProfile: true, isFree })
+    const penaltyApplies = !!profile && shouldApplyPenalty({ isLateCancellation, isSlotPassed: outcome.slotPassed, hasProfile: true, isFree: outcome.isFree })
     if (profile && penaltyApplies) {
       const { data: penalty, error: penaltyError } = await admin.rpc('apply_noshow_penalty', {
         p_member_id: user.id,
@@ -281,35 +241,18 @@ Deno.serve(async (req) => {
     }
 
     // ═══ 8. GYM-281 — NOTIFIER AUTANT DE MEMBRES QU'IL Y A DE PLACES ═══════════════
-    //
-    // 🔴 CE QUE FAISAIT CE BLOC, ET POURQUOI UN SEUL MEMBRE ÉTAIT PRÉVENU :
-    // il lisait le premier de la file avec
-    //     .eq('status','waitlisted').order('waitlist_position').limit(1)
-    // SANS filtrer `waitlist_notified_at`. La MÊME personne était donc re-notifiée à
-    // chaque annulation, sa fenêtre de confirmation repoussée à chaque fois, et le
-    // curseur n'avançait jamais. Mesuré au test de charge GYM-217 : 7 places libérées,
-    // 8 membres en attente, 1 seul notifié.
-    //
-    // Toute cette logique est remplacée par UN appel. Ce n'est pas un déplacement de
-    // code : la fonction SQL calcule le nombre de places RÉELLEMENT libres
-    // (capacité − confirmés − fenêtres encore ouvertes), prend le verrou du créneau, et
-    // délègue chaque notification à `notify_next_in_waitlist` — la brique qui existait
-    // déjà, qui filtre bien `waitlist_notified_at IS NULL`, et dont `confirm-waitlist`
-    // et le cron d'expiration se servent depuis GYM-108.
-    //
-    // ⚠️ L'ENVOI PASSE DÉSORMAIS PAR LE VAULT (notify_waitlist_url +
-    // internal_functions_secret), et non plus par un fetch avec la variable
-    // d'environnement. Les deux secrets sont présents — vérifié sur staging avant
-    // d'écrire — et c'est déjà le chemin qu'empruntent confirm-waitlist et le cron.
-    //
-    // Best-effort, comme le bloc qu'il remplace : une notification manquée ne doit pas
-    // faire échouer une annulation déjà écrite en base.
+    // UN appel à notify_waitlist_for_free_seats : la fonction SQL calcule les places RÉELLEMENT
+    // libres (capacité − confirmés − fenêtres ouvertes), prend le verrou du créneau et délègue chaque
+    // notification à notify_next_in_waitlist (filtre waitlist_notified_at IS NULL ; même brique que
+    // confirm-waitlist et le cron expire_waitlist_confirmations). L'envoi passe par le Vault.
+    // Appelé APRÈS la transaction cancel_booking_atomic, sur le chemin confirmé seulement : une sortie
+    // de file ne libère aucune place. Best-effort : une notification manquée ne défait pas l'annulation.
     const { data: notifyResult, error: notifyError } = await admin
-      .rpc('notify_waitlist_for_free_seats', { p_slot_id: booking.slot_id })
+      .rpc('notify_waitlist_for_free_seats', { p_slot_id: outcome.slotId })
 
     if (notifyError) {
       console.error('[cancel-booking] notify_waitlist_for_free_seats failed (non-blocking):',
-        JSON.stringify({ slot_id: booking.slot_id, message: notifyError.message }))
+        JSON.stringify({ slot_id: outcome.slotId, message: notifyError.message }))
     } else {
       console.log('[cancel-booking] waitlist notified:', JSON.stringify(notifyResult))
     }
@@ -331,6 +274,6 @@ Deno.serve(async (req) => {
     return jsonResponse({ cancelled: true, noshow: noshowResult })
   } catch (err) {
     console.error('[cancel-booking] Uncaught error:', err)
-    return errorResponse(500, (err as Error).message ?? 'Erreur interne', 'INTERNAL_ERROR')
+    return errorResponse(500, 'Erreur interne', 'INTERNAL_ERROR')
   }
 })
