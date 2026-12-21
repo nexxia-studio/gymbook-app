@@ -17,6 +17,7 @@ function eq(actual: unknown, expected: unknown, msg = ''): void {
 }
 
 const FUTUR = '2999-01-01T10:00:00Z'
+const FUTUR_FIN = '2999-01-01T11:00:00Z'
 const PASSE = '2000-01-01T10:00:00Z'
 
 interface Scenario {
@@ -35,15 +36,16 @@ interface Scenario {
 
 function lancer(s: Scenario) {
   const appels: string[] = []
+  const droitsArgs: unknown[][] = []
   const slot = s.slot === undefined
-    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, activities: { requires_coach: s.requiresCoach ?? true } }
+    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, ends_at: FUTUR_FIN, activities: { requires_coach: s.requiresCoach ?? true } }
     : s.slot
   const deps: BookingDeps = {
     readSlot: () => { appels.push('readSlot'); return Promise.resolve({ slot, isFree: s.isFree ?? false }) },
     findExisting: () => { appels.push('findExisting'); return Promise.resolve(s.existing ?? null) },
     getMaxActiveBookings: () => { appels.push('getMax'); return Promise.resolve(s.max ?? null) },
     countFutureConfirmed: () => { appels.push('countFuture'); return Promise.resolve(s.futur ?? 0) },
-    hasAccessRights: () => { appels.push('hasRights'); return Promise.resolve(s.abonnement ?? false) },
+    hasAccessRights: (g, at) => { appels.push('hasRights'); droitsArgs.push([g, at]); return Promise.resolve(s.abonnement ?? false) },
     hasAvailableCredits: () => { appels.push('hasCredits'); return Promise.resolve(s.credits ?? false) },
   }
   const profile = {
@@ -51,7 +53,7 @@ function lancer(s: Scenario) {
     suspended_until: s.suspendu ? FUTUR : null,
     phone: s.phone === undefined ? '0470000000' : s.phone,
   }
-  return evaluateBookingGuards({ profile, now: new Date('2026-12-16T10:00:00Z') }, deps).then((d) => ({ d, appels }))
+  return evaluateBookingGuards({ profile, now: new Date('2026-12-16T10:00:00Z') }, deps).then((d) => ({ d, appels, droitsArgs }))
 }
 
 function refus(d: Awaited<ReturnType<typeof lancer>>['d']) {
@@ -278,4 +280,15 @@ Deno.test('not_free via bookViaRpc : 409, waitlist non appelée', async () => {
   eq(appels, ['create_booking_atomic'])
   if (r.kind !== 'refuse') throw new Error('refus attendu')
   eq(r.status, 409)
+})
+
+// GYM-443 — les droits se lisent POUR LE CRÉNEAU DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement { starts_at, ends_at } du créneau', async () => {
+  const { droitsArgs } = await lancer({ credits: true })
+  eq(droitsArgs, [['g1', { starts_at: FUTUR, ends_at: FUTUR_FIN }]])
+})
+
+Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {
+  const { droitsArgs } = await lancer({ isFree: true })
+  eq(droitsArgs, [])
 })

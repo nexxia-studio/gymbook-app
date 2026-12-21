@@ -31,6 +31,7 @@
 | Haute | Suppression de compte différée pendant un engagement | GYM-402 |
 | Voir Linear | `bookings.subscription_id` jamais rempli par create-booking pour les abonnés (300 cas en prod, tous couverts par un abonnement actif) | GYM-444 |
 | Voir Linear | `deno.lock` ignoré au déploiement des fonctions (le CLI ne lit pas `deno.json` racine ; dépendances transitives résolues par plage) | GYM-446 |
+| Basse | Durcissement facultatif GYM-443 (F2) : `FOR SHARE` sur les lignes `member_subscriptions` lues par `create_booking_atomic` et `promote_waitlist_atomic`, pour fermer la fenêtre avec `admin-stop-subscription` (non exploitable par un membre) | pas de ticket |
 | Moyenne | `.env.test.example` à compléter (STAGING_MEMBER_CLONE_*, STAGING_MEMBER2_CLONE_*) | GYM-430 |
 | Moyenne | Reports GYM-318 (401 X-Internal-Secret du cron), GYM-411 (erreurs détaillées, `deleted_at`, `requireGymAdmin`) | Linear |
 

@@ -17,6 +17,7 @@ function eq(actual: unknown, expected: unknown, msg = ''): void {
 }
 
 const FUTUR = '2999-01-01T10:00:00Z'
+const FUTUR_FIN = '2999-01-01T11:00:00Z'
 const PASSE = '2000-01-01T10:00:00Z'
 
 interface Scenario {
@@ -35,8 +36,9 @@ interface Scenario {
 
 function lancer(s: Scenario) {
   const appels: string[] = []
+  const droitsArgs: unknown[][] = []
   const slot = s.slot === undefined
-    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, activities: { requires_coach: s.requiresCoach ?? true } }
+    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: FUTUR, ends_at: FUTUR_FIN, activities: { requires_coach: s.requiresCoach ?? true } }
     : s.slot
   const member = s.member === undefined
     ? {
@@ -50,11 +52,11 @@ function lancer(s: Scenario) {
     findExisting: () => { appels.push('findExisting'); return Promise.resolve(s.existing ?? null) },
     getMaxActiveBookings: () => { appels.push('getMax'); return Promise.resolve(s.max ?? null) },
     countFutureConfirmed: () => { appels.push('countFuture'); return Promise.resolve(s.futur ?? 0) },
-    hasAccessRights: () => { appels.push('hasRights'); return Promise.resolve(s.abonnement ?? false) },
+    hasAccessRights: (g, at) => { appels.push('hasRights'); droitsArgs.push([g, at]); return Promise.resolve(s.abonnement ?? false) },
     hasAvailableCredits: () => { appels.push('hasCredits'); return Promise.resolve(s.credits ?? false) },
   }
   return evaluateAdminBookingGuards({ gymId: 'g1', member, now: new Date('2026-12-16T10:00:00Z') }, deps)
-    .then((d) => ({ d, appels }))
+    .then((d) => ({ d, appels, droitsArgs }))
 }
 
 function refus(d: Awaited<ReturnType<typeof lancer>>['d']) {
@@ -247,4 +249,15 @@ Deno.test('payant, membre suspendu et créneau d\'une autre salle : WRONG_GYM', 
 Deno.test('payant, membre suspendu et créneau annulé : toujours SUSPENDED', async () => {
   const annule = { id: 's1', gym_id: 'g1', status: 'cancelled', starts_at: FUTUR, activities: {} }
   eq(refus((await lancer({ suspendu: true, slot: annule })).d).body.code, 'SUSPENDED')
+})
+
+// GYM-443 — les droits se lisent POUR LE CRÉNEAU DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement { starts_at, ends_at } du créneau', async () => {
+  const { droitsArgs } = await lancer({ credits: true })
+  eq(droitsArgs, [['g1', { starts_at: FUTUR, ends_at: FUTUR_FIN }]])
+})
+
+Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {
+  const { droitsArgs } = await lancer({ isFree: true })
+  eq(droitsArgs, [])
 })

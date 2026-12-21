@@ -30,13 +30,14 @@ interface Scenario {
 async function lancer(s: Scenario) {
   const appels: string[] = []
   const rpcs: Record<string, unknown>[] = []
+  const droitsArgs: unknown[] = []
   const slot = s.slot === undefined
-    ? { id: 's1', gym_id: 'g1', status: 'open', ends_at: '2026-12-16T11:00:00Z' }
+    ? { id: 's1', gym_id: 'g1', status: 'open', starts_at: '2026-12-16T10:00:00Z', ends_at: '2026-12-16T11:00:00Z' }
     : s.slot
   const deps: WalkinDeps = {
     readSlot: () => { appels.push('readSlot'); return Promise.resolve({ slot, isFree: s.isFree ?? false }) },
     findExisting: () => { appels.push('findExisting'); return Promise.resolve(s.existing ?? null) },
-    hasAccessRights: () => { appels.push('hasRights'); return Promise.resolve(s.abonnement ?? false) },
+    hasAccessRights: (slot) => { appels.push('hasRights'); droitsArgs.push(slot); return Promise.resolve(s.abonnement ?? false) },
     createBooking: (p) => {
       appels.push('create'); rpcs.push(p)
       return Promise.resolve(s.create ?? { data: { status: 'confirmed', booking_id: 'b1' }, error: null })
@@ -45,7 +46,7 @@ async function lancer(s: Scenario) {
   }
   const member = s.member === undefined ? { gym_id: 'g1', role: 'member', deleted_at: null } : s.member
   const r = await runWalkin({ gymId: 'g1', memberId: 'm1', slotId: 's1', member, now: NOW }, deps)
-  return { r, appels, rpcs }
+  return { r, appels, rpcs, droitsArgs }
 }
 
 Deno.test('gratuit, membre sans droits : réservé et pointé, p_expect_free vrai, droits non lus', async () => {
@@ -204,4 +205,15 @@ Deno.test('compte supprimé avec une réservation déjà pointée : refus avant 
   })
   eq(r.status, 409)
   assert(!appels.some((a) => a.startsWith('mark:')), 'aucun re-pointage')
+})
+
+// GYM-443 — les droits se lisent POUR LE CRÉNEAU DU COURS, pas maintenant.
+Deno.test('GYM-443 : hasAccessRights reçoit exactement { starts_at, ends_at } du créneau', async () => {
+  const { droitsArgs } = await lancer({ abonnement: true })
+  eq(droitsArgs, [{ starts_at: '2026-12-16T10:00:00Z', ends_at: '2026-12-16T11:00:00Z' }])
+})
+
+Deno.test('GYM-443 : cours gratuit, hasAccessRights jamais appelé', async () => {
+  const { droitsArgs } = await lancer({ isFree: true })
+  eq(droitsArgs, [])
 })

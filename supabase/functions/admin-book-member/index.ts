@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
       },
       getMaxActiveBookings: (g) => getMaxActiveBookings(admin, g),
       countFutureConfirmed: () => countFutureConfirmedBookings(admin, memberId),
-      hasAccessRights: (g) => hasAccessRights(admin, memberId, g),
+      hasAccessRights: (g, slot) => hasAccessRights(admin, memberId, g, slot),
       hasAvailableCredits: (g) => hasAvailableCredits(admin, memberId, g),
     })
     if (decision.kind === 'refuse') return jsonResponse(decision.body, decision.status)
