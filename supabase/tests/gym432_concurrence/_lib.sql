@@ -87,3 +87,20 @@ BEGIN
     RAISE EXCEPTION 'MARQUEUR 43200001 DEJA PRIS par une autre connexion : arret';
   END IF;
 END $f$;
+
+-- Tenue du verrou de S1 (scénarios « après » à une attente) : S1 garde ses verrous jusqu'à voir un autre pid BLOQUÉ par le sien
+-- (pg_blocking_pids sur pg_locks, lecture vivante : pg_stat_activity est figé pendant une transaction), puis encore p_apres secondes
+-- (de quoi mesurer d2 >= 1,5 s sans dépendre du retard de démarrage de S2). Au-delà de p_max secondes : rend un texte « S2 JAMAIS BLOQUE »
+-- (le scénario sort KO sur d2). Les scénarios d'interblocage n'utilisent pas cette fonction.
+CREATE FUNCTION pg_temp.g_tenir(p_apres float8, p_max float8) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_t0 timestamptz := clock_timestamp(); v_vu boolean := false;
+BEGIN
+  LOOP
+    SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND l.pid <> pg_backend_pid() AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))) INTO v_vu;
+    EXIT WHEN v_vu OR clock_timestamp() - v_t0 > make_interval(secs => p_max);
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  IF NOT v_vu THEN RETURN 'S2 JAMAIS BLOQUE apres ' || p_max || ' s'; END IF;
+  PERFORM pg_sleep(p_apres);
+  RETURN 'S2 bloque par S1 vu apres ' || round(extract(epoch FROM clock_timestamp() - v_t0)::numeric, 2) || ' s, verrou tenu ' || p_apres || ' s de plus';
+END $f$;
