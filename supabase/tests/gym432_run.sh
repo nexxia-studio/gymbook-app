@@ -29,8 +29,8 @@ fi
 [[ -f $BANC ]] || { print -u2 "banc absent : $BANC"; exit 2; }
 if (( AVEC_MIG )); then
   [[ -f $MIG ]] || { print -u2 "migration absente : $MIG (l'option --avec-migration exige le fichier de la tâche 3)"; exit 2; }
-  if grep -qiE '^[[:space:]]*(begin|commit|rollback)[[:space:]]*;' "$MIG"; then
-    print -u2 "la migration contient BEGIN/COMMIT/ROLLBACK : refus (le banc doit garder la main sur la transaction)."; exit 2
+  if grep -qiE '(^|[^[:alnum:]_])(start[[:space:]]+transaction|begin[[:space:]]+(work|transaction)|(commit|rollback)([[:space:]]+(work|transaction))?)[[:space:]]*;' "$MIG"; then
+    print -u2 "la migration contient START TRANSACTION / BEGIN WORK|TRANSACTION / COMMIT / ROLLBACK : refus (le banc doit garder la main sur la transaction)."; exit 2
   fi
 fi
 FILES=("$BANC"); (( AVEC_MIG )) && FILES+=("$MIG")
@@ -58,11 +58,9 @@ SQL="$WD/banc.sql"
 OUT=$(supabase db query --workdir "$WD" --linked --agent=no -o json -f "$SQL" 2>&1) || true
 print -r -- "$OUT" | node -e '
 const t = require("fs").readFileSync(0, "utf8");
-const i = t.indexOf("RELEVE ");
-if (i < 0) { console.error("Pas de relevé. Sortie brute :\n" + t); process.exit(3); }
-let j = t.indexOf("{", i), d = 0, k = j;
-for (; k < t.length; k++) { if (t[k] === "{") d++; else if (t[k] === "}") { d--; if (d === 0) break; } }
-const r = JSON.parse(t.slice(j, k + 1).replace(/\\"/g, "\""));
+const m = t.match(/RELEVE ([A-Za-z0-9+\/=]+)/);
+if (!m) { console.error("Pas de relevé. Sortie brute :\n" + t); process.exit(3); }
+const r = JSON.parse(Buffer.from(m[1], "base64").toString("utf8"));
 console.log("RELEVE " + JSON.stringify(r));
 console.log("");
 for (const c of r.releve) console.log((c.ok ? "OK " : "KO ") + c.cas + "\n     attendu: " + c.attendu + "\n     obtenu : " + c.obtenu);
