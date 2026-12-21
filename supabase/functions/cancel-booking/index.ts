@@ -274,6 +274,6 @@ Deno.serve(async (req) => {
     return jsonResponse({ cancelled: true, noshow: noshowResult })
   } catch (err) {
     console.error('[cancel-booking] Uncaught error:', err)
-    return errorResponse(500, (err as Error).message ?? 'Erreur interne', 'INTERNAL_ERROR')
+    return errorResponse(500, 'Erreur interne', 'INTERNAL_ERROR')
   }
 })
