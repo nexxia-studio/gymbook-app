@@ -11,6 +11,7 @@ PASSES=10; ENVF=""
 while (( $# )); do
   case "$1" in
     --passes) shift; [[ ${1:-} == <1-> ]] || { print -u2 "--passes attend un entier >= 1"; exit 2 }; PASSES=$1 ;;
+    -*) print -u2 "option inconnue : $1 (acceptées : --passes N, chemin du fichier d'identifiants)"; exit 2 ;;
     *) ENVF=$1 ;;
   esac
   shift
@@ -21,7 +22,7 @@ done
 if [[ -n ${SUPABASE_PROJECT_ID:-} && $SUPABASE_PROJECT_ID != $STAGING_REF ]]; then print -u2 "SUPABASE_PROJECT_ID hors staging : arrêt."; exit 2; fi
 if grep -q "$PROD_REF" $DIR/*.sql $DIR/http_double_tap.mjs; then print -u2 "référence de la prod trouvée dans les fichiers à jouer : arrêt."; exit 2; fi
 WD=$(mktemp -d); mkdir -p "$WD/supabase/.temp"; print -n $STAGING_REF > "$WD/supabase/.temp/project-ref"
-TMP=${TMPDIR:-/private/tmp}; TMP=${TMP%/}; LOCKDIR="$TMP/gym432_concurrence.lock"; REF="$TMP/gym432_concurrence_avant.json"
+TMP=/private/tmp; LOCKDIR="$TMP/gym432_concurrence.lock"; REF="$TMP/gym432_concurrence_avant.json"
 dbq() { supabase db query --workdir "$WD" --linked --agent=no -o json -f "$1" 2>&1; }
 json1() { node -e 'const t=require("fs").readFileSync(0,"utf8");const a=t.indexOf("["),b=t.lastIndexOf("]");if(a<0||b<a){console.error(t);process.exit(3)}console.log(JSON.stringify(JSON.parse(t.slice(a,b+1))[0][process.argv[1]]))' "$1"; }
 ECRIT=0; FINI=0; LOCK=0; AVANT=""
@@ -51,7 +52,7 @@ sortie() {
   rm -r "$WD" 2>/dev/null; exit $rc
 }
 trap sortie EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
-if mkdir "$LOCKDIR" 2>/dev/null; then LOCK=1; else print -u2 "un autre lancement est en cours ($LOCKDIR) : arrêt."; exit 2; fi
+if mkdir "$LOCKDIR" 2>/dev/null; then LOCK=1; else print -u2 "un autre lancement est en cours (dossier $LOCKDIR). S'il n'y en a aucun, supprimer ce dossier (rmdir) : arrêt."; exit 2; fi
 RAW=$(dbq "$DIR/check.sql") || true
 COURANT=$(print -r -- "$RAW" | json1 releve) || { print -u2 "relevé initial illisible"; exit 2 }
 print -r -- "$COURANT" | node -e '

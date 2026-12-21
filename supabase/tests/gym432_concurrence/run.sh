@@ -89,7 +89,7 @@ NETTOYE_FINAL=0
 LOCK_PRIS=0
 BG_PIDS=()   # pid de S1, S2 et du moniteur du scénario en cours (hors de jouer, pour que le trap puisse les arrêter)
 # Verrou local (un seul run.sh à la fois sur cette machine) et empreinte AVANT conservée hors dépôt jusqu'à un nettoyage final réussi.
-TMP=${TMPDIR:-/private/tmp}; TMP=${TMP%/}
+TMP=/private/tmp   # en dur : http_run.sh et run.sh s'excluent quelle que soit la valeur de TMPDIR
 LOCKDIR="$TMP/gym432_concurrence.lock"
 REF="$TMP/gym432_concurrence_avant.json"
 sortie() {

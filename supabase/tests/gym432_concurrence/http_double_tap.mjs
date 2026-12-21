@@ -18,8 +18,8 @@ if (ia >= 0) { PASSES = Number(process.argv[ia + 1]); if (!Number.isInteger(PASS
 if (process.env.SUPABASE_PROJECT_ID && process.env.SUPABASE_PROJECT_ID !== STAGING_REF) fail('SUPABASE_PROJECT_ID pointe sur un autre projet que le staging : arrêt.')
 const { WD, DIR, GYM432_TMP } = process.env
 if (!WD || !DIR || !GYM432_TMP) fail('WD, DIR et GYM432_TMP attendus (lancer http_run.sh)')
-// Environnement des appels à la CLI : rien de STAGING_* ni de SUPABASE_* (sauf le jeton d'accès de la CLI), le reste (PATH, HOME…) conservé.
-const CLI_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(STAGING_|SUPABASE_)/.test(k) || k === 'SUPABASE_ACCESS_TOKEN'))
+// Environnement des appels à la CLI : liste blanche (PATH, HOME, USER, TMPDIR, LANG, SUPABASE_ACCESS_TOKEN), rien d'autre.
+const CLI_ENV = Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'SUPABASE_ACCESS_TOKEN'].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]))
 class Illisible extends Error {}
 const cli = (file) => execFileSync('supabase', ['db', 'query', '--workdir', WD, '--linked', '--agent=no', '-o', 'json', '-f', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: CLI_ENV })
 function sql(file) {
@@ -28,8 +28,15 @@ function sql(file) {
   if (a < 0 || b < a) throw new Illisible('sortie SQL illisible')
   try { return JSON.parse(out.slice(a, b + 1))[0] } catch { throw new Illisible('sortie SQL illisible') }
 }
-const sobre = (e) => String(e?.message ?? e).replace(/Bearer\s+\S+/g, 'Bearer ***').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***').split('\n')[0]
+const T = () => ({ signal: AbortSignal.timeout(30000) })
+const sobre = (e) => String(e?.message ?? e).replace(/Bearer\s+\S+/g, 'Bearer ***').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***').replace(/sb_(publishable|secret)_\w+/g, '***').replace(/sbp_\w+/g, '***').split('\n')[0]
 
+let jwt = null, ANON_K = null
+const logout = async () => {
+  if (!jwt) return
+  try { await fetch(`https://${STAGING_REF}.supabase.co/auth/v1/logout`, { method: 'POST', headers: { apikey: ANON_K, Authorization: `Bearer ${jwt}` }, ...T() }) } catch { /* meilleur effort */ }
+  jwt = null
+}
 try {
   if (readFileSync(join(WD, 'supabase/.temp/project-ref'), 'utf8') !== STAGING_REF) fail('workdir hors staging')
   const BASE = `https://${STAGING_REF}.supabase.co`
@@ -42,21 +49,24 @@ try {
   const etat = () => sql(join(DIR, 'check.sql')).releve.etat
 
   // Connexion r2, vérifiée par comparaison d'identifiant (booléen affiché seulement).
-  const tok = await fetch(`${BASE}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) })
+  const tok = await fetch(`${BASE}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }), ...T() })
   const tokJson = await tok.json().catch(() => ({}))
   if (!tok.ok || !tokJson.access_token) fail(`connexion refusée (HTTP ${tok.status})`)
-  const jwt = tokJson.access_token
-  const me = await (await fetch(`${BASE}/auth/v1/user`, { headers: { apikey: ANON, Authorization: `Bearer ${jwt}` } })).json().catch(() => ({}))
+  jwt = tokJson.access_token; ANON_K = ANON
+  const me = await (await fetch(`${BASE}/auth/v1/user`, { headers: { apikey: ANON, Authorization: `Bearer ${jwt}` }, ...T() })).json().catch(() => ({}))
   const estR2 = me.id === R2
   console.log(`compte connecté = r2 : ${estR2}`)
-  if (!estR2) fail('le compte connecté n\'est pas r2 : arrêt')
+  if (!estR2) { await logout(); fail('le compte connecté n\'est pas r2 : arrêt') }
 
   const call = async () => {
-    const r = await fetch(`${BASE}/functions/v1/cancel-booking`, { method: 'POST', headers: { apikey: ANON, Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ booking_id: B1 }) })
+    const r = await fetch(`${BASE}/functions/v1/cancel-booking`, { method: 'POST', headers: { apikey: ANON, Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ booking_id: B1 }), ...T() })
     const j = await r.json().catch(() => ({}))
-    return { s: r.status, c: j.code ?? j.status ?? (r.status === 200 ? 'ok' : '?') }
+    return { s: r.status, c: j.code ?? j.status ?? (r.status === 200 ? 'ok' : '?'), noshow: j.noshow ?? null }
   }
 
+  const h0 = etat().late_cancel_hours
+  console.log(`late_cancel_hours (salle Clone, défaut 2 si absent ou NULL) : ${h0}`)
+  if (!Number.isFinite(Number(h0)) || Number(h0) >= 72) { await logout(); fail(`late_cancel_hours = ${h0} >= 72 : le créneau à +3 j deviendrait une annulation tardive, arrêt`, 4) }
   const lignes = []
   for (let p = 1; p <= PASSES; p++) {
     let sortie
@@ -73,14 +83,17 @@ try {
     const rep = [x, y].sort((a, b) => a.s - b.s)
     const delta = apres.lot_used - avant.lot_used
     const l1 = apres.b1_ligne
+    if ([x, y].some((r) => r.s === 200 && r.noshow !== null) || l1.is_late_cancel === true) { await logout(); fail(`passe ${p} : pénalité ou annulation tardive déclenchée (noshow ${JSON.stringify([x, y].find((r) => r.s === 200)?.noshow)}, tardive ${l1.is_late_cancel}) : arrêt`, 4) }
     const ok = rep[0].s === 200 && rep[1].s === 400 && rep[1].c === 'ALREADY_CANCELLED' && delta === -1
       && l1.status === 'cancelled' && l1.rembourse === true && l1.is_late_cancel === false
     lignes.push({ p, ok })
     console.log(`passe ${String(p).padStart(2)} | ${rep.map((r) => `${r.s} ${r.c}`).join(' + ').padEnd(34)} | credits_used ${avant.lot_used} -> ${apres.lot_used} (delta ${delta}) | B1 ${l1.status}, lien ${l1.lien}, rembourse ${l1.rembourse}, tardive ${l1.is_late_cancel} | ${ok ? 'VERT' : 'ROUGE'}`)
   }
+  await logout()
   const v = lignes.filter((l) => l.ok).length
   console.log(`TOTAL : ${v}/${PASSES} vertes, ${PASSES - v} rouges`)
   process.exit(v === PASSES ? 0 : 1)
 } catch (e) {
+  await logout()
   fail(`erreur technique : ${sobre(e)}`, e instanceof Illisible ? 3 : 2)
 }

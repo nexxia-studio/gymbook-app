@@ -29,6 +29,7 @@ SELECT jsonb_build_object(
     'fp_reservations', (SELECT md5(coalesce(string_agg(id::text || ':' || status || ':' || coalesce(debited_credit_id::text, '-'), ',' ORDER BY id), ''))
                   FROM public.bookings WHERE member_id = 'c1000000-0000-0000-0000-000000000003' AND id NOT IN ('d4320000-0000-00c0-0002-000000000001','d4320000-0000-00c0-0002-000000000002') AND slot_id NOT IN ('d4320000-0000-00c0-0001-000000000001','d4320000-0000-00c0-0001-000000000002'))),
   'etat', jsonb_build_object(
+    'late_cancel_hours', (SELECT coalesce((SELECT late_cancel_hours FROM public.noshow_rules WHERE gym_id = 'a0000000-0000-0000-0000-0000000005ba'), 2)),
     'lot_used',  (SELECT credits_used FROM public.member_credits WHERE id = 'd4320000-0000-00c0-0003-000000000001'),
     'b1_status', (SELECT status FROM public.bookings WHERE id = 'd4320000-0000-00c0-0002-000000000001'),
     'b1_rembourse', (SELECT (to_jsonb(b)->>'credit_refunded_at') IS NOT NULL FROM public.bookings b WHERE b.id = 'd4320000-0000-00c0-0002-000000000001'),
