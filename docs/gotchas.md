@@ -32,3 +32,8 @@
 - Recette d'une fonction serveur sans navigateur : mêmes appels que l'app (login `auth/v1/token` avec la clé anon, puis `functions/v1/<fn>` avec le JWT) ; script dans le scratchpad qui lit les identifiants par `node --env-file` sans les afficher ; vérifier que le compte connecté est le membre attendu en comparant l'id, sans afficher l'id (booléen seulement).
 
 Voir aussi : `.claude/rules/supabase.md` (base, RLS, Mollie, migrations, déploiement des fonctions) et `.claude/rules/frontend.md` (dashboard, mobile, EAS, Vercel).
+- Banc à deux connexions KO de durée alors que le résultat est juste → S1 dort jusqu'à une échéance fixe, et la latence de l'API Management retarde S2 → S1 tient son verrou jusqu'à voir S2 bloquée (`pg_blocking_pids`), puis `g_tenir` (`supabase/tests/gym432_concurrence/_lib.sql`).
+- Recette HTTP qui déconnecte l'app ou une autre session du même compte → `/auth/v1/logout` sans `?scope=local` révoque toutes les sessions du compte → `scope=local` dans les tests.
+- `.env.test.example` refusé à la lecture par l'auto-mode (motif `.env.*`) → Antoine l'édite, ou on n'en lit que les noms via `git diff` masqué.
+- Script d'application qui refuse les transactions : regex `end;` attrape les `END;` des blocs plpgsql → `end[[:space:]]+(transaction|work)`.
+- Variables d'un `.env.test` chargé par `node --env-file` passées à `execFileSync('supabase', …)` changent la cible de la CLI → env de la CLI en liste blanche.
