@@ -188,7 +188,9 @@ BEGIN
   SELECT member_id INTO v_other FROM public.member_gyms WHERE gym_id = c_gym AND member_id <> c_m ORDER BY member_id LIMIT 1;
   IF v_other IS NULL THEN RAISE EXCEPTION 'FIXTURE: aucun autre membre'; END IF;
   SELECT gym_id, member_id INTO v_gym2, v_foreign FROM public.member_gyms
-   WHERE gym_id <> c_gym AND member_id <> c_m ORDER BY gym_id, member_id LIMIT 1;
+   WHERE gym_id <> c_gym AND member_id <> c_m
+     AND NOT EXISTS (SELECT 1 FROM public.member_gyms mc WHERE mc.gym_id = c_gym AND mc.member_id = public.member_gyms.member_id)
+   ORDER BY gym_id, member_id LIMIT 1;
   IF v_foreign IS NULL THEN RAISE EXCEPTION 'FIXTURE: aucun membre d''une autre salle'; END IF;
   -- ligne témoin du staging : salle Clone, r2 dans la salle, activités de référence
   IF NOT EXISTS (SELECT 1 FROM public.nexxia_gyms WHERE id = c_gym)
@@ -295,8 +297,8 @@ BEGIN
     v_bk := pg_temp.g432_bk(5, v_slot, c_m, 'confirmed', false, NULL, now());
     v_u0 := pg_temp.g432_used(c_lot);
     v_res := pg_temp.g432_rfd(v_bk);
-    v_att := 'nothing_to_refund|-|confirmed|false|false|0';
-    v_obt := pg_temp.g432_tok(v_res, ARRAY['status','credit_id']) || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
+    v_att := 'nothing_to_refund|creditnull=true|confirmed|false|false|0';
+    v_obt := pg_temp.g432_tok(v_res, ARRAY['status']) || '|creditnull=' || (v_res ? 'credit_id' AND v_res->'credit_id' = 'null'::jsonb)::text || '|' || pg_temp.g432_etat(v_bk) || '|' || (pg_temp.g432_used(c_lot) - v_u0);
     v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit : nothing_to_refund', v_att, v_obt, true);
   EXCEPTION WHEN OTHERS THEN
     v_rel := pg_temp.g432_rec(v_rel, 'primitive sans débit erreur inattendue', 'aucune erreur', SQLERRM, true);

@@ -7,7 +7,15 @@
 #
 # Tout se passe dans UNE transaction terminée par ROLLBACK : rien ne persiste, le registre des migrations n'est pas
 # touché. Ce n'est PAS un déploiement. Le projet visé est forcé (workdir temporaire) : jamais le lien local, jamais
-# la prod. Code de sortie : 0 = relevé sans KO, 1 = au moins un KO (rouge), 2 = erreur de lanceur, 3 = pas de relevé.
+# la prod.
+#   --attendu-avant : ajoute à la vérification finale « colonne bookings.credit_refunded_at absente » et « 0 fonction
+#                     cancel_booking_atomic / refund_booking_credit » (à utiliser tant que la migration n'est PAS appliquée
+#                     sur le staging ; sans l'option, aucun contrôle de présence, le lanceur reste utilisable après).
+#   Combinable : --avec-migration --attendu-avant (la transaction est annulée, donc la colonne et les fonctions restent absentes).
+# Codes de sortie : 0 = relevé sans KO, 1 = au moins un KO (rouge), 2 = erreur de lanceur (option, garde-fou, fichier),
+#   3 = pas de relevé (le banc a levé FIXTURE / SENTINELLE ou la sortie est illisible),
+#   4 = PERSISTANCE : la vérification faite en seconde connexion après le banc a trouvé des données restantes (lignes d4320000,
+#       fonction gym432_boom, version de migration au registre, ou, avec --attendu-avant, colonne / fonctions présentes), ou est illisible.
 set -euo pipefail
 STAGING_REF=buovgpokubrkejunmauq
 PROD_REF=fcjupgvmjkqztxtwymdb
@@ -16,11 +24,14 @@ MIG="$ROOT/supabase/migrations/20261221120000_gym432_cancel_booking_atomic.sql"
 BANC="$ROOT/supabase/tests/gym432_cancel_booking_atomic.sql"
 
 AVEC_MIG=0
-case "${1:-}" in
-  "") ;;
-  --avec-migration) AVEC_MIG=1 ;;
-  *) print -u2 "option inconnue : $1 (seule --avec-migration est acceptée)"; exit 2 ;;
-esac
+ATTENDU_AVANT=0
+for opt in "$@"; do
+  case "$opt" in
+    --avec-migration) AVEC_MIG=1 ;;
+    --attendu-avant) ATTENDU_AVANT=1 ;;
+    *) print -u2 "option inconnue : $opt (acceptées : --avec-migration, --attendu-avant)"; exit 2 ;;
+  esac
+done
 
 # Garde-fous avant toute connexion.
 if [[ -n ${SUPABASE_PROJECT_ID:-} && $SUPABASE_PROJECT_ID != $STAGING_REF ]]; then
@@ -79,6 +90,10 @@ CHK="$WD/verif.sql"
   print "       (select count(*) from public.time_slots where id::text like 'd4320000%') as time_slots,"
   print "       (select count(*) from public.member_credits where id::text like 'd4320000%') as member_credits,"
   print "       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'gym432_boom') as gym432_boom,"
+  if (( ATTENDU_AVANT )); then
+    print "       (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'bookings' and column_name = 'credit_refunded_at') as colonne_credit_refunded_at,"
+    print "       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('cancel_booking_atomic', 'refund_booking_credit')) as fonctions_gym432,"
+  fi
   if (( AVEC_MIG )); then
     print "       (select count(*) from supabase_migrations.schema_migrations where version = '20261221120000') as registre_20261221120000,"
   fi
