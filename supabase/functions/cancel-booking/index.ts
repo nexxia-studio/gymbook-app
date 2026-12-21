@@ -4,12 +4,14 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7'
 // GYM-238 — chrome des emails composée depuis nexxia_gyms.
 import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_shared/gym-branding.ts'
-// GYM-428 — « gratuit » lu côté serveur sur l'activité du créneau ; décisions dans logic.ts.
+// GYM-432 — lecture du créneau pour les LIBELLÉS seulement (activité, coach) ; la gratuité, le délai
+// tardif et la salle viennent du retour de cancel_booking_atomic ; décisions dans logic.ts.
 import { readSlotForBooking } from '../_shared/booking-guards.ts'
 import {
   buildCancelBookingRpcParams,
   callCancelWithDeadlockRetry,
   decideCancelRpcOutcome,
+  missingContractFields,
   ownershipError,
   refundAnomaly,
   shouldApplyPenalty,
@@ -114,8 +116,11 @@ Deno.serve(async (req) => {
         expectedStatus: booking.status,
       }))
       return { data, error: error ? { code: error.code, message: error.message } : null }
-    })
+    }, () => console.warn('[cancel-booking] 40P01 (interblocage), appel rejoué une fois:', JSON.stringify({ booking_id: bookingId })))
     if (rpc.error) console.error('[cancel-booking] cancel_booking_atomic failed:', JSON.stringify({ booking_id: bookingId, code: rpc.error.code, message: rpc.error.message }))
+
+    const missing = missingContractFields(rpc.data)
+    if (missing.length) console.error('[cancel-booking] retour cancelled incomplet:', JSON.stringify({ booking_id: bookingId, missing }))
 
     const outcome = decideCancelRpcOutcome(rpc.data, rpc.error)
     if (outcome.kind === 'respond') return errorResponse(outcome.status, outcome.message, outcome.code)

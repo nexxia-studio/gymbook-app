@@ -1,14 +1,16 @@
-// GYM-428 — BANC DE LA DÉCISION D'ANNULATION de `cancel-booking` (remboursement + pénalité).
+// GYM-428, GYM-432 — BANC DES DÉCISIONS de `cancel-booking` : pénalité, propriété, paramètres de
+// cancel_booking_atomic, table HTTP, relance unique sur 40P01, journaux d'anomalie.
 //
-//     deno test --no-check supabase/functions/cancel-booking/logic_test.ts
+//     cd supabase/functions && deno test --no-check --allow-read cancel-booking/logic_test.ts
 //
-// Lectures et écritures injectées : aucun réseau. `index.ts` appelle `Deno.serve()` au
+// Appel RPC injecté : aucun réseau. `index.ts` appelle `Deno.serve()` au
 // chargement et n'est pas importable.
 import * as logic from './logic.ts'
 import {
   buildCancelBookingRpcParams,
   callCancelWithDeadlockRetry,
   decideCancelRpcOutcome,
+  missingContractFields,
   ownershipError,
   refundAnomaly,
   shouldApplyPenalty,
@@ -45,7 +47,7 @@ const CANCELLED = {
 }
 const pgErr = (message: string, code = 'P0001') => ({ code, message })
 
-Deno.test('GYM-432 plus aucun export runCreditRefund / RefundDeps / decideWaitlistLeave', () => {
+Deno.test('GYM-432 plus aucun export runCreditRefund / decideWaitlistLeave', () => {
   const noms = Object.keys(logic)
   eq(noms.includes('runCreditRefund'), false)
   eq(noms.includes('decideWaitlistLeave'), false)
@@ -172,4 +174,31 @@ Deno.test('GYM-432 pénalité depuis le retour : gratuit tardif non, payant tard
   eq(pen({ is_late_cancel: true, is_free: true }), false)
   eq(pen({ is_late_cancel: true, is_free: false }), true)
   eq(pen({ is_late_cancel: false, slot_passed: true, is_free: false }), false)
+})
+
+// ── relance 40P01 : rappel onRetry ──
+Deno.test('GYM-432 onRetry : appelé une fois sur 40P01 (même répété), jamais sinon', async () => {
+  let r = 0
+  await callCancelWithDeadlockRetry(() => Promise.resolve({ data: null, error: pgErr('deadlock detected', '40P01') }), () => { r++ })
+  eq(r, 1)
+  r = 0
+  await callCancelWithDeadlockRetry(() => Promise.resolve({ data: CANCELLED, error: null }), () => { r++ })
+  await callCancelWithDeadlockRetry(() => Promise.resolve({ data: null, error: pgErr('FORBIDDEN') }), () => { r++ })
+  eq(r, 0)
+})
+
+// ── contrat du retour 'cancelled' ──
+Deno.test('GYM-432 contrat : retour complet, aucun champ manquant', () => {
+  eq(missingContractFields(CANCELLED), [])
+})
+
+Deno.test('GYM-432 contrat : champs manquants listés (slot_id, gym_id, starts_at, late_cancel_hours)', () => {
+  const { slot_id: _a, gym_id: _b, starts_at: _c, late_cancel_hours: _d, ...reste } = CANCELLED
+  eq(missingContractFields(reste), ['slot_id', 'gym_id', 'starts_at', 'late_cancel_hours'])
+  eq(missingContractFields({ ...CANCELLED, gym_id: null }), ['gym_id'])
+})
+
+Deno.test('GYM-432 contrat : seul un retour cancelled est contrôlé', () => {
+  eq(missingContractFields({ status: 'not_cancellable', current_status: 'x' }), [])
+  eq(missingContractFields(null), [])
 })

@@ -4,9 +4,9 @@
 // chargement et n'est pas importable par un test. Banc : logic_test.ts.
 //
 // RÈGLES (audit sécurité) :
-//   · `isFree` vient UNIQUEMENT du serveur (`readSlotForBooking` : activité du créneau,
-//     filtrée sur la salle du créneau). Une lecture manquante vaut « payant » : le
-//     comportement d'avant est alors rendu, jamais une garde levée sur un doute ;
+//   · `isFree` vient UNIQUEMENT du serveur : le retour de `cancel_booking_atomic` (activité du
+//     créneau, filtrée sur la salle du créneau, lue sous verrou). Un retour sans `is_free`
+//     vaut « payant » (`=== true`) : jamais une garde levée sur un doute ;
 //   · l'identité (`ownershipError`) est contrôlée AVANT toute décision liée à la gratuité ;
 //   · remboursement (GYM-443, GYM-432) : décidé et écrit en base par cancel_booking_atomic,
 //     sous verrou, sur `debited_credit_id` seul, payant comme gratuit. Aucune pénalité
@@ -67,9 +67,15 @@ export interface RpcResult { data: unknown; error: RpcError | null }
  * notre transaction sans écriture. L'appel est rejoué UNE fois ; un second 40P01 remonte tel quel
  * (500). Toute autre erreur n'est pas rejouée.
  */
-export async function callCancelWithDeadlockRetry(call: () => Promise<RpcResult>): Promise<RpcResult> {
+export async function callCancelWithDeadlockRetry(
+  call: () => Promise<RpcResult>,
+  onRetry?: () => void,
+): Promise<RpcResult> {
   const first = await call()
-  if (first.error?.code === '40P01') return await call()
+  if (first.error?.code === '40P01') {
+    onRetry?.()
+    return await call()
+  }
   return first
 }
 
@@ -138,4 +144,14 @@ export function decideCancelRpcOutcome(data: unknown, error: RpcError | null): C
 export function refundAnomaly(input: { refundResult: string | null; bookingId: string; gymId: string }): string | null {
   if (input.refundResult !== 'credit_line_missing') return null
   return `[cancel-booking] credit_line_missing: crédit non rendu, lot introuvable ou déjà à zéro ${JSON.stringify({ booking_id: input.bookingId, gym_id: input.gymId })}`
+}
+
+/**
+ * Champs du contrat du retour 'cancelled' absents ou NULL (slot_id, gym_id, starts_at,
+ * late_cancel_hours). Sert à journaliser, sans changer la réponse. Vide pour tout autre retour.
+ */
+export function missingContractFields(data: unknown): string[] {
+  const r = data as Record<string, unknown> | null
+  if (!r || typeof r !== 'object' || r.status !== 'cancelled') return []
+  return ['slot_id', 'gym_id', 'starts_at', 'late_cancel_hours'].filter((k) => r[k] === undefined || r[k] === null)
 }
