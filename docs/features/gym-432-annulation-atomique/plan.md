@@ -62,7 +62,7 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
   - `cd apps/dashboard && npm run test:rls` vert. `/qa gym-432-annulation-atomique` : scénarios 1 à 5 de la spec.
   - Fini quand : 10/10 passes, `test:rls` vert, recette verte, nettoyage à 0, lots de r2 inchangés, md5 de fin relevés.
 
-- [ ] **7. Avenant GYM-448 : annulation déjà faite = 200** [security]
+- [x] **7. Avenant GYM-448 : annulation déjà faite = 200** [security]
   - Fichiers : `supabase/functions/cancel-booking/{logic.ts,logic_test.ts,index.ts}`, `supabase/tests/gym432_concurrence/http_double_tap.mjs`. Aucun SQL, aucune migration.
   - Tests d'abord : `cancelled` à la lecture serveur ou `not_cancellable` avec `current_status = 'cancelled'` donnent 200 `{ cancelled: true, noshow: null, already_cancelled: true }` ; `attended`, `no_show`, `excused` restent 400 `ALREADY_CANCELLED` ; `state_changed` reste 409 ; `ownershipError` reste avant (404, 403).
   - Sur ce chemin : aucune écriture, aucun mail, aucune sanction, aucun `notify_waitlist_for_free_seats`, une ligne `console.log`.
@@ -97,6 +97,13 @@ Repères fixes du banc : salle Clone `a0000000-0000-0000-0000-0000000005ba`, mem
 - `test:rls` 36/36. Suite Deno 384/384. `tsc -b` du dashboard OK.
 - Recette `/qa` : 8/8 PASS (`qa-report.md`).
 - Hors lot, remonté au cockpit : `apply_noshow_penalty` reçoit `profile.gym_id` et non la salle de la réservation (préexistant, GYM-409) ; corps de cancel-booking sans zod (préexistant).
+
+## Relevé du 22/12 (tâche 7, GYM-448)
+- Reviewer OK (remarques non bloquantes appliquées en 4ec9970), security-auditor OK.
+- Staging : cancel-booking v44 → v45 (branche gym-448). Prod : rien.
+- Double appui HTTP : avant (v44) 0/2, 200 + 400 `ALREADY_CANCELLED` ; après (v45) 10/10, 200 + 200 `already_cancelled`, delta −1, remboursé. Nettoyage à 0, empreintes de r2 identiques.
+- Lanceur `http_run.sh` : liaison IPv4 du dossier temporaire (`supabase link`), réseau sans IPv6.
+- `test:rls` 36/36. Suite Deno 391/391.
 
 ## Corrections QA
 
