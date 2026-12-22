@@ -1,7 +1,8 @@
-// GYM-432 tâche 6 : double appui HTTP RÉEL sur cancel-booking (STAGING UNIQUEMENT). Lancé par http_run.sh (garde-fous, nettoyage, vérification finale).
+// GYM-432 tâche 6, avenant GYM-448 (tâche 7) : double appui HTTP RÉEL sur cancel-booking (STAGING UNIQUEMENT). Lancé par http_run.sh (garde-fous, nettoyage, vérification finale).
 // Aucune dépendance : fetch de Node. Identifiants lus par `node --env-file` (jamais affichés). Non déterministe : 10 passes.
 // Chaque passe : remise à zéro (clean.sql + fixtures.sql, qui posent B1 confirmée et la DÉBITENT pour de vrai par debit_credit_fifo,
 // avec contrôle que le débit tombe sur le lot de fixture), relevé de credits_used, deux POST cancel-booking en parallèle, relevé.
+// Attendu depuis GYM-448 : deux 200, dont exactement un avec already_cancelled: true, et un seul crédit rendu (delta -1).
 // Sortie : 0 = toutes vertes, 1 = au moins une passe rouge (JAMAIS une erreur technique), 2 = erreur de lanceur, de garde-fou ou exception, 3 = sortie illisible, 4 = fixtures non posées.
 // Option : --passes N (10 par défaut ; 10 reste la valeur exigée pour le verdict final).
 import { execFileSync } from 'node:child_process'
@@ -61,7 +62,8 @@ try {
   const call = async () => {
     const r = await fetch(`${BASE}/functions/v1/cancel-booking`, { method: 'POST', headers: { apikey: ANON, Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ booking_id: B1 }), ...T() })
     const j = await r.json().catch(() => ({}))
-    return { s: r.status, c: j.code ?? j.status ?? (r.status === 200 ? 'ok' : '?'), noshow: j.noshow ?? null }
+    const already = r.status === 200 && j.already_cancelled === true
+    return { s: r.status, c: j.code ?? j.status ?? (r.status === 200 ? (already ? 'already_cancelled' : 'ok') : '?'), noshow: j.noshow ?? null, cancelled: j.cancelled === true, already }
   }
 
   const h0 = etat().late_cancel_hours
@@ -80,11 +82,11 @@ try {
     if (avant.b1_status !== 'confirmed' || avant.b1_lien !== true || avant.b1_rembourse !== false) fail(`passe ${p} : B1 mal posée ${JSON.stringify(avant)}`, 4)
     const [x, y] = await Promise.all([call(), call()])
     const apres = etat()
-    const rep = [x, y].sort((a, b) => a.s - b.s)
+    const rep = [x, y].sort((a, b) => a.s - b.s || Number(a.already) - Number(b.already))
     const delta = apres.lot_used - avant.lot_used
     const l1 = apres.b1_ligne
     if ([x, y].some((r) => r.s === 200 && r.noshow !== null) || l1.is_late_cancel === true) { await logout(); fail(`passe ${p} : pénalité ou annulation tardive déclenchée (noshow ${JSON.stringify([x, y].find((r) => r.s === 200)?.noshow)}, tardive ${l1.is_late_cancel}) : arrêt`, 4) }
-    const ok = rep[0].s === 200 && rep[1].s === 400 && rep[1].c === 'ALREADY_CANCELLED' && delta === -1
+    const ok = rep.every((r) => r.s === 200 && r.cancelled && r.noshow === null) && rep.filter((r) => r.already).length === 1 && delta === -1
       && l1.status === 'cancelled' && l1.rembourse === true && l1.is_late_cancel === false
     lignes.push({ p, ok })
     console.log(`passe ${String(p).padStart(2)} | ${rep.map((r) => `${r.s} ${r.c}`).join(' + ').padEnd(34)} | credits_used ${avant.lot_used} -> ${apres.lot_used} (delta ${delta}) | B1 ${l1.status}, lien ${l1.lien}, rembourse ${l1.rembourse}, tardive ${l1.is_late_cancel} | ${ok ? 'VERT' : 'ROUGE'}`)
