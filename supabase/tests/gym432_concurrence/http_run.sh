@@ -22,6 +22,9 @@ done
 if [[ -n ${SUPABASE_PROJECT_ID:-} && $SUPABASE_PROJECT_ID != $STAGING_REF ]]; then print -u2 "SUPABASE_PROJECT_ID hors staging : arrêt."; exit 2; fi
 if grep -q "$PROD_REF" $DIR/*.sql $DIR/http_double_tap.mjs; then print -u2 "référence de la prod trouvée dans les fichiers à jouer : arrêt."; exit 2; fi
 WD=$(mktemp -d); mkdir -p "$WD/supabase/.temp"; print -n $STAGING_REF > "$WD/supabase/.temp/project-ref"
+# Réseau sans IPv6 : la CLI a besoin de l'URL du pooler (IPv4), écrite par `supabase link` dans ce seul dossier temporaire.
+supabase link --project-ref $STAGING_REF --workdir "$WD" </dev/null >/dev/null 2>&1 || { print -u2 "supabase link du staging refusé : arrêt."; exit 2 }
+[[ $(<"$WD/supabase/.temp/project-ref") == $STAGING_REF ]] || { print -u2 "workdir hors staging après link : arrêt."; exit 2 }
 TMP=/private/tmp; LOCKDIR="$TMP/gym432_concurrence.lock"; REF="$TMP/gym432_concurrence_avant.json"
 dbq() { supabase db query --workdir "$WD" --linked --agent=no -o json -f "$1" 2>&1; }
 json1() { node -e 'const t=require("fs").readFileSync(0,"utf8");const a=t.indexOf("["),b=t.lastIndexOf("]");if(a<0||b<a){console.error(t);process.exit(3)}console.log(JSON.stringify(JSON.parse(t.slice(a,b+1))[0][process.argv[1]]))' "$1"; }
