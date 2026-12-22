@@ -79,8 +79,29 @@ export async function callCancelWithDeadlockRetry(
   return first
 }
 
+// ── GYM-448 : réservation déjà annulée = succès sans effet ──
+// L'app envoie parfois deux requêtes pour une annulation : la seconde trouve la réservation déjà
+// 'cancelled'. Elle répond 200 avec ce corps, sans écriture, mail, sanction ni notification de file.
+// Seul le statut 'cancelled' est concerné : présent, absent ou excusé restent 400 ALREADY_CANCELLED.
+export const ALREADY_CANCELLED_BODY = Object.freeze({ cancelled: true, noshow: null, already_cancelled: true } as const)
+
+const NOT_CANCELLABLE = Object.freeze({ kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' } as const)
+
+export type ServerReadDecision =
+  | { kind: 'call_rpc'; expectedStatus: ExpectedStatus }
+  | { kind: 'already_cancelled' }
+  | typeof NOT_CANCELLABLE
+
+/** Statut de la lecture serveur (après ownershipError) : appel RPC, déjà annulée, ou 400. */
+export function decideServerReadStatus(status: unknown): ServerReadDecision {
+  if (status === 'confirmed' || status === 'waitlisted') return { kind: 'call_rpc', expectedStatus: status }
+  if (status === 'cancelled') return { kind: 'already_cancelled' }
+  return NOT_CANCELLABLE
+}
+
 export type CancelRpcOutcome =
   | { kind: 'respond'; status: number; code: string; message: string }
+  | { kind: 'already_cancelled' }
   | {
     kind: 'ok'
     wasWaitlisted: boolean
@@ -118,6 +139,8 @@ export function decideCancelRpcOutcome(data: unknown, error: RpcError | null): C
   if (!r || typeof r !== 'object') return FAILED
   switch (r.status) {
     case 'not_cancellable':
+      // GYM-448 — annulée entre la lecture serveur et le verrou (double requête) : succès sans effet.
+      if (r.current_status === 'cancelled') return { kind: 'already_cancelled' }
       return respond(400, 'ALREADY_CANCELLED', 'Réservation non annulable')
     case 'state_changed':
       return respond(409, 'BOOKING_STATE_CHANGED', "Votre réservation vient d'être confirmée. Réessayez pour l'annuler.")

@@ -9,7 +9,9 @@ import * as logic from './logic.ts'
 import {
   buildCancelBookingRpcParams,
   callCancelWithDeadlockRetry,
+  ALREADY_CANCELLED_BODY,
   decideCancelRpcOutcome,
+  decideServerReadStatus,
   missingContractFields,
   ownershipError,
   refundAnomaly,
@@ -67,9 +69,46 @@ Deno.test('GYM-432 table HTTP : cancelled donne ok avec les champs typés', () =
   })
 })
 
-Deno.test('GYM-432 table HTTP : not_cancellable 400 ALREADY_CANCELLED', () => {
-  eq(decideCancelRpcOutcome({ status: 'not_cancellable', current_status: 'cancelled' }, null),
-    { kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' })
+Deno.test('GYM-448 table HTTP : not_cancellable avec current_status cancelled donne already_cancelled', () => {
+  eq(decideCancelRpcOutcome({ status: 'not_cancellable', current_status: 'cancelled' }, null), { kind: 'already_cancelled' })
+})
+
+Deno.test('GYM-448 table HTTP : not_cancellable attended, no_show, excused, absent ou inconnu restent 400 ALREADY_CANCELLED', () => {
+  for (const current_status of ['attended', 'no_show', 'excused', undefined, null, 'CANCELLED']) {
+    eq(decideCancelRpcOutcome({ status: 'not_cancellable', current_status }, null),
+      { kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' }, String(current_status))
+  }
+})
+
+Deno.test('GYM-448 corps de réponse already_cancelled : exactement { cancelled, noshow: null, already_cancelled }', () => {
+  eq(ALREADY_CANCELLED_BODY, { cancelled: true, noshow: null, already_cancelled: true })
+  eq(Object.isFrozen(ALREADY_CANCELLED_BODY), true)
+})
+
+Deno.test('GYM-448 lecture serveur : confirmed et waitlisted partent en RPC avec ce statut', () => {
+  eq(decideServerReadStatus('confirmed'), { kind: 'call_rpc', expectedStatus: 'confirmed' })
+  eq(decideServerReadStatus('waitlisted'), { kind: 'call_rpc', expectedStatus: 'waitlisted' })
+})
+
+Deno.test('GYM-448 lecture serveur : cancelled donne already_cancelled, sans appel RPC', () => {
+  eq(decideServerReadStatus('cancelled'), { kind: 'already_cancelled' })
+})
+
+Deno.test('GYM-448 lecture serveur : attended, no_show, excused, inconnu restent 400 ALREADY_CANCELLED', () => {
+  for (const s of ['attended', 'no_show', 'excused', 'pending', '', null, undefined]) {
+    eq(decideServerReadStatus(s), { kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' }, String(s))
+  }
+})
+
+Deno.test("GYM-448 réservation annulée d'un autre membre : 403, le statut n'est pas lu", () => {
+  eq(ownershipError({ member_id: 'm2', status: 'cancelled' } as { member_id: string }, 'm1')?.status, 403)
+})
+
+Deno.test('GYM-448 index.ts contrôle la propriété avant de lire le statut', () => {
+  const src = Deno.readTextFileSync(new URL('./index.ts', import.meta.url))
+  const iOwner = src.indexOf('ownershipError(booking')
+  const iRead = src.indexOf('decideServerReadStatus(booking')
+  eq(iOwner > 0 && iRead > iOwner, true, `ownershipError ${iOwner}, decideServerReadStatus ${iRead}`)
 })
 
 Deno.test('GYM-432 table HTTP : state_changed 409 BOOKING_STATE_CHANGED', () => {

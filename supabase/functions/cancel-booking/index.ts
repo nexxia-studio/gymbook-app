@@ -8,9 +8,11 @@ import { loadGymBranding, emailSender, emailShell, type GymBranding } from '../_
 // tardif et la salle viennent du retour de cancel_booking_atomic ; décisions dans logic.ts.
 import { readSlotForBooking } from '../_shared/booking-guards.ts'
 import {
+  ALREADY_CANCELLED_BODY,
   buildCancelBookingRpcParams,
   callCancelWithDeadlockRetry,
   decideCancelRpcOutcome,
+  decideServerReadStatus,
   missingContractFields,
   ownershipError,
   refundAnomaly,
@@ -102,9 +104,13 @@ Deno.serve(async (req) => {
       return errorResponse(denied.status, denied.message, denied.code)
     }
     if (!booking) return errorResponse(404, 'Réservation introuvable', 'BOOKING_NOT_FOUND')
-    if (booking.status !== 'confirmed' && booking.status !== 'waitlisted') {
-      return errorResponse(400, 'Réservation non annulable', 'ALREADY_CANCELLED')
+    // GYM-448 — déjà 'cancelled' (seconde requête de l'app) : 200 sans aucun effet. Autres statuts : 400.
+    const read = decideServerReadStatus(booking.status)
+    if (read.kind === 'already_cancelled') {
+      console.log('[cancel-booking] already cancelled (lecture serveur), aucun effet:', JSON.stringify({ booking_id: bookingId }))
+      return jsonResponse(ALREADY_CANCELLED_BODY)
     }
+    if (read.kind === 'respond') return errorResponse(read.status, read.message, read.code)
 
     // 3. GYM-432 — UN appel : remboursement, passage en 'cancelled' et sortie de file dans la même
     //    transaction (créneau, réservation, lot). Délai tardif, créneau passé, gratuité et salle sont
@@ -113,7 +119,7 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc('cancel_booking_atomic', buildCancelBookingRpcParams({
         bookingId,
         memberId: user.id,
-        expectedStatus: booking.status,
+        expectedStatus: read.expectedStatus,
       }))
       return { data, error: error ? { code: error.code, message: error.message } : null }
     }, () => console.warn('[cancel-booking] 40P01 (interblocage), appel rejoué une fois:', JSON.stringify({ booking_id: bookingId })))
@@ -124,6 +130,11 @@ Deno.serve(async (req) => {
 
     const outcome = decideCancelRpcOutcome(rpc.data, rpc.error)
     if (outcome.kind === 'respond') return errorResponse(outcome.status, outcome.message, outcome.code)
+    // GYM-448 — annulée entre la lecture et le verrou : la fonction SQL n'a rien écrit ; 200 sans effet.
+    if (outcome.kind === 'already_cancelled') {
+      console.log('[cancel-booking] already cancelled (sous verrou), aucun effet:', JSON.stringify({ booking_id: bookingId }))
+      return jsonResponse(ALREADY_CANCELLED_BODY)
+    }
 
     const anomaly = refundAnomaly({ refundResult: outcome.refundResult, bookingId, gymId: outcome.gymId })
     if (anomaly) console.error(anomaly)
