@@ -36,7 +36,7 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - Prod : rien sans GO d'Antoine.
 
 ## Critères d'acceptation
-- [ ] **a. Double annulation simultanée** de la même réservation confirmée débitée : une annulation réussit, l'autre renvoie `not_cancellable` (400 `ALREADY_CANCELLED` côté HTTP). Un seul crédit est rendu (`credits_used` −1 exactement).
+- [ ] **a. Double annulation simultanée** de la même réservation confirmée débitée : une annulation réussit, l'autre renvoie `not_cancellable` (côté HTTP : 200 `already_cancelled: true` depuis l'avenant GYM-448, 400 `ALREADY_CANCELLED` avant). Un seul crédit est rendu (`credits_used` −1 exactement).
 - [ ] **b. Annulation et débit en parallèle sur le même lot** : `credits_used` final = initial − 1 + 1. Aucun débit perdu.
 - [ ] **c1. Annulation membre × `cancel_slot_atomic`**, dans les deux ordres : un seul remboursement. Le perdant ne rembourse rien.
 - [ ] **c2. Annulation membre × `mark_attendance_atomic('excused')`**, dans les deux ordres : un seul remboursement. Le perdant est refusé (`not_cancellable` ou `INVALID_SOURCE_STATUS`), ou annulé en 40P01 sans écriture. Le relevé note lequel. Côté HTTP, après la relance unique sur 40P01, `cancel-booking` rend une réponse propre : 200 si l'annulation passe au second appel, 400 `ALREADY_CANCELLED` si le pointage l'a emporté. Jamais de 500 sur un seul 40P01.
@@ -50,12 +50,12 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 - [ ] **f5. Cours gratuit** sans débit : annulée, aucun crédit touché, `is_free = true`, `refund_result = 'nothing_to_refund'`. Gratuit débité (payant passé en gratuit, GYM-443) annulé dans les délais : crédit rendu comme un payant. Gratuit débité tardif : rien rendu, `is_late_cancel = true`, pas de pénalité côté Edge.
 - [ ] **f6. Membre non propriétaire** : `FORBIDDEN`, aucune écriture. Réservation absente : `BOOKING_NOT_FOUND`.
 - [ ] **g. Droits** : `has_function_privilege` faux pour `anon` et `authenticated`, vrai pour `service_role`, sur `refund_booking_credit(uuid)` et `cancel_booking_atomic(uuid, uuid, text)`. `debit_credit_fifo` garde son ACL. `SECURITY DEFINER`, `search_path=public`, COMMENT présents.
-- [ ] **h. HTTP** : `cancel-booking` fait un seul appel RPC. Codes d'erreur et réponse `{ cancelled, noshow }` inchangés. Double appui réel (deux requêtes parallèles, membre r2) sur une réservation qui porte un débit RÉEL (`debit_credit_fifo` joué sur le lot de fixture avant les deux appels) : un 200 puis un 400 `ALREADY_CANCELLED`, et exactement un crédit rendu sur le lot de fixture, à chacune des 10 passes.
+- [ ] **h. HTTP** : `cancel-booking` fait un seul appel RPC. Codes d'erreur et réponse `{ cancelled, noshow }` inchangés. Double appui réel (deux requêtes parallèles, membre r2) sur une réservation qui porte un débit RÉEL (`debit_credit_fifo` joué sur le lot de fixture avant les deux appels) : deux 200, dont exactement un avec `already_cancelled: true` (avenant GYM-448 ; un 200 puis un 400 `ALREADY_CANCELLED` avant), et exactement un crédit rendu sur le lot de fixture, à chacune des 10 passes.
 - [ ] **i. Lot introuvable** : `refund_result = 'credit_line_missing'` fait écrire à `cancel-booking` un `console.error` avec `booking_id` et `gym_id`, sans identifiant du membre. La réponse au membre est inchangée.
 
 ## Scénarios utilisateur (joués par /qa, staging)
 1. **Annulation dans les délais avec crédit** : le membre annule depuis « Mes réservations » un cours à plus de 2 h, réservé avec un crédit. La réservation disparaît et le solde affiché remonte d'un crédit. Mobile : oui.
-2. **Double appui** : deux requêtes `cancel-booking` simultanées sur la même réservation, débitée réellement par `debit_credit_fifo` sur le lot de fixture juste avant (script, 10 passes car l'ordre n'est pas déterministe). Un 200 et un 400 `ALREADY_CANCELLED`, un seul crédit rendu sur le lot de fixture à chaque passe.
+2. **Double appui** : deux requêtes `cancel-booking` simultanées sur la même réservation, débitée réellement par `debit_credit_fifo` sur le lot de fixture juste avant (script, 10 passes car l'ordre n'est pas déterministe). Deux 200, dont un seul avec `already_cancelled: true` (avenant GYM-448), un seul crédit rendu sur le lot de fixture à chaque passe.
 3. **Annulation tardive** : cours dans moins de 2 h. Annulé, pas de crédit rendu, avertissement selon la politique de la salle.
 4. **Sortie de liste d'attente** : le membre quitte la file. Les positions des suivants sont renumérotées.
 5. **Cours gratuit** : annulation sans effet sur les crédits, sans pénalité même tardive.
@@ -87,14 +87,22 @@ Quand un membre annule une réservation, l'annulation entière est UNE transacti
 | Cas | HTTP | code |
 | -- | -- | -- |
 | lecture serveur : absente / autre membre | 404 / 403 | `BOOKING_NOT_FOUND` / `FORBIDDEN` |
-| lecture serveur : statut hors confirmed/waitlisted | 400 | `ALREADY_CANCELLED` |
-| RPC `not_cancellable` | 400 | `ALREADY_CANCELLED` |
+| lecture serveur : statut `cancelled` (GYM-448) | 200 | `{ cancelled: true, noshow: null, already_cancelled: true }` |
+| lecture serveur : statut `attended` / `no_show` / `excused` | 400 | `ALREADY_CANCELLED` |
+| RPC `not_cancellable`, `current_status = 'cancelled'` (GYM-448) | 200 | `{ cancelled: true, noshow: null, already_cancelled: true }` |
+| RPC `not_cancellable`, autre `current_status` | 400 | `ALREADY_CANCELLED` |
 | RPC `state_changed` | 409 | `BOOKING_STATE_CHANGED` |
 | RPC `BOOKING_NOT_FOUND` / `FORBIDDEN` / `SLOT_NOT_FOUND` | 404 / 403 / 404 | même code |
 | RPC en 40P01 (interblocage) | relance UNE fois | réponse du second appel |
 | second appel encore en 40P01 | 500 | `UPDATE_FAILED` |
 | toute autre erreur RPC | 500 | `UPDATE_FAILED` |
 | retour `refund_result = 'credit_line_missing'` | inchangé | `console.error` avec `booking_id` et `gym_id`, sans le membre |
+
+### Avenant GYM-448 (22/12) : annulation déjà faite = succès
+Constat en prod : l'app envoie deux requêtes par annulation ; la seconde reçoit 400 `ALREADY_CANCELLED` et l'app affiche une fausse erreur. Décision d'Antoine : partie 1 côté serveur, sans SQL.
+- Réservation du membre déjà `cancelled` (lecture serveur, ou `not_cancellable` avec `current_status = 'cancelled'`) : 200 `{ cancelled: true, noshow: null, already_cancelled: true }`. Aucune écriture, aucun mail, aucune sanction, aucun appel à `notify_waitlist_for_free_seats` ; une ligne `console.log`.
+- Le contrôle du propriétaire reste avant : 404 et 403 inchangés. `attended`, `no_show`, `excused` : 400 `ALREADY_CANCELLED`. `state_changed` : 409.
+- Partie 2 (app, prochaine version) hors de ce lot : voir GYM-448.
 
 ## Banc (garde-fous exigés par Antoine)
 1. Le lanceur lit la référence du projet visé et s'arrête avant toute écriture si ce n'est pas `buovgpokubrkejunmauq`. Jamais `fcjupgvmjkqztxtwymdb`.
