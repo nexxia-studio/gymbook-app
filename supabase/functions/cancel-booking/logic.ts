@@ -85,7 +85,7 @@ export async function callCancelWithDeadlockRetry(
 // Seul le statut 'cancelled' est concerné : présent, absent ou excusé restent 400 ALREADY_CANCELLED.
 export const ALREADY_CANCELLED_BODY = Object.freeze({ cancelled: true, noshow: null, already_cancelled: true } as const)
 
-const NOT_CANCELLABLE = { kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' } as const
+const NOT_CANCELLABLE = Object.freeze({ kind: 'respond', status: 400, code: 'ALREADY_CANCELLED', message: 'Réservation non annulable' } as const)
 
 export type ServerReadDecision =
   | { kind: 'call_rpc'; expectedStatus: ExpectedStatus }

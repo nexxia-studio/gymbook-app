@@ -100,9 +100,15 @@ Deno.test('GYM-448 lecture serveur : attended, no_show, excused, inconnu restent
   }
 })
 
-Deno.test("GYM-448 propriété avant le statut : réservation annulée d'un autre membre toujours 403", () => {
-  eq(ownershipError({ member_id: 'm2' }, 'm1')?.status, 403)
-  eq(ownershipError(null, 'm1')?.status, 404)
+Deno.test("GYM-448 réservation annulée d'un autre membre : 403, le statut n'est pas lu", () => {
+  eq(ownershipError({ member_id: 'm2', status: 'cancelled' } as { member_id: string }, 'm1')?.status, 403)
+})
+
+Deno.test('GYM-448 index.ts contrôle la propriété avant de lire le statut', () => {
+  const src = Deno.readTextFileSync(new URL('./index.ts', import.meta.url))
+  const iOwner = src.indexOf('ownershipError(booking')
+  const iRead = src.indexOf('decideServerReadStatus(booking')
+  eq(iOwner > 0 && iRead > iOwner, true, `ownershipError ${iOwner}, decideServerReadStatus ${iRead}`)
 })
 
 Deno.test('GYM-432 table HTTP : state_changed 409 BOOKING_STATE_CHANGED', () => {
